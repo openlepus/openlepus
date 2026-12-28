@@ -53,10 +53,8 @@ void probe_free(void *ptr) {
 // Intercept driver ingress before local MAC filtering. Transfer ownership
 // only when the queue accepts the packet. Never transmit in interrupt context.
 K_MUTEX_DEFINE(switch_lock);
-extern int management_start(void);
 extern void lan_ingress(int, const struct device *, int, const uint8_t *,
-                        size_t, int, int);
-extern void interrupt_flash_once(void);
+                        size_t, int, int, const uint8_t *);
 extern int __real_net_recv_data(struct net_if *, struct net_pkt *);
 K_MSGQ_DEFINE(frames, sizeof(struct net_pkt *), 4, 8);
 int __wrap_net_recv_data(struct net_if *iface, struct net_pkt *pkt) {
@@ -87,9 +85,10 @@ static const struct device *ports[] = {
       DEVICE_DT_GET(DT_NODELABEL(port_a)), DEVICE_DT_GET(DT_NODELABEL(port_b)),
       DEVICE_DT_GET(DT_NODELABEL(port_c)), DEVICE_DT_GET(DT_NODELABEL(port_d)),
       DEVICE_DT_GET(DT_NODELABEL(port_e))};
+int heap_allocated(void) { return allocations - initial_alloc; }
+int heap_released(void) { return releases - initial_free; }
+
 int devices_ready(void) {
-  if (allocations - initial_alloc != 10000 || releases - initial_free != 10000)
-    return 0;
   printk("P1 alloc=%u free=%u live=%u peak=%u\n", allocations - initial_alloc,
          releases - initial_free, live, peak);
   for (int i = 0; i < 5; ++i)
@@ -98,23 +97,11 @@ int devices_ready(void) {
   return 1;
 }
 
-int start_http(void) {
-  if (management_start())
-    return 0;
-  printk("P3 ready\n");
-  return 1;
-}
-
 int read_command(void) {
   unsigned char command;
   const struct device *uart = DEVICE_DT_GET(DT_CHOSEN(zephyr_console));
   if (uart_poll_in(uart, &command))
     return -1;
-  if (command == 'F') {
-    interrupt_flash_once();
-    printk("P6 interrupt armed\n");
-    return -1;
-  }
   return command;
 }
 
@@ -139,8 +126,10 @@ int read_frame(uint8_t *input, int cap) {
 }
 
 void deliver_local(int slot, int port, const uint8_t *frame, int len,
-                   int header, int host) {
-  lan_ingress(slot, ports[port - 1], port, frame, len, header, host);
+                   int header, int host, const uint8_t *reply) {
+  if ((unsigned)slot >= 4 || port < 1 || port > 5 || len < header)
+    return;
+  lan_ingress(slot, ports[port - 1], port, frame, len, header, host, reply);
 }
 
 int write_frame(int port, const uint8_t *output, int size) {

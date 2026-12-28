@@ -1,5 +1,34 @@
 ///|
-extern "C" fn guest_start() -> Int32 = "ntp_guest_start"
+#borrow(source, target, kind, data)
+extern "C" fn mount_raw(
+  source : Bytes,
+  target : Bytes,
+  kind : Bytes,
+  flags : UInt64,
+  data : Bytes?,
+) -> Int32 = "mount"
+
+///|
+extern "C" fn last_errno() -> Int32 = "moonbit_rt_get_errno"
+
+///|
+fn guest_start() -> Int32 {
+  guard pid() == 1 else { return 1 }
+  if mount_raw(b"proc\x00", b"/proc\x00", b"proc\x00", 2UL, None) != 0 ||
+    mount_raw(b"devtmpfs\x00", b"/dev\x00", b"devtmpfs\x00", 2UL, None) != 0 ||
+    mount_raw(
+      b"tmpfs\x00",
+      b"/run\x00",
+      b"tmpfs\x00",
+      14UL,
+      Some(b"mode=0755\x00"),
+    ) !=
+    0 {
+    last_errno()
+  } else {
+    0
+  }
+}
 
 ///|
 extern "C" fn pid() -> Int32 = "getpid"

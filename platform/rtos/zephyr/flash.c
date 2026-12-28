@@ -8,10 +8,6 @@
 #define BLOCK 0x40000
 #define RECORD 212
 static mm_reg_t bank;
-static bool interrupt_next;
-
-// UART-only failure injection for the disposable lab medium.
-void interrupt_flash_once(void) { interrupt_next = true; }
 int flash_start(void) {
   device_map(&bank, 0x04000000, 2 * BLOCK, K_MEM_CACHE_NONE);
   return (int)k_cycle_get_32();
@@ -31,7 +27,7 @@ static bool ready(mm_reg_t base) {
 
 // MoonBit selects the inactive slot and supplies the complete image.
 // Check every word before programming the final commit word.
-int flash_io(int write, int slot, uint8_t *buffer, int capacity) {
+int flash_io(int write, int slot, uint8_t *buffer, int capacity, int stop) {
   if (capacity != RECORD || slot < 0 || slot > 1)
     return 0;
   mm_reg_t base = bank + slot * BLOCK;
@@ -49,10 +45,8 @@ int flash_io(int write, int slot, uint8_t *buffer, int capacity) {
     if (sys_read32(base + i) != UINT32_MAX)
       return 0;
   for (int i = 0; i < RECORD; i += 4) {
-    if (interrupt_next && i == 60) {
-      interrupt_next = false;
-      return 0;
-    }
+    if (i == stop)
+      return -1;
     uint32_t word = sys_get_le32(buffer + i);
     sys_write32(0x00400040, base + i);
     sys_write32(word, base + i);

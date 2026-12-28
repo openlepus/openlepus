@@ -278,12 +278,12 @@ fn snapshot(now : Int64) -> Unit {
 }
 
 ///|
-extern "C" fn lan_matches(slot : Int32, ip : Int32, vlan : Int32) -> Int32 = "lan_matches"
-
-///|
 fn lan_ready(slot : Int32) -> Bool {
+  slot >= 0 &&
+  slot < applied_ip.length() &&
   !awaiting_client(slot) &&
-  lan_matches(slot, lan_address(slot), lan_vlan(slot)) != 0
+  applied_ip[slot] == lan_address(slot) &&
+  applied_vlan[slot] == lan_vlan(slot)
 }
 
 ///|
@@ -296,11 +296,18 @@ extern "C" fn flash_transfer(
   slot : Int32,
   buffer : FixedArray[Byte],
   capacity : Int32,
+  stop : Int32,
 ) -> Int32 = "flash_io"
 
 ///|
 fn flash_io(write : Int32, slot : Int32) -> Int32 {
-  flash_transfer(write, slot, io_buffer, io_buffer.length())
+  let stop = if write != 0 && interrupt_next.armed { 60 } else { -1 }
+  let status = flash_transfer(write, slot, io_buffer, io_buffer.length(), stop)
+  if status < 0 {
+    interrupt_next.armed = false
+    return 0
+  }
+  status
 }
 
 ///|

@@ -13,13 +13,10 @@ let pending : FixedArray[Bool] = FixedArray::make(observer_capacity(), false)
 let latest : Ref[Bytes] = Ref(b"")
 
 ///|
-#borrow(header, frame)
-extern "C" fn observe(
-  header : Bytes,
-  size : Int32,
-  frame : Bytes,
-  n : Int32,
-) -> Int32 = "observe_events"
+let sent : FixedArray[UInt32] = FixedArray::make(observer_capacity(), 0U)
+
+///|
+extern "C" fn observe(index : Int32) -> Bool = "observe_events"
 
 ///|
 fn poll_event(
@@ -49,14 +46,14 @@ fn publish(stage : @rescue.Stage, media? : @rescue.Media) -> Unit {
 ///|
 fn subscribe() -> Unit {
   let header = b"HTTP/1.0 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
-  let frame = latest.val
-  let i = observe(header, header.length(), frame, frame.length())
-  if i >= 0 {
-    // The initial reply already includes the snapshot, even on a reused slot.
+  for i in 0..<pending.length() {
+    guard observer_state(i, observer_info) == 0 else { continue }
+    guard send(header, latest.val, b"") && observe(i) else { return }
+    sent[i] = now_ms()
     pending[i] = false
-  } else if i == -1 {
-    reply(b"HTTP/1.0 503 Unavailable\r\nConnection: close\r\n\r\n", b"")
+    return
   }
+  reply(b"HTTP/1.0 503 Unavailable\r\nConnection: close\r\n\r\n", b"")
 }
 
 ///|
@@ -67,14 +64,13 @@ extern "C" fn observer_state(i : Int32, state : FixedArray[UInt32]) -> Int32 = "
 #borrow(frame)
 extern "C" fn observer_apply(
   i : Int32,
-  now : UInt32,
   action : Int32,
   frame : Bytes,
   n : Int32,
 ) -> Bool = "observer_apply"
 
 ///|
-let observer_info : FixedArray[UInt32] = FixedArray::make(3, 0U)
+let observer_info : FixedArray[UInt32] = FixedArray::make(2, 0U)
 
 ///|
 fn flush_observers() -> Unit {
@@ -86,13 +82,14 @@ fn flush_observers() -> Unit {
       continue
     }
     let action = poll_event(
-      now - s[0],
+      now - sent[i],
       pending[i],
+      s[0].reinterpret_as_int(),
       s[1].reinterpret_as_int(),
-      s[2].reinterpret_as_int(),
     )
     let frame = latest.val
-    if action != 0 && observer_apply(i, now, action, frame, frame.length()) {
+    if action != 0 && observer_apply(i, action, frame, frame.length()) {
+      sent[i] = now
       pending[i] = false
     }
   }

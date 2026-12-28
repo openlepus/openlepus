@@ -120,8 +120,10 @@ static err_t net_init(struct netif *n) {
   return ERR_OK;
 }
 #ifdef OPENLEPUS_RESCUE_DHCP
-UINT64 dhcp_seconds(void) { return counter(1); }
-UINT64 dhcp_millis(void) { return counter(1000); }
+void sample_ticks(UINT64 *sample) {
+  __asm__ volatile("mrs %0, cntvct_el0" : "=r"(sample[0]));
+  __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(sample[1]));
+}
 static int link_absent(void) {
   return snp->Mode->MediaPresentSupported && !snp->Mode->MediaPresent;
 }
@@ -228,49 +230,36 @@ static err_t accept_conn(void *a, struct tcp_pcb *c, err_t err) {
   tcp_abort(c);
   return ERR_ABRT;
 }
-static int open_link(void) {
+static int open_link(int dedicated, const uint8_t *rescue_mac) {
 #ifdef OPENLEPUS_UBOOT
   return rescue_net_open(mac);
 #else
   EFI_HANDLE selected = NULL;
   EFI_HANDLE *handles = NULL;
-  UINTN count = 0, matches = 0;
+  UINTN count = 0;
   if (bs->LocateHandleBuffer(ByProtocol, &net_id, NULL, &count, &handles))
     return -1;
-#if defined(OPENLEPUS_RECOVERY) || defined(OPENLEPUS_RESCUE_DHCP)
   EFI_SIMPLE_NETWORK_PROTOCOL *selected_snp = NULL;
-  // Writable and local service profiles require the dedicated adapter.
-  // Never select the WAN or LAN based on firmware enumeration order.
-  static const UINT8 rescue_mac[] = {0x52, 0x54, 0, 0, 3, 1};
-#endif
   for (UINTN i = 0; i < count; ++i) {
     EFI_SIMPLE_NETWORK_PROTOCOL *candidate = NULL;
-    if (!bs->HandleProtocol(handles[i], &net_id, (void **)&candidate) &&
-        candidate && candidate->Mode
-#if defined(OPENLEPUS_RECOVERY) || defined(OPENLEPUS_RESCUE_DHCP)
-        && candidate->Mode->HwAddressSize == 6 &&
-        !memcmp(candidate->Mode->CurrentAddress.Addr, rescue_mac, 6)
-#endif
-    ) {
-#if defined(OPENLEPUS_RECOVERY) || defined(OPENLEPUS_RESCUE_DHCP)
-      // Some firmware publishes one SNP interface on multiple child handles.
-      // Count distinct interfaces so aliases do not look like extra adapters.
-      if (candidate == selected_snp)
-        continue;
-      selected_snp = candidate;
-#endif
-      selected = handles[i];
-      ++matches;
-#if !defined(OPENLEPUS_RECOVERY) && !defined(OPENLEPUS_RESCUE_DHCP)
+    if (bs->HandleProtocol(handles[i], &net_id, (void **)&candidate) ||
+        !candidate || !candidate->Mode || candidate == selected_snp)
+      continue;
+    if (dedicated && (candidate->Mode->HwAddressSize != 6 ||
+        memcmp(candidate->Mode->CurrentAddress.Addr, rescue_mac, 6)))
+      continue;
+    // Child handles can alias the same SNP. A distinct second match fails.
+    if (selected_snp) {
+      selected = NULL;
       break;
-#endif
     }
+    selected_snp = candidate;
+    selected = handles[i];
+    if (!dedicated) break;
   }
   bs->FreePool(handles);
-  if (matches != 1) {
-#if defined(OPENLEPUS_RECOVERY) || defined(OPENLEPUS_RESCUE_DHCP)
-    logline(L"SNP adapter selection failed\r\n");
-#endif
+  if (!selected) {
+    if (dedicated) logline(L"SNP adapter selection failed\r\n");
     return -1;
   }
   // SNP is a single-consumer interface. Disconnect a firmware network stack
@@ -308,23 +297,19 @@ static int open_link(void) {
   return 0;
 #endif
 }
-int listen_port(int port) {
+int listen_port(int port, int dedicated, const uint8_t *rescue_mac,
+                uint32_t address, uint32_t netmask, uint32_t gateway) {
 #ifdef OPENLEPUS_RESCUE_TLS
   if (tls_start())
     return -1;
-  port = 443;
 #endif
-  if (open_link())
+  if (open_link(dedicated, rescue_mac))
     return -1;
   lwip_init();
   ip4_addr_t addr, mask, gw;
-  IP4_ADDR(&addr, 10, 0, 2, 15);
-  IP4_ADDR(&mask, 255, 255, 255, 0);
-#ifdef OPENLEPUS_UBOOT
-  ip4_addr_set_zero(&gw);
-#else
-  IP4_ADDR(&gw, 10, 0, 2, 2);
-#endif
+  addr.addr = lwip_htonl(address);
+  mask.addr = lwip_htonl(netmask);
+  gw.addr = lwip_htonl(gateway);
   if (!netif_add(&lan, &addr, &mask, &gw, NULL, net_init, ethernet_input))
     return -1;
   netif_set_default(&lan);
@@ -359,7 +344,6 @@ int begin_poll(void) {
 int poll_peers(uint32_t *out, int capacity) {
   if (capacity != 3 * PEERS)
     return -1;
-  uint32_t now = sys_now();
   for (unsigned i = 0; i < PEERS; ++i) {
     struct connection *slot = &peers[i];
 #ifdef OPENLEPUS_RESCUE_TLS
@@ -376,8 +360,8 @@ int poll_peers(uint32_t *out, int capacity) {
 #else
     int readable = slot->received > 0;
 #endif
-    out[3 * i] = now - slot->accepted;
-    out[3 * i + 1] = now - slot->consumed;
+    out[3 * i] = slot->accepted;
+    out[3 * i + 1] = slot->consumed;
     out[3 * i + 2] = !slot->pcb && !slot->ended ? 0 :
         1u | (slot->ended || readable ? 2u : 0u);
   }
@@ -461,7 +445,6 @@ struct observer {
   struct tls_peer *tls;
 #endif
   struct tcp_pcb *pcb;
-  uint32_t sent;
   int ended;
 };
 static struct observer observers[OBSERVERS];
@@ -488,12 +471,11 @@ int observer_state(int i, uint32_t *state) {
   struct observer *o = &observers[i];
   if (!o->pcb)
     return 0;
-  state[0] = o->sent;
-  state[1] = o->ended;
-  state[2] = tcp_sndbuf(o->pcb) == TCP_SND_BUF;
+  state[0] = o->ended;
+  state[1] = tcp_sndbuf(o->pcb) == TCP_SND_BUF;
   return 1;
 }
-int observer_apply(int i, uint32_t now, int action,
+int observer_apply(int i, int action,
                    const uint8_t *latest, unsigned latest_len) {
   if ((unsigned)i >= OBSERVERS || latest_len > 96) return 0;
   struct observer *o = &observers[i];
@@ -515,34 +497,27 @@ int observer_apply(int i, uint32_t now, int action,
     if (tcp_write(o->pcb, latest, latest_len, TCP_WRITE_FLAG_COPY) != ERR_OK)
       return 0;
 #endif
-    o->sent = now;
     tcp_output(o->pcb);
     return 1;
   }
   return 0;
 }
-int observe_events(const uint8_t *header, int count,
-                   const uint8_t *latest, unsigned latest_len) {
-  for (unsigned i = 0; i < OBSERVERS; ++i) {
-    struct observer *o = &observers[i];
-    if (o->pcb)
-      continue;
-    if (transmit(header, count, latest, latest_len, NULL, 0))
-      return -2; // Let the request loop close a failed send.
-    o->pcb = active->pcb;
+// The pump does not run between the initial send and this ownership transfer.
+int observe_events(unsigned i) {
+  if (i >= OBSERVERS || observers[i].pcb || !active || !active->pcb)
+    return 0;
+  struct observer *o = &observers[i];
+  o->pcb = active->pcb;
 #ifdef OPENLEPUS_RESCUE_TLS
-    o->tls = active->tls;
-    active->tls = NULL;
+  o->tls = active->tls;
+  active->tls = NULL;
 #endif
-    active->pcb = NULL;
-    o->sent = sys_now();
-    o->ended = 0;
-    tcp_arg(o->pcb, o);
-    tcp_recv(o->pcb, observer_recv);
-    tcp_err(o->pcb, observer_lost);
-    return (int)i;
-  }
-  return -1;
+  active->pcb = NULL;
+  o->ended = 0;
+  tcp_arg(o->pcb, o);
+  tcp_recv(o->pcb, observer_recv);
+  tcp_err(o->pcb, observer_lost);
+  return 1;
 }
 #ifndef OPENLEPUS_UBOOT
 void network_init(EFI_SYSTEM_TABLE *st) {

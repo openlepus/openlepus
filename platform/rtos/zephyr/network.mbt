@@ -550,13 +550,20 @@ fn awaiting_client(slot : Int32) -> Bool {
 }
 
 ///|
+// Protected by switch_lock. A failed address installation stays retryable.
+let applied_ip : FixedArray[Int32] = FixedArray::make(4, 0)
+
+///|
+let applied_vlan : FixedArray[Int32] = FixedArray::make(4, 0)
+
+///|
 extern "C" fn lan_update(
   slot : Int32,
   address : Int32,
-  vlan : Int32,
+  invalidate : Bool,
   access : Int32,
   tagged : Int32,
-) -> Unit = "lan_update"
+) -> Int32 = "lan_update"
 
 ///|
 fn lan_sync() -> Unit {
@@ -571,7 +578,16 @@ fn lan_sync() -> Unit {
         tagged = tagged | (1 << port)
       }
     }
-    lan_update(i, lan_address(i), lan_vlan(i), access, tagged)
+    let ip = lan_address(i)
+    let vlan = lan_vlan(i)
+    applied_ip[i] = lan_update(
+      i,
+      ip,
+      applied_ip[i] != ip || applied_vlan[i] != vlan,
+      access,
+      tagged,
+    )
+    applied_vlan[i] = vlan
   }
 }
 

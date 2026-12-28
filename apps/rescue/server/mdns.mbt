@@ -5,13 +5,20 @@ extern "C" fn mdns_open() -> Int32 = "mdns_open"
 extern "C" fn mdns_close() -> Unit = "mdns_close"
 
 ///|
-extern "C" fn mdns_take() -> Int32 = "mdns_take"
+#borrow(info)
+extern "C" fn mdns_take(info : FixedArray[Int32]) -> Int32 = "mdns_take"
 
 ///|
 extern "C" fn mdns_data() -> Frame = "mdns_data"
 
 ///|
-extern "C" fn mdns_port() -> Int32 = "mdns_port"
+let mdns_info : FixedArray[Int32] = FixedArray::make(2, 0)
+
+///|
+// Destination group or service, on-link source, neither broadcast nor self.
+fn mdns_allowed(flags : Int32) -> Bool {
+  (flags & 3) != 0 && (flags & 28) == 4
+}
 
 ///|
 #borrow(data)
@@ -37,10 +44,14 @@ fn init {
       mdns_open() == 0 {
       poll_resolver.val = () => mdns_output(host.tick(milliseconds()))
       after_input.val = () => {
-        let n = mdns_take()
-        if n > 0 && !host.conflict() {
+        let n = mdns_take(mdns_info)
+        let port = mdns_info[0]
+        if n >= 12 &&
+          port != 0 &&
+          mdns_allowed(mdns_info[1]) &&
+          !host.conflict() {
           let data = frame_bytes(mdns_data(), n)
-          mdns_output(host.receive(data[:], mdns_port(), milliseconds()))
+          mdns_output(host.receive(data[:], port, milliseconds()))
           if host.conflict() {
             console("mDNS unavailable\r\n\u0000")
           }

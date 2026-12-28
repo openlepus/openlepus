@@ -23,7 +23,7 @@ fn dns_stop() -> Int32 {
 }
 
 ///|
-/// The adapter lends two prefix bytes. Reject oversized frames before
+/// Reject oversized frames before
 /// waiting for a body. The parser silently consumes short nonempty ones.
 fn dns_tcp_length(high : Int32, low : Int32, available : Int32) -> Int32 {
   guard @dns.tcp_length(high.to_byte(), low.to_byte(), min=1, max=@dns.MAX_UDP)
@@ -119,15 +119,11 @@ extern "C" fn dns_snapshot(
 ) -> Bool = "dns_snapshot"
 
 ///|
-#borrow(dst)
-extern "C" fn dns_prefix(
-  index : Int32,
-  offset : Int32,
-  dst : FixedArray[Byte],
-) -> Unit = "dns_prefix"
+extern "C" fn dns_frames(index : Int32) -> Frame = "dns_frames"
 
 ///|
-let prefix_bytes : FixedArray[Byte] = [0, 0]
+// The snapshot bounds the copy. No input or callback between snapshot and copy.
+let frames : FixedArray[Byte] = FixedArray::make(2 + @dns.MAX_UDP + 1460, 0)
 
 ///|
 extern "C" fn dns_complete(index : Int32, length : Int32, now : UInt32) -> Unit = "dns_complete"
@@ -147,9 +143,12 @@ extern "C" fn reply_tcp(
 let dns_state : FixedArray[UInt32] = FixedArray::make(6, 0U)
 
 ///|
-fn query_length(index : Int32, offset : Int32, available : Int32) -> Int32 {
-  dns_prefix(index, offset, prefix_bytes)
-  dns_tcp_length(prefix_bytes[0].to_int(), prefix_bytes[1].to_int(), available)
+fn query_length(offset : Int32, available : Int32) -> Int32 {
+  dns_tcp_length(
+    frames[offset].to_int(),
+    frames[offset + 1].to_int(),
+    available,
+  )
 }
 
 ///|
@@ -165,16 +164,26 @@ fn frame_queries() -> Unit {
     guard dns_snapshot(i, now, dns_state) else { continue }
     let received = dns_state[2].reinterpret_as_int()
     let mut offset = dns_state[3].reinterpret_as_int()
+    guard offset + 2 <= received else { continue }
+    guard received <= frames.length() else {
+      dns_close(i, -2)
+      continue
+    }
+    ignore(read_frame(frames, dns_frames(i), received.to_uint64()))
+    let start = offset
     while offset + 2 <= received {
-      let size = query_length(i, offset, received - offset)
+      let size = query_length(offset, received - offset)
       if size < 0 {
         dns_close(i, -2)
+        offset = start
         break
       }
       if size == 0 {
         break
       }
       offset += 2 + size
+    }
+    if offset > start {
       dns_complete(i, offset, now)
     }
   }
@@ -207,7 +216,8 @@ fn poll_dns() -> Unit {
       2 => dns_close(i, 0)
       1 if ready < 0 => {
         ready = i
-        length = query_length(i, 0, complete)
+        ignore(read_frame(frames, dns_frames(i), 2UL))
+        length = query_length(0, complete)
       }
       _ => ()
     }
@@ -217,7 +227,7 @@ fn poll_dns() -> Unit {
     reply_tcp(
       ready,
       now,
-      length,
+      length + 2,
       dns_answer(dns_input(ready), length, 1, dns_output(), 514),
     )
   }

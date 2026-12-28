@@ -58,14 +58,13 @@ static int record(const char *path, int publish) {
 }
 
 // Called once after binding to the LAN and before dropping privileges.
-int web_register(const char *address) {
+int web_register(const char *address, int n) {
   if (!trusted_dir())
     return -1;
   int fd = record(WORKER_LOCK, 1);
   if (fd < 0)
     return -1;
-  size_t n = strlen(address);
-  if (n && n <= 15 && !ftruncate(fd, 0) && write(fd, address, n) == (ssize_t)n)
+  if (!ftruncate(fd, 0) && write(fd, address, n) == (ssize_t)n)
     return fd;
   close(fd);
   return -1;

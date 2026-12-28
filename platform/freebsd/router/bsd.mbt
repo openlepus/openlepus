@@ -4,7 +4,8 @@ fn new_hub(sample : async () -> @model.SystemStatus) -> @feed.Hub {
 }
 
 ///|
-extern "C" fn value(i : Int32) -> UInt64 = "bsd_value"
+#borrow(out)
+extern "C" fn sample_system(out : FixedArray[UInt64]) -> Unit = "bsd_sample"
 
 ///|
 #borrow(dst)
@@ -18,18 +19,26 @@ fn sample() -> @model.SystemStatus raise {
   while n < b.length() && b[n] != 0 {
     n += 1
   }
-  guard n > 0 && value(1) > 0UL else { fail("sysctl") }
+  let values = FixedArray::make(5, 0UL)
+  sample_system(values)
+  guard n > 0 && values[1] > 0UL else { fail("sysctl") }
   {
     hostname: @utf8.decode(Bytes::from_array(b[:n])),
-    uptime_seconds: value(0),
-    memory_total_bytes: value(1),
-    memory_available_bytes: (value(2) + value(3)) * value(4),
+    uptime_seconds: values[0],
+    memory_total_bytes: values[1],
+    memory_available_bytes: (values[2] + values[3]) * values[4],
   }
 }
 
 ///|
 async fn main {
-  let role = identity()
+  let role = match @env.get_env_var("ROLE") {
+    Some("1") => 1
+    Some("2") => 2
+    Some("3") => 3
+    _ => 0
+  }
+  identity(role)
   if role == 1 {
     return https()
   }

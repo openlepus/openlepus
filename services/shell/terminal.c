@@ -1,5 +1,4 @@
 #include <errno.h>
-#include <moonbit.h>
 #include <fcntl.h>
 #include <string.h>
 #include <sys/ioctl.h>
@@ -9,17 +8,6 @@
 
 static struct termios saved;
 static int active;
-
-// Select only a supported kernel console. The last active console is the
-// one used by /dev/console; never interpret a kernel string as a pathname.
-int openlepus_console_names(unsigned char *names) {
-  if (geteuid() != 0 || getppid() != 1) return -1;
-  int fd = open("/sys/class/tty/console/active", O_RDONLY | O_CLOEXEC);
-  if (fd < 0) return -1;
-  ssize_t n = read(fd, names, Moonbit_array_length(names));
-  close(fd);
-  return n;
-}
 
 // Only PID 1 may start the maintenance console. Open a fresh controlling TTY
 // for this process; the console is optional and failures do not stop PID 1.

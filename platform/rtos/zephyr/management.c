@@ -9,7 +9,7 @@ extern struct k_mutex switch_lock;
 int management_start(void);
 static uint8_t state[5860], edit[28];
 static char hostname_buf[15], lab_value[7];
-static uint32_t address;
+static uint32_t address, headers;
 static int host_length, lab_length, method, length, result;
 static bool queued;
 K_SEM_DEFINE(completed, 0, 1);
@@ -27,6 +27,7 @@ int http_take(uint8_t *body, uint8_t *name, uint8_t *lab, uint32_t *info) {
   info[2] = lab_length;
   info[3] = method;
   info[4] = length;
+  info[5] = headers;
   return 1;
 }
 
@@ -92,8 +93,7 @@ static int api(struct http_client_ctx *client, enum http_data_status status,
   k_sem_reset(&completed);
   method = client->method == HTTP_POST;
   length = used;
-  if (!host || !lab)
-    address = 0;
+  headers = host | (lab << 1);
   queued = true;
   k_mutex_unlock(&switch_lock);
   if (k_sem_take(&completed, K_SECONDS(2))) {

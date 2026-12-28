@@ -20,17 +20,20 @@ int mc_terminal(void) {
   return tcsetattr(0, TCSANOW, &tty);
 }
 
-int mc_wan_addresses(void) {
+int mc_wan_addresses(const char *name, uint32_t *out, int cap) {
   struct ifaddrs *all;
   if (getifaddrs(&all)) return -1;
+  int used = 0;
   for (struct ifaddrs *it = all; it; it = it->ifa_next) {
-    if (!it->ifa_addr || it->ifa_addr->sa_family != AF_INET || strcmp(it->ifa_name, "eth1")) continue;
+    if (!it->ifa_addr || it->ifa_addr->sa_family != AF_INET || strcmp(it->ifa_name, name)) continue;
     const struct sockaddr_in *ip = (void *)it->ifa_addr, *mask = (void *)it->ifa_netmask;
     if (!mask) { freeifaddrs(all); return -1; }
-    dprintf(1, "owner: wan inet %s/%d\n", inet_ntoa(ip->sin_addr), __builtin_popcount(mask->sin_addr.s_addr));
+    if (used > cap - 2) { freeifaddrs(all); return -2; }
+    out[used++] = ntohl(ip->sin_addr.s_addr);
+    out[used++] = ntohl(mask->sin_addr.s_addr);
   }
   freeifaddrs(all);
-  return 0;
+  return used;
 }
 
 int mc_pidfd(int pid) { return syscall(SYS_pidfd_open, pid, 0); }
@@ -69,13 +72,13 @@ int mc_duplicate_owner(const char *path) {
   return rc;
 }
 
-int mc_action(const char *line) {
+int mc_action(const char *line, int size) {
   const char *file = "/run/sm-action", *tmp = "/run/sm-action.tmp";
   if (access(file, F_OK) == 0 || errno != ENOENT) return -1;
   int fd = open(tmp, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
   if (fd < 0) return -1;
-  int count = dprintf(fd, "%s\n", line);
-  if (!close(fd) && count == (int)strlen(line) + 1 && !rename(tmp, file)) return 0;
+  int count = write(fd, line, size);
+  if (!close(fd) && count == size && !rename(tmp, file)) return 0;
   unlink(tmp);
   return -1;
 }

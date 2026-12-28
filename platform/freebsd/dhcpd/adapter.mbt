@@ -23,7 +23,12 @@ extern "C" fn close_link(fd : Int32) -> Int32 = "close"
 
 ///|
 #borrow(frame)
-extern "C" fn inject(fd : Int32, frame : Bytes) -> Int32 = "inject"
+extern "C" fn send_frame(fd : Int32, frame : Bytes, n : Int32) -> Int64 = "inject"
+
+///|
+fn inject(fd : Int32, frame : Bytes) -> Bool {
+  send_frame(fd, frame, frame.length()) == frame.length().to_int64()
+}
 
 ///|
 #borrow(dst)
@@ -50,7 +55,7 @@ async fn observe(check : @dhcp.AddressCheck) -> @dhcp.Evidence {
   let fd = open_link()
   guard fd >= 0 else { return Inconclusive }
   defer ignore(close_link(fd))
-  guard check.arp_request(mac) is Some(query) && inject(fd, query) == 0 else {
+  guard check.arp_request(mac) is Some(query) && inject(fd, query) else {
     return Inconclusive
   }
   let probe = check.sent(mac, millis().reinterpret_as_uint64())
@@ -62,7 +67,7 @@ async fn observe(check : @dhcp.AddressCheck) -> @dhcp.Evidence {
         return probe
           .observe(Drained(millis().reinterpret_as_uint64()))
           .unwrap_or(Inconclusive)
-      1 =>
+      42 =>
         if probe.observe(Arp(Bytes::from_array(buf[:])[:])) is Some(e) {
           return e
         }
@@ -94,8 +99,11 @@ async fn main {
   guard boot_id(id) == 0 else { fail("boot id") }
   let boot = Bytes::from_array(id[:])
   let data = FixedArray::make(65536, b'\x00')
-  let n = load(path, data)
-  guard n >= 0 else { fail("load") }
+  let n = match load(path, data) {
+    -2 => 0 // ENOENT
+    size if size > 0 && size < data.length() => size
+    _ => fail("load")
+  }
   let store = if n == 0 {
     lan.store()
   } else {
@@ -136,7 +144,7 @@ async fn main {
         mac => ethernet_peer(1U, mac),
         seconds,
         @async.is_being_cancelled,
-        (peer, packet) => inject(fd, peer + packet) == 0,
+        (peer, packet) => inject(fd, peer + packet),
       )
       counts.record(result)
       guard result is Sent else { fail("output") }

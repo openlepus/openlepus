@@ -42,9 +42,7 @@ int lepus_role_layout(char *buf, int size) {
   return n;
 }
 
-int lepus_role_command(int pid, char *buf, int size) {
-  char path[64];
-  snprintf(path, sizeof path, "/proc/%d/cmdline", pid);
+int lepus_role_command(const char *path, char *buf, int size) {
   int fd = open(path, O_RDONLY | O_CLOEXEC);
   if (fd < 0)
     return -1;
@@ -91,12 +89,8 @@ int lepus_restricted_root(void) {
          prctl(PR_GET_NO_NEW_PRIVS, 0L, 0L, 0L, 0L) == 1;
 }
 
-static int follow_parent(int parent) {
+int lepus_follow_parent(int parent) {
   return !prctl(PR_SET_PDEATHSIG, SIGKILL) && getppid() == parent;
-}
-
-int lepus_follow_controller(int parent) {
-  return parent > 1 && lepus_restricted_root() && follow_parent(parent);
 }
 
 int lepus_restrict_worker(int uid, int gid, int parent) {
@@ -107,7 +101,7 @@ int lepus_restrict_worker(int uid, int gid, int parent) {
     return 0;
   // Credential changes clear the death signal. Arm it last and close the
   // race with a controller exit during dispatch or the privilege drop.
-  return follow_parent(parent) && !getgroups(0, NULL) &&
+  return lepus_follow_parent(parent) && !getgroups(0, NULL) &&
          getuid() == (uid_t)uid && geteuid() == (uid_t)uid &&
          getgid() == (gid_t)gid && getegid() == (gid_t)gid &&
          prctl(PR_GET_NO_NEW_PRIVS, 0L, 0L, 0L, 0L) == 1;
@@ -118,7 +112,7 @@ int lepus_restrict_worker(int uid, int gid, int parent) {
 int lepus_claim_sender(void) {
   struct ucred peer;
   socklen_t len = sizeof peer;
-  if (getppid() != 1 || getsockopt(3, SOL_SOCKET, SO_PEERCRED, &peer, &len) ||
+  if (getsockopt(3, SOL_SOCKET, SO_PEERCRED, &peer, &len) ||
       len != sizeof peer || peer.pid != 1 || peer.uid || peer.gid ||
       fcntl(3, F_SETFD, FD_CLOEXEC) < 0)
     return -1;

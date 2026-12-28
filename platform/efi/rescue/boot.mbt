@@ -22,17 +22,46 @@ fn digest_text(bytes : BytesView) -> String {
 }
 
 ///|
-#borrow(header, actual)
+#borrow(actual)
+extern "C" fn boot_read(
+  index : Int32,
+  sector : Int32,
+  size : Int32,
+  actual : Bytes,
+) -> Int32 = "boot_read"
+
+///|
+extern "C" fn boot_release(index : Int32) -> Unit = "boot_release"
+
+///|
 extern "C" fn handoff(
   slot : Int32,
   trial : Int32,
-  start : Int32,
   archive_sector : Int32,
-  kernel : Int32,
   archive : Int32,
-  header : Bytes,
-  actual : Bytes,
-) -> Int32 = "direct_boot_start"
+) -> Unit = "direct_boot_start"
+
+///|
+fn verify_payload(
+  index : Int32,
+  sector : Int32,
+  size : Int32,
+  expected : BytesView,
+) -> Bool {
+  let actual = Bytes::make(32, 0)
+  guard boot_read(index, sector, size, actual) == 0 else { return false }
+  let component = if index == 0 { "kernel" } else { "archive" }
+  console("OpenLepus EFI: \{component} read\r\n\u0000")
+  guard actual[:] == expected else {
+    boot_release(index)
+    console(
+      "OpenLepus EFI: sha256 for \{component} \{digest_text(actual[:])} != \{digest_text(expected)}\r\n\u0000",
+    )
+    return false
+  }
+  console("OpenLepus EFI: \{component} verified\r\n\u0000")
+  true
+}
 
 ///|
 fn start_boot_slot(slot : Int32, trial : Int32) -> Unit {
@@ -54,25 +83,15 @@ fn start_boot_slot(slot : Int32, trial : Int32) -> Unit {
   }
   let offset = (layout.archive_offset - @rescue.SIGNATURE_BYTES) /
     @rescue.SECTOR_BYTES
-  let actual = Bytes::make(32, 0)
-  let status = handoff(
-    slot,
-    trial,
-    start,
-    start + offset,
-    layout.kernel,
-    layout.archive,
-    header,
-    actual,
-  )
-  let (component, expected) = match status {
-    1 => ("kernel", header[32:64])
-    2 => ("archive", header[64:96])
-    _ => return
+  guard verify_payload(0, start + 1, layout.kernel, header[32:64]) else {
+    return
   }
-  console(
-    "OpenLepus EFI: sha256 for \{component} \{digest_text(actual[:])} != \{digest_text(expected)}\r\n\u0000",
-  )
+  defer boot_release(0)
+  guard verify_payload(1, start + offset, layout.archive, header[64:96]) else {
+    return
+  }
+  boot_release(1)
+  handoff(slot, trial, start + offset, layout.archive)
 }
 
 ///|

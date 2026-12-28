@@ -1,5 +1,5 @@
 ///|
-extern "C" fn identity() -> Int32 = "role_id"
+extern "C" fn identity(role : Int32) -> Unit = "role_id"
 
 ///|
 extern "C" fn drop() -> Int32 = "drop_priv"

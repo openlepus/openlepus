@@ -27,12 +27,7 @@ fn Stream::prepare_target(
     plan.payload % @rescue.SECTOR_BYTES == 0 else {
     return 4
   }
-  let status = begin_prepare(
-    operation_id(self.action),
-    self.slot,
-    plan.prefix,
-    plan.payload,
-  )
+  let status = begin_prepare(self.action, self.slot, plan.prefix, plan.payload)
   guard finish_scan(status, plan.payload, true, self.pump) == 0 else {
     return 4
   }

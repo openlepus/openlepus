@@ -33,52 +33,39 @@ static int read_payload(unsigned sector, UINTN bytes, UINT8 *dst) {
   return 0;
 }
 
-// Return mismatch diagnostics to the caller after releasing firmware pages.
-static int verify_payload(const UINT8 *data, UINTN size, const UINT8 *expected,
-                          UINT8 *actual, int component) {
-  if (mbedtls_sha256(data, size, actual, 0))
-    return -1;
-  return memcmp(actual, expected, 32) ? component : 0;
+// The single boot loop owns these pages until explicit release or handoff.
+static EFI_PHYSICAL_ADDRESS pages[2];
+static UINTN sizes[2];
+
+void boot_release(unsigned i) {
+  if (i < 2 && sizes[i]) {
+    boot_services()->FreePages(pages[i], (sizes[i] + 4095) / 4096);
+    sizes[i] = 0;
+  }
 }
 
-// The validated sector stays borrowed until StartImage returns.
-int direct_boot_start(int slot, int trial, unsigned start, unsigned archive_sector,
-                      unsigned kernel, unsigned archive, const UINT8 *header,
-                      UINT8 *actual) {
-  int result = -1;
-  EFI_BOOT_SERVICES *bs = boot_services();
-  EFI_PHYSICAL_ADDRESS kernel_address = 0;
-  UINTN kernel_pages = (kernel + 4095) / 4096;
-  EFI_PHYSICAL_ADDRESS archive_address = 0;
-  UINTN archive_pages = (archive + 4095) / 4096;
-  EFI_HANDLE child = NULL;
-  if (bs->AllocatePages(AllocateAnyPages, EfiLoaderData, kernel_pages,
-                        &kernel_address))
+int boot_read(unsigned i, unsigned sector, unsigned size, UINT8 *actual) {
+  if (i >= 2 || sizes[i] || !size || size > 48 * 1024 * 1024 ||
+      boot_services()->AllocatePages(AllocateAnyPages, EfiLoaderData,
+                                     (size + 4095) / 4096, &pages[i]))
     return -1;
-  if (bs->AllocatePages(AllocateAnyPages, EfiLoaderData, archive_pages,
-                        &archive_address))
-    goto done;
-  if (read_payload(start + 1, kernel, (UINT8 *)kernel_address))
-    goto done;
-  logline(L"OpenLepus EFI: kernel read\r\n");
-  result = verify_payload((UINT8 *)kernel_address, kernel, header + 32,
-                          actual, 1);
-  if (result) goto done;
-  result = -1;
-  logline(L"OpenLepus EFI: kernel verified\r\n");
-  if (read_payload(archive_sector, archive,
-                   (UINT8 *)archive_address))
-    goto done;
-  logline(L"OpenLepus EFI: archive read\r\n");
-  result = verify_payload((UINT8 *)archive_address, archive, header + 64,
-                          actual, 2);
-  if (result) goto done;
-  result = -1;
-  logline(L"OpenLepus EFI: archive verified\r\n");
-  bs->FreePages(archive_address, archive_pages);
-  archive_address = 0;
-  if (bs->LoadImage(FALSE, application_handle(), NULL, (void *)kernel_address,
-                    kernel, &child))
+  sizes[i] = size;
+  if (read_payload(sector, size, (UINT8 *)pages[i]) ||
+      mbedtls_sha256((UINT8 *)pages[i], size, actual, 0)) {
+    boot_release(i);
+    return -1;
+  }
+  return 0;
+}
+
+void direct_boot_start(int slot, int trial, unsigned archive_sector,
+                       unsigned archive) {
+  EFI_BOOT_SERVICES *bs = boot_services();
+  EFI_HANDLE child = NULL;
+  if (!sizes[0])
+    return;
+  if (bs->LoadImage(FALSE, application_handle(), NULL, (void *)pages[0],
+                    sizes[0], &child))
     goto done;
   EFI_LOADED_IMAGE *image = NULL;
   if (bs->HandleProtocol(child, &loaded_id, (void **)&image))
@@ -104,8 +91,4 @@ int direct_boot_start(int slot, int trial, unsigned start, unsigned archive_sect
 done:
   if (child)
     bs->UnloadImage(child);
-  if (archive_address)
-    bs->FreePages(archive_address, archive_pages);
-  bs->FreePages(kernel_address, kernel_pages);
-  return result;
 }

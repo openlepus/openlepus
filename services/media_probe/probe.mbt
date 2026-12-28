@@ -1,5 +1,6 @@
 ///|
-extern "C" fn check_descriptor(fd : Int32, size : Int64) -> Int32 = "openlepus_media_probe_check"
+#borrow(size)
+extern "C" fn check_descriptor(fd : Int32, size : FixedArray[UInt64]) -> Int32 = "openlepus_media_probe_check"
 
 ///|
 #borrow(buffer)
@@ -31,8 +32,8 @@ priv enum Source {
 }
 
 ///|
-#borrow(fd)
-extern "C" fn check_file(fd : @types.Fd, size : Int64) -> Int32 = "openlepus_media_probe_check"
+#borrow(fd, size)
+extern "C" fn check_file(fd : @types.Fd, size : FixedArray[UInt64]) -> Int32 = "openlepus_media_probe_check"
 
 ///|
 async fn classify(
@@ -41,12 +42,13 @@ async fn classify(
   full~ : Bool,
 ) -> @rescue.Media {
   let size = @rescue.DIRECT_SECTORS.to_int64() * @rescue.SECTOR_BYTES.to_int64()
+  let actual : FixedArray[UInt64] = [0UL]
   let checked = match source {
-    Borrowed(fd) => check_descriptor(fd, size)
-    Installed(disk) => check_file(disk.fd(), size)
+    Borrowed(fd) => check_descriptor(fd, actual)
+    Installed(disk) => check_file(disk.fd(), actual)
   }
   match checked {
-    1 => ()
+    1 => if actual[0] != size.reinterpret_as_uint64() { return Unsupported }
     0 => return Unsupported
     _ => return Unreadable
   }

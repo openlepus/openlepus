@@ -6,14 +6,6 @@
 #include <time.h>
 #include <unistd.h>
 
-int ntp_guest_start(void) {
-  if (getpid() != 1) return EPERM;
-  if (mount("proc", "/proc", "proc", MS_NOSUID, NULL)) return errno;
-  if (mount("devtmpfs", "/dev", "devtmpfs", MS_NOSUID, NULL)) return errno;
-  if (mount("tmpfs", "/run", "tmpfs", MS_NOSUID | MS_NODEV | MS_NOEXEC, "mode=0755")) return errno;
-  return 0;
-}
-
 int ntp_clock_sample(int64_t *out) {
   struct timespec a, utc, b;
   // CLOCK_MONOTONIC is disciplined along with realtime. RAW is essential:

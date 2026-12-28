@@ -47,16 +47,10 @@ static void on_signal(int sig) {
 }
 
 // PID 1 runs this before any worker can create files under /run.
-int openlepus_runtime_dirs(void) {
+int openlepus_squash_root(void) {
   struct statfs root;
-  if (statfs("/", &root)) return errno;
-  if (root.f_type != SQUASHFS_MAGIC) return 0;
-  unsigned long flags = MS_NOSUID | MS_NODEV | MS_NOEXEC;
-  if (mount("tmpfs", "/run", "tmpfs", flags, "mode=0755") ||
-      mkdir("/run/wifi", 0700) ||
-      mount("tmpfs", "/tmp", "tmpfs", flags, "mode=1777"))
-    return errno;
-  return 0;
+  if (statfs("/", &root)) return -errno;
+  return root.f_type == SQUASHFS_MAGIC;
 }
 
 int openlepus_console(int log_only) {
@@ -142,10 +136,10 @@ int openlepus_watchdog_ping(int fd) {
   return ioctl(fd, WDIOC_KEEPALIVE, &unused) < 0 ? errno : 0;
 }
 
-static int configure_watchdog(int fd, int seconds) {
+static int configure_watchdog(int fd, const char *model, int seconds) {
   struct watchdog_info info = {0};
   if (ioctl(fd, WDIOC_GETSUPPORT, &info) < 0) return errno;
-  if (memcmp(info.identity, "mtk-wdt", sizeof("mtk-wdt"))) return ENODEV;
+  if (strncmp((const char *)info.identity, model, sizeof info.identity)) return ENODEV;
   // With a bark IRQ the MediaTek driver starts in dual-stage mode.
   int pre = 0, actual = seconds;
   if ((info.options & WDIOF_PRETIMEOUT) &&
@@ -157,11 +151,11 @@ static int configure_watchdog(int fd, int seconds) {
   return openlepus_watchdog_ping(fd);
 }
 
-int openlepus_watchdog_open(int seconds, int *owner) {
+int openlepus_watchdog_open(const char *model, int seconds, int *owner) {
   *owner = -1;
   int fd = open("/dev/watchdog0", O_WRONLY | O_CLOEXEC);
   if (fd < 0) return errno;
-  int err = configure_watchdog(fd, seconds);
+  int err = configure_watchdog(fd, model, seconds);
   if (err) {
     // Opening starts the timer. An ordinary close can leave it running.
     int disable = WDIOS_DISABLECARD;

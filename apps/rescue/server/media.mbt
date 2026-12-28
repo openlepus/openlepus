@@ -1,5 +1,7 @@
 ///|
-extern "C" fn media_open() -> Int32 = "media_open"
+fn media_open() -> Int32 {
+  open_disk(inspect_compact.val is Some(_))
+}
 
 ///|
 extern "C" fn media_close() -> Unit = "media_close"
@@ -9,7 +11,7 @@ extern "C" fn media_close() -> Unit = "media_close"
 extern "C" fn sector(lba : Int32, buf : FixedArray[Byte]) -> Int32 = "media_sector"
 
 ///|
-extern "C" fn blank_step(first : Bool) -> Int32 = "media_is_blank"
+extern "C" fn blank_step(sector : Int32) -> Int32 = "media_is_blank"
 
 ///|
 #borrow(text)

@@ -55,3 +55,13 @@ async test "directory reads refuse symlinks and report overflow only after the 2
     s.split("\n").count() == 256,
   )
 }
+
+///|
+async test "embedded newlines cannot create extra diagnostic entries" {
+  let dir = @fs.tmpdir(prefix="proc-newline")
+  defer @fs.remove(dir, recursive=true)
+  @fs.write_text(dir + "/one\ntwo", "")
+  let out = Bytes::make(64, 0)
+  let n = list_directory(@utf8.encode(dir + "\u0000"), out, out.length())
+  assert_true(reading(Directory, out, n) is Oversized)
+}

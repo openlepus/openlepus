@@ -1,6 +1,15 @@
 ///|
-#borrow(pair)
-extern "C" fn snapshot(pair : FixedArray[UInt32]) -> Int32 = "lan_snapshot"
+extern "C" fn register_worker() -> Int32 = "web_register"
+
+///|
+fn register(address : Bytes) -> Int32 {
+  guard address == b"vtnet0" else { return -1 }
+  register_worker()
+}
+
+///|
+#borrow(name, pair)
+extern "C" fn snapshot(name : Bytes, pair : FixedArray[UInt32]) -> Int32 = "lan_snapshot"
 
 ///|
 extern "C" fn worker_peer(fd : Int32) -> Bool = "web_worker_peer"
@@ -28,7 +37,7 @@ fn classify(count : Int32, address : UInt32, mask : UInt32) -> Int32 {
 /// A missing address is distinct from ambiguous or unsupported configuration.
 pub fn lan_read() -> Int32 {
   let pair : FixedArray[UInt32] = [0, 0]
-  let count = snapshot(pair)
+  let count = snapshot(b"vtnet0\x00", pair)
   classify(count, pair[0], pair[1])
 }
 

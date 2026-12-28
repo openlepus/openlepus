@@ -34,23 +34,18 @@ int watchdog_lab_start(void) {
   return 0;
 }
 
-int64_t watchdog_lab_checkpoint(void) {
-  static int64_t last = -1;
+int watchdog_lab_command(char *cmd, int size) {
   struct pollfd tty = {.fd = STDIN_FILENO, .events = POLLIN};
-  if (poll(&tty, 1, 0) > 0 && (tty.revents & POLLIN)) {
-    char cmd[32] = {0};
-    if (read(0, cmd, sizeof cmd - 1) > 0) {
-      if (!strcmp(cmd, "supervisor\n")) {
-        int status;
-        if (!kill(observer, SIGSTOP) &&
-            waitpid(observer, &status, WUNTRACED) == observer && WIFSTOPPED(status))
-          puts("watchdog lab: supervisor stalled");
-      } else if (!strcmp(cmd, "init\n")) {
-        puts("watchdog lab: PID 1 blocked");
-        for (;;) pause();
-      }
-    }
-  }
+  return poll(&tty, 1, 0) > 0 && (tty.revents & POLLIN) ? read(0, cmd, size) : 0;
+}
+
+int watchdog_lab_stop(void) {
+  int status;
+  return !kill(observer, SIGSTOP) &&
+         waitpid(observer, &status, WUNTRACED) == observer && WIFSTOPPED(status);
+}
+
+int64_t watchdog_lab_checkpoint(int64_t last) {
   int64_t stamp;
   while (read(reader, &stamp, sizeof stamp) == sizeof stamp) last = stamp;
   return last;

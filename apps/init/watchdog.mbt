@@ -8,8 +8,10 @@ const FEED_MS = 5000
 const STALE_MS = 10000L
 
 ///|
-#borrow(owner)
+// Opening arms the device. Keep setup and disarm on failure in one native call.
+#borrow(model, owner)
 extern "C" fn watchdog_open(
+  model : Bytes,
   seconds : Int32,
   owner : FixedArray[Int32],
 ) -> Int32 = "openlepus_watchdog_open"
@@ -48,7 +50,7 @@ fn board_watchdog() -> Watchdog? {
     return None
   }
   let owner : FixedArray[Int32] = [-1]
-  let err = watchdog_open(WATCHDOG_SECONDS, owner)
+  let err = watchdog_open(b"mtk-wdt\x00", WATCHDOG_SECONDS, owner)
   let fd = owner[0]
   guard fd >= 0 else {
     println("init: watchdog unavailable errno=\{err}")

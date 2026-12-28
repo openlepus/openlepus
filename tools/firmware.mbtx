@@ -508,6 +508,8 @@ fn Payload::installer(
       sh["Stage installer"] <+
         "cp -r apps/rescue/installer tests/media-test \{out}/",
     ]),
+    sh["Stage installer disk probe"] <+
+      "cp platform/efi/rescue/disk.mbt \{out}/installer/",
     provision,
     task(
       "Prepare installer workspace",
@@ -710,6 +712,11 @@ fn Payload::server(
         )
       }),
     )
+  } else {
+    steps.push(
+      sh["Stage EFI disk probe"] <+
+        "cp platform/efi/rescue/disk.mbt \{server}/",
+    )
   }
   if boot {
     steps.push(
@@ -724,6 +731,12 @@ fn Payload::server(
         "cp platform/efi/rescue/compact.mbt platform/efi/rescue/compact_init.mbt \{server}/",
     )
   }
+  let port = if profile.flags.contains("TLS") { 443 } else { 80 }
+  steps.push(
+    task("Select Rescue port", () => {
+      @fs.write_text(server + "/port.mbt", "///|\nconst LISTEN_PORT = \{port}\n")
+    }),
+  )
   let adapters = ["network"]
   for
     (name, flag) in [

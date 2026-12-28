@@ -8,16 +8,16 @@ extern "C" fn transport_clear() -> Bool = "probe_transport_clear"
 /// Exercise the actual instance and the only UDP PCB before accepting traffic.
 /// The synthetic request reaches neither the wire nor the traffic counters.
 fn probe_selfcheck() -> Bool {
-  let ack = probe_receive(0U, 0x57523031U)
+  let ack = service_probe.receive_word(0U, 0x57523031U)
   seed_destination()
   shutdown_probe()
   guard ack == 0x41433031U &&
     transport_clear() &&
-    probe_tick(200U) == 0U &&
-    probe_receive(201U, 0x57523031U) == 0U else {
+    service_probe.tick_word(200U) == 0U &&
+    service_probe.receive_word(201U, 0x57523031U) == 0U else {
     return false
   }
-  reset_listener() && probe_tick(401U) == 0U
+  reset_listener() && service_probe.tick_word(401U) == 0U
 }
 
 ///|

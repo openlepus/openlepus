@@ -11,9 +11,14 @@ extern "C" fn parent_pid() -> Int32 = "getppid"
 extern "C" fn read_layout(buf : FixedArray[Byte], size : Int32) -> Int32 = "lepus_role_layout"
 
 ///|
-#borrow(buf)
-extern "C" fn read_command(
-  pid : Int32,
+fn read_command(pid : Int32, buf : FixedArray[Byte], size : Int32) -> Int32 {
+  read_command_file(c_string("/proc/\{pid}/cmdline"), buf, size)
+}
+
+///|
+#borrow(path, buf)
+extern "C" fn read_command_file(
+  path : Bytes,
   buf : FixedArray[Byte],
   size : Int32,
 ) -> Int32 = "lepus_role_command"
@@ -59,7 +64,12 @@ extern "C" fn acquire(path : Bytes) -> Int32 = "lepus_role_lock"
 extern "C" fn restricted_root() -> Bool = "lepus_restricted_root"
 
 ///|
-extern "C" fn follow_controller(parent : Int32) -> Bool = "lepus_follow_controller"
+extern "C" fn follow_parent(parent : Int32) -> Bool = "lepus_follow_parent"
+
+///|
+fn follow_controller(parent : Int32) -> Bool {
+  parent > 1 && restricted_root() && follow_parent(parent)
+}
 
 ///|
 extern "C" fn restrict_worker(uid : Int32, gid : Int32, parent : Int32) -> Bool = "lepus_restrict_worker"

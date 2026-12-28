@@ -7,8 +7,8 @@ static EFI_PHYSICAL_ADDRESS base;
 enum { PAGES = 32 };
 static UINTN peak;
 
-int reserve_upload(int length) {
-  if (base || length < 1792 || length > 48 * 1024 * 1024) return -1;
+int reserve_upload(void) {
+  if (base) return -1;
   if (boot_services()->AllocatePages(AllocateAnyPages, EfiLoaderData, PAGES, &base))
     return -1;
   peak = PAGES * 4096;

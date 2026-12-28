@@ -141,14 +141,8 @@ int dns_snapshot(int index, UINT32 now, UINT32 *state) {
   return 1;
 }
 
-void dns_prefix(int index, int offset, unsigned char *dst) {
-  struct client *slot = &peers[index];
-  if (offset < 0 || offset + 2 > slot->received) {
-    dst[0] = dst[1] = 0;
-    return;
-  }
-  memcpy(dst, slot->rx + offset, 2);
-}
+void *dns_frames(int index) { return peers[index].rx; }
+
 void dns_complete(int index, int length, UINT32 now) {
   peers[index].complete = length;
   peers[index].partial = now;
@@ -161,16 +155,16 @@ void dns_close(int index, int reason) {
 
 void reply_tcp(int index, UINT32 now, int size, int n) {
   struct client *slot = &peers[index];
-  if (size <= 0 || 2 + size > slot->complete) {
+  if (size <= 2 || size > slot->complete) {
     COUNT_PROBE(errors);
     finish(slot, 1);
     return;
   }
   slot->activity = now;
-  slot->received -= 2 + size;
-  slot->complete -= 2 + size;
-  memmove(slot->rx, slot->rx + 2 + size, slot->received);
-  tcp_recved(slot->pcb, 2 + size);
+  slot->received -= size;
+  slot->complete -= size;
+  memmove(slot->rx, slot->rx + size, slot->received);
+  tcp_recved(slot->pcb, size);
   if (!n)
     return;
   if (n > 0 && (unsigned)n <= sizeof(answer)) {

@@ -3,11 +3,17 @@
 extern "C" fn read_file(path : Bytes, out : Bytes, capacity : Int32) -> Int32 = "openlepus_diagnostic_read"
 
 ///|
+fn list_directory(path : Bytes, out : Bytes, capacity : Int32) -> Int32 {
+  raw_names(path, out, capacity, 256)
+}
+
+///|
 #borrow(path, out)
-extern "C" fn list_directory(
+extern "C" fn raw_names(
   path : Bytes,
   out : Bytes,
   capacity : Int32,
+  limit : Int32,
 ) -> Int32 = "openlepus_proc_list"
 
 ///|
@@ -26,8 +32,12 @@ fn reading(
   }
   if source == Directory {
     guard count > 0 else { return Unavailable }
-    let names = @utf8.decode_lossy(out[1:count])
-      .split("\n")
+    let text = @utf8.decode_lossy(out[1:count])
+    if text.contains("\n") {
+      return Oversized
+    }
+    let names = text
+      .split("\u0000")
       .filter(s => !s.is_empty())
       .map(s => s.to_owned())
       .to_array()
