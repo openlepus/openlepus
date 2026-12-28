@@ -27,7 +27,7 @@ pub fn rescue_page(
   } else {
     action
   }
-  let rows : Array[Html] = []
+  let rows : Array[View] = []
   let boot = match platform {
     Uefi => ("uefi", "UEFI · ARM64")
     StandaloneUBoot => ("uboot", "U-Boot · ARM64")
@@ -179,8 +179,6 @@ pub fn rescue_page(
       ]),
     ]),
   ])
-  let out = StringBuilder()
-  out.write_string("<!doctype html>")
-  page.write(out, identify=@ui.Element::id, colors=@design.colors)
-  out.to_string()
+  ignore(try! page.binding_ids(identify=@ui.Element::id))
+  page.static_html(identify=@ui.Element::id, colors=@design.colors)
 }

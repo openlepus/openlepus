@@ -13,36 +13,17 @@ priv struct Dashboard {
 }
 
 ///|
-fn icon(name : String, theme~ : Bool = false) -> Html {
-  let attrs : Array[Attr] = [Href("/icons.svg#" + name)]
-  if theme {
-    attrs.push(Id(ThemeIcon))
-  }
-  el(Svg, attrs=[Class("icon"), AriaHidden(true)], [el(Use, attrs~, [])])
+fn page_symbol(name : String, use_id? : @ui.Element) -> View {
+  @view.icon("/icons.svg#" + name, use_id?)
 }
 
 ///|
-fn icon_button(
-  symbol : String,
-  label : String,
-  attrs : Array[Attr],
-  theme~ : Bool = false,
-) -> Html {
-  el(
-    Button,
-    attrs=[
-      Inline(@design.icon_control),
-      Type("button"),
-      AriaLabel(label),
-      Title(label),
-      ..attrs,
-    ],
-    [icon(symbol, theme~)],
-  )
+fn icon(name : String) -> View {
+  page_symbol(name)
 }
 
 ///|
-fn brand() -> Html {
+fn brand() -> View {
   div("brand", [
     Void(Img, [Src(@assets.MARK_PATH), Alt(""), Width("36"), Height("36")]),
     Text("OpenLepus OS"),
@@ -50,11 +31,11 @@ fn brand() -> Html {
 }
 
 ///|
-fn header(lang : @ui.Locale, scope : String) -> Html {
+fn header(lang : @ui.Locale, scope : String) -> View {
   el(Header, [
-    div("wrap row", [
+    el(Div, attrs=[Inline(@design.split_row), Class("wrap")], [
       brand(),
-      div("actions", [
+      actions([
         el(Span, attrs=[Inline(@design.scope_hint)], [
           icon("shield-check"),
           Text(scope),
@@ -71,14 +52,16 @@ fn header(lang : @ui.Locale, scope : String) -> Html {
           ],
           [Text(lang.text(Language))],
         ),
-        icon_button("contrast", lang.text(Theme), theme=true, [
-          Id(Theme),
-          AriaPressed(false),
-        ]),
-        icon_button("circle-question-mark", lang.text(Help), [
-          Commandfor(Help),
-          Command("show-modal"),
-        ]),
+        icon_button(
+          Toggle(Theme, false),
+          lang.text(Theme),
+          icon=page_symbol("contrast", use_id=ThemeIcon),
+        ),
+        icon_button(
+          ShowModal(Help),
+          lang.text(Help),
+          icon=page_symbol("circle-question-mark"),
+        ),
       ]),
     ]),
   ])
@@ -89,25 +72,25 @@ fn card(
   name : String,
   title : String,
   symbol : String,
-  tools~ : Array[Html] = [],
-  body : Array[Html],
-) -> Html {
+  tools~ : Array[View] = [],
+  body : Array[View],
+) -> View {
   let id = @ui.Element::Heading(name)
-  let heading = el(H2, attrs=[Id(id)], [icon(symbol), Text(title)])
+  let heading = heading(title, id~, icon=page_symbol(symbol))
   let top = if tools.is_empty() {
     heading
   } else {
-    div("row", [heading, ..tools])
+    el(Div, attrs=[Inline(@design.split_row)], [heading, ..tools])
   }
   el(
     Section,
-    attrs=[Class("card " + name), AriaLabelledby([id])],
+    attrs=[Inline(@design.card), Class(name), AriaLabelledby([id])],
     [top, ..body],
   )
 }
 
 ///|
-fn device_card(lang : @ui.Locale) -> Html {
+fn device_card(lang : @ui.Locale) -> View {
   card("device", lang.text(Device), "server", [
     el(Div, attrs=[Class("product"), AriaHidden(true)], [
       Void(Img, [Class("gateway"), Src("/gateway.webp"), Alt("")]),
@@ -117,7 +100,12 @@ fn device_card(lang : @ui.Locale) -> Html {
       el(Dt, [Text(lang.text(Hostname))]),
       el(Dd, attrs=[Class("name")], [
         el(Span, attrs=[Id(Hostname), Dir("auto")], [Text("—")]),
-        icon_button("copy", lang.text(Copy), [Id(Copy), Disabled]),
+        icon_button(
+          Invoke(Copy),
+          lang.text(Copy),
+          icon=page_symbol("copy"),
+          disabled=true,
+        ),
       ]),
       el(Dt, [Text(lang.text(Uptime))]),
       el(Dd, attrs=[Id(Uptime)], [Text("—")]),
@@ -127,8 +115,8 @@ fn device_card(lang : @ui.Locale) -> Html {
 }
 
 ///|
-fn gauge(lang : @ui.Locale) -> Html {
-  let circle : Array[Attr] = [Cx(60), Cy(60), R(54)]
+fn gauge(lang : @ui.Locale) -> View {
+  let circle : Array[Attribute] = [Cx(60), Cy(60), R(54)]
   div("gauge", [
     el(Svg, attrs=[ViewBox("0 0 120 120"), AriaHidden(true)], [
       el(Circle, attrs=circle, []),
@@ -144,7 +132,7 @@ fn gauge(lang : @ui.Locale) -> Html {
 }
 
 ///|
-fn memory_card(lang : @ui.Locale) -> Html {
+fn memory_card(lang : @ui.Locale) -> View {
   let metrics = [
     (@ui.Element::Total, lang.text(Total)),
     (Used, lang.text(Used)),
@@ -155,10 +143,11 @@ fn memory_card(lang : @ui.Locale) -> Html {
     lang.text(Memory),
     "memory-stick",
     tools=[
-      icon_button("info", lang.text(MemoryHelp), [
-        Popovertarget(Calculation),
-        Class("tip"),
-      ]),
+      icon_button(
+        Popover(Calculation),
+        lang.text(MemoryHelp),
+        icon=page_symbol("info"),
+      ),
       el(P, attrs=[Id(Calculation), Popover], [Text(lang.text(MemoryInfo))]),
     ],
     [
@@ -179,7 +168,7 @@ fn memory_card(lang : @ui.Locale) -> Html {
 }
 
 ///|
-fn Dashboard::period_selector(self : Dashboard) -> Html {
+fn Dashboard::period_selector(self : Dashboard) -> View {
   let lang = self.lang
   el(
     Div,
@@ -199,15 +188,15 @@ fn Dashboard::period_selector(self : Dashboard) -> Html {
 }
 
 ///|
-fn Dashboard::help_dialog(self : Dashboard) -> Html {
+fn Dashboard::help_dialog(self : Dashboard) -> View {
   let lang = self.lang
   el(
     Dialog,
     attrs=[Id(Help), AriaLabelledby([HelpTitle])],
     [
-      div("row", [
+      el(Div, attrs=[Inline(@design.split_row)], [
         el(H2, attrs=[Id(HelpTitle)], [Text(lang.text(Help))]),
-        icon_button("x", lang.text(Close), [Commandfor(Help), Command("close")]),
+        icon_button(Close(Help), lang.text(Close), icon=page_symbol("x")),
       ]),
       el(H3, [Text(self.scope)]),
       el(P, [Text(lang.text(if self.router { NetworkInfo } else { HostInfo }))]),
@@ -228,7 +217,7 @@ fn Dashboard::help_dialog(self : Dashboard) -> Html {
 }
 
 ///|
-fn Dashboard::view(self : Dashboard) -> Html {
+fn Dashboard::view(self : Dashboard) -> View {
   let lang = self.lang
   el(Html, attrs=[Id(Page), Lang(lang.tag())], [
     el(Head, [
@@ -268,7 +257,7 @@ fn Profile::view(
   self : Profile,
   lang~ : @ui.Locale = ZhCN,
   cards? : Array[@ui.Card],
-) -> Html {
+) -> View {
   let periods = @ui.trend_windows_seconds()
   let page : Dashboard = {
     lang,
@@ -292,10 +281,13 @@ fn Profile::view(
 pub fn dashboard_assets(
   optimize~ : Bool = true,
 ) -> (Array[(Profile, @ui.Locale, String)], String) {
-  let styles : Styles = { entries: [], optimize, }
+  let styles : StyleRegistry = { entries: [], optimize, }
   let trees = [Profile::Host, Guest, Router, System, Tf].map(profile => {
     let zh = profile.view(lang=ZhCN).lower(styles)
     let en = profile.view(lang=En).lower(styles)
+    let zh_ids = try! zh.binding_ids(identify=@ui.Element::id)
+    let en_ids = try! en.binding_ids(identify=@ui.Element::id)
+    guard zh_ids == en_ids else { abort("Locale changed dashboard bindings") }
     (profile, zh, en)
   })
   let sheet = dashboard_stylesheet(styles)

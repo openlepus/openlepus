@@ -1,67 +1,49 @@
 ///|
+fn port_caption() -> @css.Selector {
+  @panels.port_selector().descendant(
+    @css.tag(Span).not([@css.selector(@design.metric)]),
+  )
+}
+
+///|
+let proc_actions : @css.Style = [
+  Display(Flex),
+  AlignItems(Center),
+  JustifyContent(SpaceBetween),
+]
+
+///|
+let evidence_style : @css.Style = [
+  Color(Var(@design.c_muted)),
+  @design.caption,
+  OverflowWrap(Anywhere),
+  FlexWrap(Wrap),
+  Gap([Px(2), Px(12)]),
+]
+
+///|
 fn network_rules() -> @css.Stylesheet {
   [
-    Global(@css.class_name("interface"), [
-      Display(Grid),
-      Gap([Px(6)]),
-      MinWidth(Px(0)),
-    ]),
-    Global(@css.class_name("network").child(@css.class_name("interface")), [
-      GridTemplateRows([Subgrid]),
-      GridRow(Span(3)),
-    ]),
-    Global(
-      @css.class_name("interface").adjacent(@css.class_name("interface")),
-      [
-        BorderInlineStart([Px(1), Solid, Var(@design.c_border)]),
-        PaddingInlineStart(Clamp(Px(16), Vw(2), Px(32))),
-      ],
-    ),
-    Global(@css.class_name("interface").child(@css.class_name("row")), [
-      FlexWrap(Wrap),
-      JustifyContent(SpaceBetween),
-      Gap([Px(6)]),
-    ]),
-    Global(@css.class_name("interface").descendant(@css.tag(H2)), [
-      FontSize(Px(15)),
-    ]),
+    ..@panels.port_rules(),
+    Include(@design.metric),
+    Global(@css.id("wifi-name"), @design.metric),
     Group(
       [
-        @css.class_name("interface").descendant(@css.tag(Strong)),
-        @css.id("wifi-name"),
-      ],
-      [
-        FontSize(Px(22)),
-        FontWeight(630),
-        LetterSpacing(Em(-0.03)),
-        OverflowWrap(Anywhere),
-      ],
-    ),
-    Group(
-      [
-        @css.class_name("interface").descendant(@css.tag(Span)),
+        port_caption(),
         @css.id("wifi-clients"),
         @css.id("pool"),
         @css.id("release"),
         @css.id("lease-empty"),
         @css.id("service-health"),
       ],
-      [@design.caption, Color(Var(@design.c_sub)), OverflowWrap(Anywhere)],
+      [..@design.muted_caption, OverflowWrap(Anywhere)],
     ),
-    Global(@css.class_name("interface").descendant(@css.tag(Span)), [
-      WhiteSpace(PreLine),
+    Global(port_caption(), [WhiteSpace(PreLine)]),
+    Include(evidence_style),
+    Global(@css.class_name("network").child(@css.selector(evidence_style)), [
+      GridColumn(Full),
+      PaddingBottom(Px(6)),
     ]),
-    Global(@css.class_name("evidence"), [
-      Color(Var(@design.c_muted)),
-      @design.caption,
-      OverflowWrap(Anywhere),
-      FlexWrap(Wrap),
-      Gap([Px(2), Px(12)]),
-    ]),
-    Global(
-      @css.class_name("network").child(@css.class_name("gateway-details")),
-      [GridColumn(Full), PaddingBottom(Px(6))],
-    ),
     Group(
       [
         @css.id("wifi-name").empty(),
@@ -76,14 +58,12 @@ fn network_rules() -> @css.Stylesheet {
         @css.id("wifi-toggle").attr_eq("data-state", "absent"),
         @css.class_name("wireless")
         .has([@css.id("wifi-toggle").attr_eq("data-state", "absent")])
-        .child(@css.class_name("editor")),
+        .child(@css.selector(@design.editor_panel)),
       ],
       [Display(None)],
     ),
     Global(
-      @css.class_name("interface").has([
-        @css.adjacent(@css.class_name("interface")),
-      ]),
+      @panels.port_selector().has([@css.adjacent(@panels.port_selector())]),
       [Padding([Px(20), Px(22), Px(20), Px(0)])],
     ),
     Group(
@@ -184,11 +164,15 @@ fn network_rules() -> @css.Stylesheet {
       Padding([Px(12), Px(0)]),
     ]),
     Global(
-      @css.class_name("network-probe").descendant(@css.class_name("fields")),
+      @css.class_name("network-probe").descendant(
+        @css.selector(@design.form_grid),
+      ),
       [GridTemplateColumns([MinMax(Zero, Fr(1))])],
     ),
     Global(
-      @css.class_name("network-probe").descendant(@css.class_name("actions")),
+      @css.class_name("network-probe").descendant(
+        @css.selector(@design.actions),
+      ),
       [FlexWrap(Wrap), @design.field_gap],
     ),
     Global(@css.class_name("network-probe").descendant(@css.tag(Button)), [
@@ -203,54 +187,27 @@ fn network_rules() -> @css.Stylesheet {
       Font([Px(12), LineHeight(Number(1.5)), Family([Monospace])]),
     ]),
     Global(@css.id("probe-output").empty(), [Display(None)]),
-    Group([@css.class_name("network-tables"), @css.class_name("table-pages")], [
-      Display(Grid),
-      GridTemplateColumns([Repeat(2, [MinMax(Zero, Fr(1))])]),
-      Gap([Px(4), Px(8)]),
-    ]),
-    Group(
-      [
-        @css.class_name("network-tables").descendant(@css.tag(Button)),
-        @css.class_name("table-pages").descendant(@css.tag(Button)),
-      ],
-      [@design.control_height, Color(Var(@design.c_accent))],
-    ),
-    Group(
-      [
-        @css.id("table-rows").empty(),
-        @css.class_name("table-pages").not([
-          @css.has([@css.tag(Button).enabled()]),
-        ]),
-      ],
-      [Display(None)],
-    ),
-    Global(@css.id("table-rows"), [
-      MaxHeight(Min([Rem(24), Vh(50)])),
-      Overflow([Auto]),
-      Font([Px(12), LineHeight(Number(1.5)), Family([Monospace])]),
-    ]),
-    Global(
-      @css.id("table-rows").descendant(
-        @css.is_any([@css.tag(Th), @css.tag(Td)]),
-      ),
-      [
-        WhiteSpace(Nowrap),
-        TextAlign(Start),
-        Padding([Px(6), Px(8)]),
-        BorderTop([Px(1), Solid, Var(@design.c_border)]),
-      ],
-    ),
+    ..@design.navigation_rules(),
+    ..@design.table_rules(),
     Global(@css.id("diagnostic-alert"), [
       @design.caption,
       Color(Var(@design.c_warn)),
     ]),
-    Global(@css.id("diagnostics").descendant(@css.tag(P)), [
-      Padding([Px(5), Px(0), Px(10)]),
-      Color(Var(@design.c_sub)),
-    ]),
+    Group(
+      [
+        @css.id("diagnostics").descendant(@css.tag(P)),
+        @css.id("service-restart-feedback"),
+      ],
+      [
+        Display(Block),
+        Padding([Px(5), Px(0), Px(10)]),
+        Color(Var(@design.c_sub)),
+      ],
+    ),
     Group(
       [
         @css.id("diagnostic-alert").empty(),
+        @css.id("service-restart-feedback").empty(),
         @css.id("diagnostics").descendant(@css.tag(P).empty()),
         @css.id("restart-result").empty(),
       ],
@@ -272,11 +229,7 @@ fn network_rules() -> @css.Stylesheet {
       BorderTop([Px(1), Solid, Var(@design.c_border)]),
       Padding([Px(12), Px(0)]),
     ]),
-    Global(@css.class_name("proc-actions"), [
-      Display(Flex),
-      AlignItems(Center),
-      JustifyContent(SpaceBetween),
-    ]),
+    Include(proc_actions),
     Global(@css.id("proc-source"), [
       Width(Percent(100)),
       @design.control_height,

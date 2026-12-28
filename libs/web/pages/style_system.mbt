@@ -82,8 +82,8 @@ fn system_rules() -> @css.Stylesheet {
     ]),
     Group(
       [
-        @css.id("copy").descendant(@css.class_name("icon")),
-        @css.class_name("tip").descendant(@css.class_name("icon")),
+        @css.id("copy").descendant(@css.selector(@design.icon)),
+        @css.attr("popovertarget").descendant(@css.selector(@design.icon)),
       ],
       [Width(Px(16)), Height(Px(16))],
     ),
@@ -97,7 +97,7 @@ fn system_rules() -> @css.Stylesheet {
       Color(Var(@design.c_surface)),
       FontSize(Px(12)),
     ]),
-    Global(@css.class_name("tip"), [
+    Global(@css.attr("popovertarget"), [
       Width(Px(44)),
       Height(Px(44)),
       Margin([Px(0)]),

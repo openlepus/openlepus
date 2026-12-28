@@ -15,11 +15,10 @@ fn bind_plot(
   inspect_at : (Double) -> Unit,
   key : (String) -> Bool,
 ) -> Unit {
-  @browser.each("[data-range]", node => {
-    let n = @string.parse_int(node.attr("data-range")) catch { _ => -1 }
-    listeners.keep(node.listen("click", _ => range(n)))
+  listeners.on_choice("data-range", raw => {
+    range(@string.parse_int(raw) catch { _ => -1 })
   })
-  plot_events(id, inspect_at, key, true)
+  listeners.on_plot(id, inspect_at, key, hover=true)
 }
 
 ///|

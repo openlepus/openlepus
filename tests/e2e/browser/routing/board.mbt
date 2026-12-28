@@ -192,8 +192,12 @@ async fn reservations(lab : Lab, restore : Bool) -> Unit {
   let mac = "52:54:00:00:13:01"
   let fixed = "10.42.0.150"
   let editor = page.locator("#wired-toggle")
-  let address = page.locator("#reservation-ip-0")
-  let device = page.locator("#reservation-mac-0")
+  let address = page.locator(
+    "#reservation-list > li:nth-child(1) label:nth-child(2) input",
+  )
+  let device = page.locator(
+    "#reservation-list > li:nth-child(1) label:first-child input",
+  )
   if restore {
     let saved = @js.json_parse(option("SAVED"))
     assert_not_eq(json(saved["boot"]), json(before["boot_session"]))
@@ -238,7 +242,7 @@ async fn reservations(lab : Lab, restore : Bool) -> Unit {
   assert_eq(json(unchanged["settings"]), json(before["settings"]))
   editor.click()
   ignore(lab.readers.last().unwrap().1.next(history=true))
-  page.locator("#add-reservation").click()
+  page.locator("#reservations > button").click()
   device.fill(mac)
   address.fill(fixed)
   page.locator("#language").click()

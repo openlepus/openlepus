@@ -252,7 +252,10 @@ fn inspect_document(op : String, arg : @js.Any) -> @js.Any {
     "rtlReservations" | "rtlSetup" | "rtl" => {
       doc["documentElement"]["dir"] = @js.any("rtl")
       if op == "rtlReservations" {
-        expand(many(doc, "#reservations button,#dhcp-pool"), 3)
+        expand(
+          many(doc, "#reservations button,#dhcp-status > span:first-child"),
+          3,
+        )
       }
       if op == "rtlSetup" {
         for node in many(doc, "#setup-edit,.setup-ready") {

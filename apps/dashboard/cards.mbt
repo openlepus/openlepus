@@ -5,16 +5,15 @@ fn mount(card : @ui.Card) -> Unit {
   match card {
     Throughput => bind_traffic()
     Interface(port) => {
-      let paint = @components.bindings(@panels.port(port), write_reading)
       if port == Wan {
-        ignore(readings.timed(gateway_view, display_gateway))
+        listeners.on_clear(readings.timed(gateway_view, display_gateway))
       }
-      ignore(
-        readings.observe(
-          values => port_view(values, port),
-          p => paint(Some(p)),
-          on_gap=() => paint(None),
-        ),
+      let fields = @panels.port(port)
+      labels.fields(fields, id => id.id())
+      listeners.observe(
+        fields,
+        () => readings.sample.get().bind(v => port_view(v, port)),
+        write_reading,
       )
     }
     Dns => bind_dns()
@@ -23,7 +22,7 @@ fn mount(card : @ui.Card) -> Unit {
     Radio => bind_radio()
     Settings(Wired) => {
       bind_settings()
-      ignore(
+      listeners.on_clear(
         readings.network(
           net => {
             (
@@ -199,21 +198,9 @@ fn write_reading(id : @ui.Element, reading : @panels.Reading) -> Unit {
       set_label(id, Traffic(rx=memory(count(rx)), tx=memory(count(tx))))
     Label(key) => set_label(id, key)
     Blank => text(id, "")
-    Storage(None) => {
-      attr(id, "data-state", "unknown")
-      set_label(id, LeaseStorageUnknown)
-    }
-    Storage(Some(state)) => {
-      attr(
-        id,
-        "data-state",
-        if state == Ready {
-          "ready"
-        } else {
-          "unavailable"
-        },
-      )
-      set_label(id, LeaseStorage(state))
+    Status(state, label) => {
+      attr(id, "data-state", state)
+      set_label(id, label)
     }
   }
 }
@@ -244,12 +231,9 @@ let last_leases : Ref[LeaseView?] = Ref(None)
 fn draw_leases(view : LeaseView) -> Unit {
   let leases = view.leases
   let list = @ui.Element::Leases.id()
-  trim_rows(list, leases.length())
+  @browser.trim_rows(list, leases.length())
   for i, lease in leases {
-    write_row(
-      list,
-      @ui.Element::LeaseRow.id(),
-      i,
+    @browser.write_row(list, @ui.Element::LeaseRow.id(), i, [
       if lease.name.is_empty() {
         tr(Unknown)
       } else {
@@ -258,7 +242,7 @@ fn draw_leases(view : LeaseView) -> Unit {
       lease.address,
       lease.mac,
       lease_time(lease, view),
-    )
+    ])
   }
 }
 

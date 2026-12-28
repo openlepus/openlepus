@@ -258,3 +258,46 @@ test "the latest data renders on mount, actions fail closed until a fresh snapsh
   assert_eq(recovery.wired, Waiting)
   assert_eq(recovery.wireless, Waiting)
 }
+
+///|
+test "reservation access follows authoritative snapshots and local operation ownership" {
+  let source = Readings()
+  let net = network_fixture()
+  let saved = {
+    ..net,
+    settings: {
+      ..net.settings,
+      reservations: [{ mac: "02:00:00:00:00:01", address: "192.0.2.5", }],
+    },
+  }
+  let ready = { ..saved, dhcp: Some({ storage: Ready, pool: None, }), }
+  fn publish(network : @model.NetworkSample) {
+    source.publish(
+      Some({
+        network: Some(network),
+        hostname: None,
+        memory: None,
+        uptime_seconds: Some(10UL),
+        maintenance: Some(Idle),
+      }),
+    )
+  }
+  assert_true(source.reservation_access() == Locked)
+  publish(net)
+  assert_true(source.reservation_access() == Locked)
+  publish(saved)
+  assert_true(source.reservation_access() == RemoveOnly)
+  publish(ready)
+  assert_true(source.reservation_access() == Editable)
+  source.uploading.set(true)
+  assert_true(source.reservation_access() == Locked)
+  source.uploading.set(false)
+  publish({ ..ready, controller: Some(Stale), })
+  assert_true(source.reservation_access() == Locked)
+  publish({ ..ready, dhcp: Some({ storage: ReadOnly, pool: None, }), })
+  assert_true(source.reservation_access() == Locked)
+  source.publish(None)
+  assert_true(source.reservation_access() == Locked)
+  publish(ready)
+  assert_true(source.reservation_access() == Editable)
+}

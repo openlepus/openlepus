@@ -94,7 +94,7 @@ let proc_reply : (String) -> Unit = body => {
 
 ///|
 fn on_change(id : String, action : () -> Unit) -> Unit {
-  listeners.keep(@browser.by_id(id).listen("change", _ => action()))
+  listeners.on(id, "change", action)
 }
 
 ///|

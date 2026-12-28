@@ -1,5 +1,5 @@
 ///|
-fn dashboard_stylesheet(self : Styles) -> String {
+fn dashboard_stylesheet(self : StyleRegistry) -> String {
   self.compile(
     colors=@design.colors,
     data_theme=true,
@@ -62,9 +62,7 @@ fn dashboard_stylesheet(self : Styles) -> String {
       ]),
       Group(
         [
-          @css.class_name("row"),
           @css.class_name("brand"),
-          @css.class_name("actions"),
           @css.selector(@design.scope_hint),
           @css.class_name("name"),
           @css.class_name("feed"),
@@ -82,7 +80,9 @@ fn dashboard_stylesheet(self : Styles) -> String {
         ],
         [..@design.centered_row],
       ),
-      Group([@css.class_name("row"), @css.class_name("legend")], [
+      Include(@design.actions),
+      Include(@design.split_row),
+      Global(@css.class_name("legend"), [
         JustifyContent(SpaceBetween),
         @design.field_gap,
       ]),
@@ -103,20 +103,11 @@ fn dashboard_stylesheet(self : Styles) -> String {
         .descendant(@css.tag(Img)),
         [Filter([Brightness(0), Invert(1)])],
       ),
-      Global(@css.class_name("icon"), [
-        Width(Px(19)),
-        Height(Px(19)),
-        Stroke(Paint(CurrentColor)),
-        Fill(None),
-        StrokeWidth([Number(1.85)]),
-        StrokeLinecap(Round),
-        StrokeLinejoin(Round),
-        FlexShrink(Number(0)),
-      ]),
+      Include(@design.icon),
       Group(
         [
-          @css.tag(H2).descendant(@css.class_name("icon")),
-          @css.tag(Summary).descendant(@css.class_name("icon")),
+          @css.tag(H2).descendant(@css.selector(@design.icon)),
+          @css.tag(Summary).descendant(@css.selector(@design.icon)),
         ],
         [Color(Var(@design.c_accent))],
       ),
@@ -147,7 +138,7 @@ fn dashboard_stylesheet(self : Styles) -> String {
       Group(
         [
           @css.universal().focus_visible(),
-          @css.class_name("file-picker").focus_within(),
+          @css.selector(@design.file_picker).focus_within(),
         ],
         [Outline([Px(3), Solid, Var(@design.c_accent)]), OutlineOffset(Px(2))],
       ),
@@ -173,10 +164,12 @@ fn dashboard_stylesheet(self : Styles) -> String {
         Global(@css.tag(Button).active(), [Transform([TranslateY(Px(1))])]),
       ]),
       Global(
-        @css.selector(@design.scope_hint).descendant(@css.class_name("icon")),
+        @css.selector(@design.scope_hint).descendant(
+          @css.selector(@design.icon),
+        ),
         [Width(Px(16))],
       ),
-      ..self.includes(),
+      IncludeRemaining,
       Global(@css.id("language"), [@design.caption, FontWeight(650)]),
       Global(@css.class_name("heading"), [
         Position(Sticky),
@@ -185,11 +178,10 @@ fn dashboard_stylesheet(self : Styles) -> String {
         ZIndex(Integer(3)),
         BorderBottom([Px(1), Solid, Var(@design.c_border)]),
       ]),
-      Global(@css.class_name("heading").child(@css.class_name("row")), [
-        MinHeight(Px(66)),
-        FlexWrap(Wrap),
-        Padding([Px(7), Px(0)]),
-      ]),
+      Global(
+        @css.class_name("heading").child(@css.selector(@design.split_row)),
+        [MinHeight(Px(66)), FlexWrap(Wrap), Padding([Px(7), Px(0)])],
+      ),
       Global(@css.class_name("feed"), [
         Color(Var(@design.c_muted)),
         Gap([Px(9)]),
@@ -254,7 +246,7 @@ fn dashboard_stylesheet(self : Styles) -> String {
         .adjacent(@css.class_name("dashboard"))
         .descendant(
           @css.is_any([
-            @css.class_name("interface"),
+            @panels.port_selector(),
             @css.class_name("wireless").child(@css.tag(Strong)),
             @css.id("wifi-state"),
             @css.class_name("traffic"),
@@ -278,10 +270,10 @@ fn dashboard_stylesheet(self : Styles) -> String {
         Padding([Px(0), Px(8)]),
         @design.caption,
       ]),
-      Global(@css.class_name("review").descendant(@css.class_name("icon")), [
-        Width(Px(15)),
-        Height(Px(15)),
-      ]),
+      Global(
+        @css.class_name("review").descendant(@css.selector(@design.icon)),
+        [Width(Px(15)), Height(Px(15))],
+      ),
       Group(
         [
           @css.class_name("dashboard"),
@@ -300,16 +292,13 @@ fn dashboard_stylesheet(self : Styles) -> String {
         ColumnGap(Clamp(Px(28), Vw(4), Px(64))),
       ]),
       Global(@css.class_name("network"), [ColumnGap(Px(0)), AlignItems(Stretch)]),
-      Global(@css.class_name("card"), [
-        MinWidth(Px(0)),
-        Padding([Px(20), Px(0)]),
-      ]),
+      Include(@design.card),
       Group(
         [
           @css.class_name("leases"),
           @css.class_name("traffic"),
-          @css.class_name("settings"),
-          @css.class_name("card").only_child(),
+          @css.selector(@design.settings_panel),
+          @css.selector(@design.card).only_child(),
           @css.id("resources"),
         ],
         [GridColumn(Full)],
@@ -327,8 +316,10 @@ fn dashboard_stylesheet(self : Styles) -> String {
       ),
       Group(
         [
-          @css.class_name("controls").descendant(@css.class_name("settings")),
-          @css.class_name("interface"),
+          @css.class_name("controls").descendant(
+            @css.selector(@design.settings_panel),
+          ),
+          @panels.port_selector(),
           @css.class_name("leases"),
           @css.class_name("trend"),
           @css.id("resources"),
@@ -342,7 +333,7 @@ fn dashboard_stylesheet(self : Styles) -> String {
         MinHeight(Px(56)),
       ]),
       Global(
-        @css.tag(Summary).descendant(@css.class_name("icon").last_child()),
+        @css.tag(Summary).descendant(@css.selector(@design.icon).last_child()),
         [MarginInline([Auto, Px(0)])],
       ),
       Group(
@@ -350,10 +341,10 @@ fn dashboard_stylesheet(self : Styles) -> String {
           @css.tag(Details)
           .attr("open")
           .child(@css.tag(Summary))
-          .descendant(@css.class_name("icon").last_child()),
-          @css.class_name("editor-toggle")
+          .descendant(@css.selector(@design.icon).last_child()),
+          @css.selector(@design.disclosure)
           .attr_eq("aria-expanded", "true")
-          .descendant(@css.class_name("icon")),
+          .descendant(@css.selector(@design.icon)),
         ],
         [Transform([Rotate(Deg(180))])],
       ),
@@ -367,7 +358,7 @@ fn dashboard_stylesheet(self : Styles) -> String {
       ..traffic_rules(),
       ..network_rules(),
       ..settings_rules(),
-      ..transfer_rules,
+      ..@design.file_rules(),
       ..system_rules(),
       ..responsive_rules(),
       Group([@css.id("cursor"), @css.id("traffic-cursor")], [

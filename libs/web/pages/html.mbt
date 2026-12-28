@@ -1,21 +1,50 @@
 ///|
-type Html = @html.Node[@ui.Element]
+using @view {
+  action_grid,
+  actions,
+  button,
+  checkbox,
+  data_table,
+  disclosure,
+  editor_panel,
+  feedback,
+  form_grid,
+  group,
+  heading,
+  hint,
+  icon_button,
+  inline_text,
+  operation_status,
+  pagination,
+  progress,
+  reading,
+  settings_panel,
+  split_row,
+  text_input,
+}
 
 ///|
-type Attr = @html.Attr[@ui.Element]
+type Attribute = @html.Attribute[@ui.Element]
 
 ///|
 type Tag = @html.Tag
 
 ///|
-type Styles = @html.Styles
+type StyleRegistry = @html.StyleRegistry
 
 ///|
-fn el(tag : Tag, attrs~ : Array[Attr] = [], children : Array[Html]) -> Html {
+fn el(
+  tag : Tag,
+  attrs~ : Array[Attribute] = [],
+  children : Array[View],
+) -> View {
   Element(tag, attrs, children)
 }
 
 ///|
-fn div(class_name : String, children : Array[Html]) -> Html {
+fn div(class_name : String, children : Array[View]) -> View {
   el(Div, attrs=[Class(class_name)], children)
 }
+
+///|
+type View = @view.View[@ui.Element]

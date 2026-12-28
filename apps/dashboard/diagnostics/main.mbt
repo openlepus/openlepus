@@ -7,8 +7,8 @@ fn english() -> Bool {
 
 ///|
 fn writable() -> Bool {
-  @browser.by_id(@ui.FirmwareElement::InstallTemplate.id()).exists() ||
-  @browser.by_id(@ui.FirmwareElement::Install.id()).exists()
+  @browser.exists(@ui.FirmwareElement::InstallTemplate.id()) ||
+  @browser.exists(@ui.FirmwareElement::Install.id())
 }
 
 ///|
@@ -19,30 +19,20 @@ fn media(
   check : Bool,
   install : Bool,
 ) -> Unit {
-  let h = @browser.select("h1")
-  h.set_attr("data-state", code)
-  h.set_text(title)
-  @browser.by_id("media-note").set_text(note)
+  @browser.status("h1", code, title)
+  @browser.set_text("media-note", note)
   if !check {
-    let n = @browser.by_id("check")
-    if n.exists() {
-      n.closest("form").remove()
-    }
+    @browser.remove_form("check")
   }
   if install {
-    let t = @browser.by_id("install-template")
-    if t.exists() {
-      t.activate()
-    }
+    @browser.activate("install-template")
   }
 }
 
 ///|
-fn dom_stage(code : String, text : String, percent : Int32) -> Unit {
-  let node = @browser.by_id("activity")
-  node.set_attr("data-state", code)
-  node.set_text(text)
-  @browser.by_id("write-progress").progress(percent)
+fn display_stage(code : String, text : String, percent : Int32) -> Unit {
+  @browser.status("#activity", code, text)
+  @browser.progress("write-progress", percent)
   if code == "restarting" && @browser.origin() == "https://rescue.local" {
     open_router()
   }
@@ -77,10 +67,10 @@ let loading : Ref[Bool] = Ref(false)
 
 ///|
 fn controls() -> Unit {
-  let check = @browser.by_id(@ui.FirmwareElement::Check.id())
-  if check.exists() {
-    check.toggle_attr("disabled", locked.val || checking.val)
-  }
+  @browser.set_disabled(
+    @ui.FirmwareElement::Check.id(),
+    locked.val || checking.val,
+  )
   @transport.set_availability(!locked.val)
 }
 
@@ -98,7 +88,7 @@ fn stage(
   terminal : Bool,
   percent : Int32,
 ) -> Unit {
-  dom_stage(code, text, percent)
+  display_stage(code, text, percent)
   locked.val = busy
   controls()
   if terminal {
@@ -170,7 +160,7 @@ fn connect() -> Unit {
       data => {
         arm(15000)
         render(data)
-        if @browser.by_id(@ui.FirmwareElement::Install.id()).exists() &&
+        if @browser.exists(@ui.FirmwareElement::Install.id()) &&
           !loaded.val &&
           !loading.val {
           loading.val = true
@@ -193,34 +183,20 @@ fn mount() -> Unit {
   bindings.clear()
   previous.val = None
   render("")
-  if @browser.by_id(@ui.FirmwareElement::Check.id()).exists() {
-    bindings.keep(
-      @browser.by_id(@ui.FirmwareElement::Check.id())
-      .closest("form")
-      .listen("submit", event => {
-        event.prevent()
-        guard !locked.val && !checking.val else { return }
-        checking.val = true
+  bindings.on_submit(@ui.FirmwareElement::Check.id(), action => {
+    guard !locked.val && !checking.val else { return }
+    checking.val = true
+    controls()
+    requests.keep(
+      @transport.request("POST", action, "", 5000, 4096, (status, _, _, _) => {
+        checking.val = false
+        if status < 200 || status >= 300 {
+          reconnect()
+        }
         controls()
-        requests.keep(
-          @transport.request(
-            "POST",
-            @browser.by_id(@ui.FirmwareElement::Check.id()).action(),
-            "",
-            5000,
-            4096,
-            (status, _, _, _) => {
-              checking.val = false
-              if status < 200 || status >= 300 {
-                reconnect()
-              }
-              controls()
-            },
-          ),
-        )
       }),
     )
-  }
+  })
   connect()
 }
 
@@ -244,11 +220,9 @@ fn main {
 
 ///|
 fn open_router() -> Unit {
-  let link = @browser.select("#activity + a")
-  link.remove_attr("hidden")
-  let target = link.href()
-  let activity = @browser.by_id("activity")
-  activity.set_text(
+  let target = @browser.reveal_link("#activity + a")
+  @browser.set_text(
+    "activity",
     if english() {
       "Restarting. Stay connected by cable. The dashboard will open when the router is ready."
     } else {
@@ -258,7 +232,8 @@ fn open_router() -> Unit {
   let deadline = @browser.monotonic() + 120000.0
   fn check() {
     if @browser.monotonic() >= deadline {
-      activity.set_text(
+      @browser.set_text(
+        "activity",
         if english() {
           "Router not reached. Reconnect the cable to renew your lease, then open the dashboard below. If Rescue returns, check the installation status. Check certificate warnings against the kit."
         } else {

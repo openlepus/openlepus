@@ -1,11 +1,11 @@
 ///|
-fn operation_steps(editor : @ui.Editor) -> Html {
-  el(Div, attrs=[Class("steps"), Id(Operation(editor)), Role("status")], [])
+fn operation_steps(editor : @ui.Editor) -> View {
+  operation_status(Operation(editor))
 }
 
 ///|
-fn activity_history(lang : @ui.Locale) -> Html {
-  fn tab(id : @ui.Element, label : @ui.Message) -> Html {
+fn activity_history(lang : @ui.Locale) -> View {
+  fn tab(id : @ui.Element, label : @ui.Message) -> View {
     el(
       Button,
       attrs=[
@@ -18,7 +18,7 @@ fn activity_history(lang : @ui.Locale) -> Html {
     )
   }
   el(Section, attrs=[Id(Activity)], [
-    div("row", [
+    el(Div, attrs=[Inline(@design.split_row)], [
       el(H3, [Text(lang.text(ActivityTitle))]),
       el(
         Div,

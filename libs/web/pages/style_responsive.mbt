@@ -4,24 +4,22 @@ fn responsive_rules() -> @css.Stylesheet {
     Media(MaxWidth(Px(1040)), [
       Global(@css.class_name("wrap"), [Width(Calc(Percent(100) - Px(40)))]),
       Global(@css.class_name("console"), [ColumnGap(Px(24))]),
-      Global(@css.class_name("interface").child(@css.class_name("row")), [
+      Global(@panels.port_selector().child(@css.selector(@design.split_row)), [
         AlignItems(FlexStart),
         FlexDirection(Column),
         Gap([Px(3)]),
       ]),
       Global(
-        @css.class_name("interface").has([
-          @css.adjacent(@css.class_name("interface")),
-        ]),
+        @panels.port_selector().has([@css.adjacent(@panels.port_selector())]),
         [Padding([Px(16), Px(12), Px(16), Px(0)])],
       ),
-      Global(
-        @css.class_name("interface").adjacent(@css.class_name("interface")),
-        [Padding([Px(16), Px(0), Px(16), Px(12)])],
-      ),
-      Global(@css.class_name("interface").descendant(@css.tag(Strong)), [
-        FontSize(Px(18)),
+      Global(@panels.port_selector().adjacent(@panels.port_selector()), [
+        Padding([Px(16), Px(0), Px(16), Px(12)]),
       ]),
+      Global(
+        @panels.port_selector().descendant(@css.selector(@design.metric)),
+        [FontSize(Px(18))],
+      ),
       Global(@css.class_name("memory").descendant(@css.tag(Dd)), [
         FontSize(Px(15)),
       ]),
@@ -43,13 +41,13 @@ fn responsive_rules() -> @css.Stylesheet {
         Width(Px(29)),
         Height(Px(29)),
       ]),
-      Global(@css.class_name("heading").child(@css.class_name("row")), [
-        MinHeight(Px(50)),
-        Gap([Px(1), Px(8)]),
-      ]),
+      Global(
+        @css.class_name("heading").child(@css.selector(@design.split_row)),
+        [MinHeight(Px(50)), Gap([Px(1), Px(8)])],
+      ),
       Global(@css.tag(H1), [FontSize(Px(20))]),
       Group([@css.tag(H2), @css.tag(Summary)], [FontSize(Px(16)), Gap([Px(7)])]),
-      Global(@css.tag(H2).descendant(@css.class_name("icon")), [
+      Global(@css.tag(H2).descendant(@css.selector(@design.icon)), [
         Width(Px(18)),
         Height(Px(18)),
       ]),
@@ -58,14 +56,12 @@ fn responsive_rules() -> @css.Stylesheet {
         Gap([Px(0)]),
       ]),
       Global(
-        @css.class_name("dashboard").has([
-          @css.child(@css.class_name("interface")),
-        ]),
+        @css.class_name("dashboard").has([@css.child(@panels.port_selector())]),
         [GridTemplateColumns([Repeat(2, [MinMax(Zero, Fr(1))])])],
       ),
       Global(
         @css.class_name("dashboard").child(
-          @css.class_name("card").not([@css.class_name("interface")]),
+          @css.selector(@design.card).not([@panels.port_selector()]),
         ),
         [GridColumn(Full)],
       ),
@@ -102,7 +98,7 @@ fn responsive_rules() -> @css.Stylesheet {
       Global(@css.id("leases").descendant(@css.tag(Li)), [
         Padding([Px(8), Px(0)]),
       ]),
-      Global(@css.class_name("settings"), [
+      Global(@css.selector(@design.settings_panel), [
         Padding([Px(5), Px(0)]),
         Gap([Px(1)]),
       ]),
@@ -145,7 +141,7 @@ fn responsive_rules() -> @css.Stylesheet {
         @css.class_name("resources").descendant(@css.class_name("trend")),
         [BorderTop([Px(1), Solid, Var(@design.c_border)])],
       ),
-      Global(@css.class_name("trend").child(@css.class_name("row")), [
+      Global(@css.class_name("trend").child(@css.selector(@design.split_row)), [
         FlexWrap(Wrap),
       ]),
       Global(@css.class_name("segments").descendant(@css.tag(Button)), [
@@ -170,19 +166,17 @@ fn responsive_rules() -> @css.Stylesheet {
       ]),
     ]),
     Media(MaxWidth(Px(550)), [
-      Global(@css.class_name("interface").descendant(@css.class_name("row")), [
-        FlexDirection(Row),
-        AlignItems(Center),
-      ]),
       Global(
-        @css.class_name("interface")
-        .descendant(@css.class_name("row"))
-        .descendant(@css.class_name("icon")),
+        @panels.port_selector().descendant(@css.selector(@design.split_row)),
+        [FlexDirection(Row), AlignItems(Center)],
+      ),
+      Global(
+        @panels.port_selector()
+        .descendant(@css.selector(@design.split_row))
+        .descendant(@css.selector(@design.icon)),
         [Width(Px(16))],
       ),
-      Global(@css.class_name("interface").descendant(@css.tag(H2)), [
-        Gap([Px(4)]),
-      ]),
+      Global(@panels.port_selector().descendant(@css.tag(H2)), [Gap([Px(4)])]),
       Group(
         [
           @css.selector(@design.scope_hint),
@@ -198,45 +192,41 @@ fn responsive_rules() -> @css.Stylesheet {
         Gap([Px(5)]),
       ]),
       Group([@css.id("hostname"), @css.id("uptime")], [FontSize(Px(17))]),
-      Global(@css.class_name("interface").descendant(@css.tag(H2)), [
+      Global(@panels.port_selector().descendant(@css.tag(H2)), [
         FontSize(Px(14)),
       ]),
-      Global(@css.class_name("interface").descendant(@css.tag(Strong)), [
-        FontSize(Clamp(Px(15), Vw(4.4), Px(20))),
-      ]),
-      Global(@css.class_name("interface"), [Gap([Px(4)])]),
-      Global(@css.class_name("interface").descendant(@css.tag(Span)), [
-        FontSize(Px(12)),
-      ]),
-      Global(@css.class_name("evidence"), [FontSize(Px(12))]),
       Global(
-        @css.class_name("interface").has([
-          @css.adjacent(@css.class_name("interface")),
-        ]),
+        @panels.port_selector().descendant(@css.selector(@design.metric)),
+        [FontSize(Clamp(Px(15), Vw(4.4), Px(20)))],
+      ),
+      Global(@panels.port_selector(), [Gap([Px(4)])]),
+      Global(port_caption(), [FontSize(Px(12))]),
+      Global(@css.selector(evidence_style), [FontSize(Px(12))]),
+      Global(
+        @panels.port_selector().has([@css.adjacent(@panels.port_selector())]),
         [Padding([Px(12), Px(8), Px(12), Px(0)])],
       ),
-      Global(
-        @css.class_name("interface").adjacent(@css.class_name("interface")),
-        [Padding([Px(12), Px(0), Px(12), Px(10)])],
-      ),
+      Global(@panels.port_selector().adjacent(@panels.port_selector()), [
+        Padding([Px(12), Px(0), Px(12), Px(10)]),
+      ]),
     ]),
     Media(MaxWidth(Px(420)), [
       Global(
         @css.universal()
         .lang(En)
-        .descendant(@css.class_name("interface"))
-        .descendant(@css.class_name("row")),
+        .descendant(@panels.port_selector())
+        .descendant(@css.selector(@design.split_row)),
         [FlexDirection(Column), AlignItems(FlexStart)],
       ),
     ]),
     Media(MaxWidth(Px(374)), [
-      Global(@css.class_name("interface").descendant(@css.class_name("row")), [
-        FlexDirection(Column),
-        AlignItems(FlexStart),
-      ]),
+      Global(
+        @panels.port_selector().descendant(@css.selector(@design.split_row)),
+        [FlexDirection(Column), AlignItems(FlexStart)],
+      ),
       Global(@css.class_name("brand"), [FontSize(Px(16))]),
       Global(@css.tag(H1), [FontSize(Px(18))]),
-      Global(@css.class_name("fields"), [
+      Global(@css.selector(@design.form_grid), [
         GridTemplateColumns([MinMax(Zero, Fr(1))]),
       ]),
       Global(@css.class_name("segments").descendant(@css.tag(Button)), [

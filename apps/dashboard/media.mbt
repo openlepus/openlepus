@@ -25,11 +25,12 @@ fn sample_message(status : Int32, body : String) -> String {
 
 ///|
 fn bind_disk_sample() -> Unit {
-  on_click(DiskSample, () => {
-    disabled(DiskSample, true)
+  let busy = @signals.signal(false)
+  controls.action(@panels.sample_disk, disabled=() => busy.get(), path => {
+    busy.set(true)
     set_label(DiskResult, DiskSampling)
-    read_disk_sample(@rescue.LINUX_MEDIA_PATH, (status, body) => {
-      disabled(DiskSample, false)
+    read_disk_sample(path, (status, body) => {
+      busy.set(false)
       localized(DiskResult, () => sample_message(status, body))
     })
   })

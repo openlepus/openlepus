@@ -1,4 +1,5 @@
 import {
+  "openlepus/ui/components" @view,
   "openlepus/ui/css",
   "openlepus/ui/html",
   "openlepus/ui/design",

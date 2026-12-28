@@ -50,7 +50,11 @@ fn rescue_styles(writable : Bool) -> @css.Stylesheet {
     Group(
       [
         @css.universal().focus_visible(),
-        @css.class_name("file-picker").focus_within(),
+        ..if writable {
+          [@css.selector(@design.file_picker).focus_within()]
+        } else {
+          []
+        },
       ],
       [Outline([Px(3), Solid, Var(@design.c_accent)]), OutlineOffset(Px(2))],
     ),
@@ -124,7 +128,7 @@ fn rescue_styles(writable : Bool) -> @css.Stylesheet {
 ///|
 fn writable_styles() -> @css.Stylesheet {
   [
-    ..transfer_rules,
+    ..@design.file_rules(),
     Global(@css.class_name("operation"), [
       Display(Grid),
       Gap([Px(12)]),

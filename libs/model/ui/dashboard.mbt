@@ -77,14 +77,6 @@ pub(all) enum Port {
 }
 
 ///|
-fn Port::name(self : Port) -> String {
-  match self {
-    Wan => "wan"
-    Lan => "lan"
-  }
-}
-
-///|
 #derive(Eq, Debug)
 pub(all) enum AddressField {
   Wan

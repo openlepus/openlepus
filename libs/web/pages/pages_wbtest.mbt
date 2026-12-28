@@ -200,6 +200,18 @@ test "both languages bind unique elements and expose only the profile's capabili
         }
       }
       let router = profile is (Router | Tf | System)
+      assert_eq(page.contains("data-bind=\"disk_sample\""), profile is System)
+      for action in @ui.probe_actions {
+        let code = @ui.Message::Probe(action).code()
+        assert_eq(page.contains("data-bind=\"\{code}\""), router)
+      }
+      assert_eq(
+        page.contains(
+          "id=\"dhcp-status\" data-state=\"absent\"><span></span><span></span><span></span><span></span>",
+        ),
+        router,
+      )
+      assert_eq(page.contains(">\{lang.text(AddReservation)}</button>"), router)
       for field in @ui.address_fields() {
         assert_eq(ids.contains(@ui.Element::Address(field).id()), router)
       }
@@ -216,15 +228,9 @@ test "both languages bind unique elements and expose only the profile's capabili
           SetupReconnect,
           SetDhcp,
           DhcpStatus,
-          LeaseStorage,
-          DhcpPool,
-          PoolConflict,
-          PoolEmpty,
           Reservations,
           ReservationHint,
           ReservationList,
-          ReservationRow,
-          AddReservation,
           WanSource,
           WanResolver,
           Dns,
@@ -323,7 +329,7 @@ fn Profile::html(
   lang~ : @ui.Locale = ZhCN,
   cards? : Array[@ui.Card],
 ) -> String {
-  let styles : Styles = { entries: [], optimize: true, }
+  let styles : StyleRegistry = { entries: [], optimize: true, }
   let other : @ui.Locale = if lang == En { ZhCN } else { En }
   self
   .view(lang~, cards?)
@@ -343,13 +349,20 @@ fn dashboard_css() -> String {
 test "inline styles share one generated class across locales and keep semantic hooks" {
   let (pages, css) = dashboard_assets()
   assert_eq(pages.length(), 10)
-  assert_eq(css.split(".u0{").count(), 2)
+  assert_eq(
+    css
+    .split(
+      ".u0{display:flex;align-items:center;justify-content:space-between;gap:8px}",
+    )
+    .count(),
+    2,
+  )
   for item in pages {
     assert_true(item.2.contains("class=\"u0\""))
     assert_false(item.2.contains(" style="))
     assert_false(item.2.contains("<style"))
   }
-  let styles : Styles = { entries: [], optimize: true, }
+  let styles : StyleRegistry = { entries: [], optimize: true, }
   let node = el(
     Span,
     attrs=[Class("hint"), Inline([..@design.centered_row, @design.field_gap])],

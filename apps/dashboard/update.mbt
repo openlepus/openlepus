@@ -4,7 +4,7 @@ let reset_session : Ref[String?] = Ref(None)
 ///|
 fn bind_update() -> Unit {
   bind_restart()
-  let tf = !has(Firmware(Install))
+  let tf = !has(@panels.install.id)
   if !tf {
     bind_disk_sample()
   }
@@ -22,41 +22,41 @@ fn bind_update() -> Unit {
     ignore(
       readings.controls(access => access.restart, _ => {
         reset_session.val = None
-        set_value(ResetText, "")
-        attr(ResetForm, "data-state", "closed")
+        set_value(@panels.reset_text, "")
+        attr(@panels.reset.id, "data-state", "closed")
       }),
     )
   }
   if has(OpenSystem) {
     on_click(OpenSystem, () => {
       set_editor(System, true)
-      focus(@ui.Element::Panel(System).id())
+      focus(Panel(System))
     })
   }
   on_click(Toggle(System), () => {
     close_restart()
     toggle_editor(System)
   })
-  on_click(ShowReset, () => {
-    if !has(Firmware(Install)) {
+  on_click(@panels.show_reset.id, () => {
+    if !has(@panels.install.id) {
       guard (readings.actions)().restart is Some(session) else { return }
       reset_session.val = Some(session)
     }
     close_restart()
-    attr(ResetForm, "data-state", "open")
-    focus(@ui.Element::ResetText.id())
+    attr(@panels.reset.id, "data-state", "open")
+    focus(@panels.reset_text)
   })
-  on_click(CancelReset, () => {
-    set_value(ResetText, "")
-    attr(ResetForm, "data-state", "closed")
-    focus(@ui.Element::ShowReset.id())
+  on_click(@panels.reset.cancel.id, () => {
+    set_value(@panels.reset_text, "")
+    attr(@panels.reset.id, "data-state", "closed")
+    focus(@panels.show_reset.id)
   })
-  on_click(DoReset, () => {
-    if value(ResetText) != @model.RESET_CONFIRMATION {
+  on_click(@panels.reset.confirm.id, () => {
+    if value(@panels.reset_text) != @model.RESET_CONFIRMATION {
       set_label(Firmware(UpdateResult), ResetToken)
       return
     }
-    if !has(Firmware(Install)) {
+    if !has(@panels.install.id) {
       guard reset_session.val is Some(session) &&
         (readings.actions)().restart == Some(session) else {
         return
@@ -79,8 +79,8 @@ fn bind_update() -> Unit {
         }
       })
     }
-    set_value(ResetText, "")
-    attr(ResetForm, "data-state", "closed")
+    set_value(@panels.reset_text, "")
+    attr(@panels.reset.id, "data-state", "closed")
   })
   if tf {
     return
@@ -99,7 +99,7 @@ fn bind_update() -> Unit {
     },
     on_receipt=id => ignore(link_operation(upload.val, id)),
   )
-  on_click(Accept, () => {
+  on_click(@panels.accept.id, () => {
     submit(System(Confirm), "{}", (ok, msg) => {
       if !ok {
         localized(Firmware(UpdateResult), () => {
@@ -157,17 +157,12 @@ fn display_update(
 }
 
 ///|
-fn write_progress(id : String, percent : Int32) -> Unit {
-  @browser.by_id(id).progress(percent)
-}
-
-///|
 fn display_maintenance(
   stage : @model.Maintenance,
   fallback~ : Bool = false,
 ) -> Unit {
   localized(Maintenance, () => locale.get().maintenance_text(stage))
-  write_progress(
+  @browser.progress(
     @ui.FirmwareElement::WriteProgress.id(),
     if stage is Writing(percent~) {
       percent
@@ -180,18 +175,25 @@ fn display_maintenance(
 
 ///|
 fn bind_system_readings() -> Unit {
-  ignore(
-    readings.controls(access => (access.install, access.reset, access.accept), flags => {
-      if has(Firmware(Install)) {
-        disabled(Firmware(Install), !flags.0)
-        disabled(Firmware(Bundle), !flags.0)
-        disabled(Accept, !flags.2)
-      }
-      disabled(ShowReset, !flags.1)
-      disabled(DoReset, !flags.1)
-    }),
-  )
-  ignore(
+  fn enable(ids : Array[@ui.Element], allowed : (@ui.Actions) -> Bool) -> Unit {
+    listeners.on_clear(
+      readings.controls(allowed, available => {
+        for id in ids {
+          disabled(id, !available)
+        }
+      }),
+    )
+  }
+  if has(@panels.install.id) {
+    enable([@panels.install.id, Firmware(@panels.upload.input)], access => {
+      access.install
+    })
+    enable([@panels.accept.id], access => access.accept)
+  }
+  enable([@panels.show_reset.id, @panels.reset.confirm.id], access => {
+    access.reset
+  })
+  listeners.on_clear(
     readings.observe(values => values.maintenance, stage => {
       display_maintenance(stage)
       if operations.contains(System) {
@@ -199,7 +201,7 @@ fn bind_system_readings() -> Unit {
       }
     }),
   )
-  ignore(
+  listeners.on_clear(
     readings.timed(
       (net, uptime) => {
         (net.release, net.slot, net.trial, if net.trial { uptime } else { 0UL })

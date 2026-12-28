@@ -67,11 +67,12 @@ fn layout() -> @js.Any {
     let width : Int32 = img["naturalWidth"].cast()
     width > 0
   })
-  let icons = @js.array_from(doc._call("querySelectorAll", [@js.any(".icon")])).every(icon => {
-      let visible : Bool = icon._call("checkVisibility", []).cast()
-      !visible || !@js.equal(icon._call("getBBox", [])["width"], @js.any(0))
-    },
-  )
+  let icons = @js.array_from(
+    doc._call("querySelectorAll", [@js.any("svg:has(>use)")]),
+  ).every(icon => {
+    let visible : Bool = icon._call("checkVisibility", []).cast()
+    !visible || !@js.equal(icon._call("getBBox", [])["width"], @js.any(0))
+  })
   @js.from_entries([
     ("columns", @js.any(columns)),
     ("left", left),

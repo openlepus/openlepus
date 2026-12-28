@@ -6,7 +6,7 @@ license = "Apache-2.0"
 
 preferred_target = "wasm-gc"
 
-supported_targets = "wasm-gc"
+supported_targets = "wasm-gc+js"
 
 import {
   "openlepus/web@0.1.0",
