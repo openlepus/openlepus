@@ -60,9 +60,7 @@ async fn prepare(
     $|<!doctype html><html lang="\{lang}"><head><link rel=icon href="data:,"><meta name=ui-module-recovery content="/recovery.js"></head>
     $|<body><h1></h1>\{form}<script type=module src=/app.js></script></body></html>
   let assets = { "/": ("text/html", @utf8.encode(html)) }
-  let ui = @env.get_env_var("OPENLEPUS_UI_ROOT").unwrap_or(
-    "tests/e2e/rescue-fixture/.mooncakes/openlepus/ui",
-  )
+  let ui = "tests/e2e/rescue-fixture/.mooncakes/openlepus/ui"
   let path = if stall is Upload {
     "tests/e2e/ffi-client/_build/js/release/build/openlepus/ffi-client/ffi-client.js"
   } else {

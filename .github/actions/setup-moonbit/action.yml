@@ -48,7 +48,6 @@ runs:
       env:
         HIT: ${{ steps.packages.outputs.cache-hit }}
       run: echo "MoonBit package cache hit = ${HIT:-false}" >> "$GITHUB_STEP_SUMMARY"
-    - uses: ./.github/actions/ui-candidate
     - name: Install the pinned JS bundler
       shell: bash
       run: |

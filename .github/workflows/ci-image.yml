@@ -27,7 +27,6 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - uses: ./.github/actions/ui-candidate
       - name: Stage public build inputs
         run: |
           mkdir -p "$RUNNER_TEMP/ci-image/tools" "$RUNNER_TEMP/ci-image/platform/linux"
@@ -46,7 +45,6 @@ jobs:
       - name: Verify compilation and browser suites
         run: |
           docker run --rm --init --shm-size 1g \
-            --env OPENLEPUS_UI_ROOT=/workspace/.local/ui-next \
             --volume "$GITHUB_WORKSPACE:/workspace" --workdir /workspace \
             openlepus-ci:browser bash .github/ci/image-check.sh
 
@@ -64,6 +62,5 @@ jobs:
       - name: Verify ARM64 QEMU, EFI and BPI-R3
         run: |
           docker run --rm --init --shm-size 1g \
-            --env OPENLEPUS_UI_ROOT=/workspace/.local/ui-next \
             --volume "$GITHUB_WORKSPACE:/workspace" --workdir /workspace \
             openlepus-ci:system bash .github/ci/system-image-check.sh
