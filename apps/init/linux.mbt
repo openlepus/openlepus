@@ -87,7 +87,26 @@ fn mount_table(initial~ : Bool) -> String raise {
 
 ///|
 #borrow(status)
-extern "C" fn reap(status : FixedArray[Int32]) -> Int32 = "openlepus_reap"
+extern "C" fn waitpid(
+  pid : Int32,
+  status : FixedArray[Int32],
+  options : Int32,
+) -> Int32 = "waitpid"
+
+///|
+fn reap(status : FixedArray[Int32]) -> Int32 {
+  for ;; {
+    let pid = waitpid(-1, status, 1) // WNOHANG
+    if pid >= 0 {
+      return pid
+    }
+    match @linux.last_errno() {
+      4 => continue // EINTR
+      10 => return 0 // ECHILD
+      err => return -err
+    }
+  }
+}
 
 ///|
 fn monotonic_ms() -> Int64 {

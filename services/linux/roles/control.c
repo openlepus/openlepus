@@ -110,8 +110,3 @@ int lepus_control_connect_for(int endpoint) {
   }
   return fd;
 }
-
-ssize_t lepus_control_read(int fd, void *buffer, size_t size) {
-  ssize_t n = recv(fd, buffer, size, MSG_DONTWAIT | MSG_TRUNC);
-  return n < 0 ? -errno : n;
-}

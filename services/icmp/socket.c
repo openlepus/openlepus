@@ -25,12 +25,6 @@ int openlepus_echo_open(const unsigned char *target, int *identifier) {
   return fd;
 }
 
-int openlepus_echo_send(int fd, const unsigned char *data, int length) {
-  ssize_t n = send(fd, data, length, MSG_DONTWAIT);
-  if (n < 0) return -errno;
-  return n == length ? 0 : -EIO;
-}
-
 // Confirm the source independently of the connected-socket filter.
 int openlepus_echo_receive(int fd, unsigned char *data, int capacity, int *truncated,
                            const unsigned char *target) {

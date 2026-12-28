@@ -1,4 +1,11 @@
 ///|
+test "the reap observer distinguishes a missing path from a present one" {
+  assert_eq(access(b"/dev/null/child\x00", 0), 20) // ENOTDIR
+  assert_eq(access(b"\x00", 0), 2) // ENOENT
+  assert_eq(access(b"/dev/null\x00", 0), 0)
+}
+
+///|
 test "only single admits a real provider and only Direct admits fixture intent" {
   for layout in [b"separate", b"family", b"single"] {
     assert_true(profile(layout, None) is Some(Fixtures))

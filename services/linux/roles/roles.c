@@ -128,9 +128,3 @@ int lepus_claim_sender(void) {
 }
 
 int lepus_publisher(void) { return publisher; }
-
-// Preserve errno for PID 1 and return the full length of a truncated packet.
-ssize_t lepus_receive_packet(int fd, void *buffer, size_t capacity) {
-  ssize_t n = recv(fd, buffer, capacity, MSG_DONTWAIT | MSG_TRUNC);
-  return n < 0 ? -errno : n;
-}

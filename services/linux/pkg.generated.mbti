@@ -12,6 +12,8 @@ pub fn close_fd(Int32) -> Int32
 
 pub fn console_keys() -> Array[String]
 
+pub fn last_errno() -> Int32
+
 pub fn process_id() -> Int32
 
 pub fn r3_state_partition(String) -> Bool

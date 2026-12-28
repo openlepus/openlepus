@@ -7,7 +7,25 @@ extern "C" fn open_socket(
 
 ///|
 #borrow(data)
-extern "C" fn send_packet(fd : Int32, data : Bytes, length : Int32) -> Int32 = "openlepus_echo_send"
+extern "C" fn send_bytes(
+  fd : Int32,
+  data : Bytes,
+  length : UInt64,
+  flags : Int32,
+) -> Int64 = "send"
+
+///|
+fn send_packet(fd : Int32, data : Bytes) -> Int32 {
+  let sent = send_bytes(fd, data, data.length().to_uint64(), 0x40) // MSG_DONTWAIT
+  if sent < 0L {
+    return -@linux.last_errno()
+  }
+  if sent == data.length().to_int64() {
+    0
+  } else {
+    -5 // EIO
+  }
+}
 
 ///|
 #borrow(data, truncated, target)
@@ -76,7 +94,7 @@ async fn probe_with(
 async fn probe_using(
   target : String,
   open : (Bytes, FixedArray[Int32]) -> Int32,
-  send : (Int32, Bytes, Int32) -> Int32,
+  send : (Int32, Bytes) -> Int32,
   receive : (Int32, FixedArray[Byte], Int32, FixedArray[Int32], Bytes) -> Int32,
   poll_interval_ms~ : Int32 = 5,
   payload~ : Bytes = b"OpenLepus",
@@ -97,7 +115,7 @@ async fn probe_using(
   let id = identifier[0].to_uint16()
   let request = @echo.echo_request(id, 1, payload[:]).unwrap()
   let start = @linux.BootTime.milliseconds()
-  let sent = send(fd, request, request.length())
+  let sent = send(fd, request)
   guard sent == 0 else { fail("echo send failed (errno \{-sent})") }
   let buffer = FixedArray::make(73, b'\x00')
   let truncated : FixedArray[Int32] = [0]

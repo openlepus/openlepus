@@ -8,13 +8,15 @@ pub(all) enum FileSystem {
 }
 
 ///|
-#borrow(source, target, kind)
-extern "C" fn mount_once(
+// Linux LP64. Borrow the NUL-terminated names and pass NULL for mount data.
+#borrow(source, target, kind, data)
+extern "C" fn mount_raw(
   source : Bytes,
   target : Bytes,
   kind : Bytes,
   flags : UInt64,
-) -> Int32 = "openlepus_mount"
+  data : Bytes?,
+) -> Int32 = "mount"
 
 ///|
 // Linux mount flags and errno values shared by x86-64 and ARM64.
@@ -121,6 +123,12 @@ pub fn FileSystem::ensure(
   let device = @utf8.encode(source + "\u0000")
   let path = @utf8.encode(target + "\u0000")
   let fs = @utf8.encode(kind + "\u0000")
-  let err = self.mount(flags => mount_once(device, path, fs, flags))
+  let err = self.mount(flags => {
+    if mount_raw(device, path, fs, flags, None) == 0 {
+      0
+    } else {
+      last_errno()
+    }
+  })
   guard err == 0 else { fail("mount \{target} errno=\{err}") }
 }

@@ -20,16 +20,6 @@ int mc_terminal(void) {
   return tcsetattr(0, TCSANOW, &tty);
 }
 
-int mc_read(char *buf, int size) {
-  int n;
-  do n = read(0, buf, size); while (n < 0 && errno == EINTR);
-  return n;
-}
-
-int mc_access(const char *path, int mode) {
-  return access(path, mode) ? errno : 0;
-}
-
 int mc_wan_addresses(void) {
   struct ifaddrs *all;
   if (getifaddrs(&all)) return -1;

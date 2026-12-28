@@ -31,6 +31,11 @@ extern "C" fn send_signal(fd : Int32, sig : Int32) -> Int32 = "openlepus_send_si
 pub extern "C" fn process_id() -> Int32 = "getpid"
 
 ///|
+/// Read the calling thread's errno immediately after a failed libc call,
+/// before cleanup, allocation or suspension. Success does not clear errno.
+pub extern "C" fn last_errno() -> Int32 = "moonbit_rt_get_errno"
+
+///|
 /// Release a raw descriptor exactly once. Do not retry on error.
 pub extern "C" fn close_fd(fd : Int32) -> Int32 = "close"
 

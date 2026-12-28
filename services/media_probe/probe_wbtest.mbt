@@ -134,6 +134,10 @@ async test "Linux rejects untrusted descriptor types, sizes and write access" {
   defer ignore(@linux.close_fd(reader))
   assert_eq(inspect(writer), Unreadable)
   assert_eq(inspect(reader), Unsupported)
+  // A device may shrink after the size check. Reject a partial sector at EOF.
+  let sector = FixedArray::make(512, b'\x00')
+  assert_eq(read_at(reader, sector, 512, 0L), -1)
+  assert_eq(fixture_seek(reader, 0L, 1), 0L)
   let path_only = open_fixture(path, 0x200000) // O_PATH
   guard path_only >= 0 else { fail("fixture path-only open") }
   defer ignore(@linux.close_fd(path_only))

@@ -2,6 +2,11 @@
 extern "C" fn descriptor_flags(fd : Int32, command : Int32) -> Int32 = "fcntl"
 
 ///|
+test "echo send reports the descriptor error instead of a short write" {
+  assert_eq(send_packet(-1, b"probe"), -9) // EBADF
+}
+
+///|
 test "background polling preserves the final interactive deadline window" {
   assert_eq(poll_delay(100L, 50), 50)
   assert_eq(poll_delay(50L, 50), 45)
@@ -46,7 +51,7 @@ async fn fixture_probe(
       identifier[0] = 42
       fixture_open(b"/dev/null\x00", 0)
     },
-    (_, _, _) => 0,
+    (_, _) => 0,
     receive,
     poll_interval_ms~,
   )
@@ -59,7 +64,7 @@ async test "socket permission denial is an error and never sends" {
     probe_using(
       "127.0.0.1",
       (_, _) => -13,
-      (_, _, _) => {
+      (_, _) => {
         sent = true
         0
       },
