@@ -1,7 +1,7 @@
 ///|
 // Decode only protocol metadata. Never persist addresses, ephemeral
 // ports, names, options or payload bytes from the mirrored packets.
-fn packet_event(frame : Bytes) -> String? {
+fn packet_event(frame : Bytes, http_ports~ : Array[Int32] = []) -> String? {
   guard frame.length() >= 14 else { return None }
   match u16(frame, 12) {
     0x0806 if frame.length() >= 42 =>
@@ -73,6 +73,10 @@ fn packet_event(frame : Bytes) -> String? {
         "SYN"
       } else if (flags & 1) != 0 {
         "FIN"
+      } else if src == 80 &&
+        flags == 0x10 &&
+        offset + (frame[offset + 12].to_int() >> 4) * 4 == end {
+        "ACK"
       } else {
         return None
       }
@@ -85,7 +89,23 @@ fn packet_event(frame : Bytes) -> String? {
         (53, _) => "from DNS"
         _ => "other"
       }
-      Some("TCP " + kind + " " + peer)
+      let event = "TCP " + kind + " " + peer
+      match (src, dst) {
+        (80, port) | (port, 80) => {
+          let slot = match http_ports.search(port) {
+            Some(i) => i
+            None => {
+              if http_ports.length() >= 32 {
+                return Some(event)
+              }
+              http_ports.push(port)
+              http_ports.length() - 1
+            }
+          }
+          Some(event + " peer=" + slot.to_string())
+        }
+        _ => Some(event)
+      }
     }
     _ => None
   }
@@ -138,6 +158,7 @@ async fn mirror(
       }
       defer conn.close()
       net.status = "connected"
+      let http_ports = []
       for ;; {
         let header = conn.read_exactly(4)
         let size = u16(header, 2)
@@ -147,7 +168,7 @@ async fn mirror(
         }
         let frame = conn.read_exactly(size)
         net.frames += 1
-        if packet_event(frame) is Some(event) {
+        if packet_event(frame, http_ports~) is Some(event) {
           if net.events.length() == 24 {
             ignore(net.events.remove(0))
           }
