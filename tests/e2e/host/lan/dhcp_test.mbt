@@ -1,27 +1,4 @@
 ///|
-async test "a frame assertion rejects the lifecycle wait and closes its stream" {
-  @async.with_timeout(5000, () => {
-    let listener = @socket.TcpServer(@socket.Addr::parse("127.0.0.1:0"))
-    defer listener.close()
-    let send = @socket.Tcp::connect(listener.local_addr())
-    defer send.close()
-    let peer = listener.accept()
-    let failed = try {
-      defer peer.close()
-      send.write(b"\x00\x01\x00")
-      send.write(b"\x00")
-      ignore(@network.packet(peer))
-      false
-    } catch {
-      Failure(_) => true
-      err => raise err
-    }
-    assert_true(failed)
-    assert_true(send.peek() is None)
-  })
-}
-
-///|
 async test "isolated DHCPv4 lifecycle, delivery and allocation" {
   @lab.isolated(timeout=90000, (group, dir) => {
     four_slots(dir)

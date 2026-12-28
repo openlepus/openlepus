@@ -250,20 +250,19 @@ async test "merge groups select suites across all queued changes" {
 async test "guest startup failures, lost serial and cancellation release the machine and media" {
   @async.with_timeout(10000, () => {
     @async.with_task_group(group => {
-      let dir = @fs.tmpdir(prefix="guest-partial-")
-      async fn partial() -> Unit {
-        defer @fs.remove(dir, recursive=true)
-        @fs.write_text(dir + "/disk", "temporary")
-        ignore(@lab.launch(group, dir + "/missing", []).finish())
-      }
+      let mut media = ""
       let failed = try {
-        partial()
+        @lab.isolated((boot, dir) => {
+          media = dir
+          @fs.write_text(dir + "/disk", "temporary")
+          ignore(@lab.launch(boot, dir + "/missing", []).finish())
+        })
         false
       } catch {
         _ => true
       }
-      assert_true(failed)
-      assert_false(@fs.exists(dir))
+      assert_true(failed && !media.is_empty())
+      assert_false(@fs.exists(media))
       let vm = @lab.launch(group, "sh", [
         "-c", "printf 'boot diagnostic'; exec sleep 30 >&-",
       ])

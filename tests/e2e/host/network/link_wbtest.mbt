@@ -1,23 +1,33 @@
 ///|
-async test "QEMU stream accepts split length and payload, then a second frame" {
+async test "stream framing handles split reads and rejects oversized lengths" {
   @async.with_timeout(3000, () => {
     let listener = @socket.TcpServer(@socket.Addr::parse("127.0.0.1:0"))
     defer listener.close()
     let writer = @socket.Tcp::connect(listener.local_addr())
     defer writer.close()
     let reader = listener.accept()
-    defer reader.close()
     @async.with_task_group(group => {
+      defer reader.close()
       group.spawn_bg(() => {
         for part in [b"\x00", b"\x00\x00\x03a", b"bc"] {
           writer.write(part)
           @async.sleep(1)
         }
         frame(writer, b"next")
+        writer.write(b"\x00\x01\x00\x00")
       })
       assert_eq(packet(reader), b"abc")
       assert_eq(packet(reader), b"next")
+      let rejected = try {
+        ignore(packet(reader))
+        false
+      } catch {
+        Failure(_) => true
+        err => raise err
+      }
+      assert_true(rejected)
     })
+    assert_true(writer.peek() is None)
   })
 }
 

@@ -116,8 +116,6 @@ jobs:
           dpkg-query -W qemu-system-arm libslirp0 | tee -a "$GITHUB_STEP_SUMMARY"
           sha256sum "$executable" | tee -a "$GITHUB_STEP_SUMMARY"
           ldd "$executable" | tee -a "$GITHUB_STEP_SUMMARY"
-      - name: Install browser test dependencies
-        run: npm ci --prefix tests/e2e --ignore-scripts --no-audit --no-fund
       - name: Verify standalone Rescue diagnostics and streaming in Chrome
         run: |
           moon run tools/firmware.mbtx -- rescue
@@ -192,6 +190,8 @@ jobs:
             ${{ env.OPENLEPUS_BUILD_DIR }}/kernel/out/usr/gen_init_cpio
             ${{ env.OPENLEPUS_BUILD_DIR }}/kernel/out/.config
       - uses: ./.github/actions/setup-moonbit
+        with:
+          browser: "false"
         if: steps.tools.outputs.digest != '' && steps.kernel.outputs.cache-hit != 'true'
       - name: Build Linux once before starting independent suites
         if: steps.tools.outputs.digest != '' && steps.kernel.outputs.cache-hit != 'true'
@@ -331,6 +331,8 @@ jobs:
             ${{ env.OPENLEPUS_BUILD_DIR }}/bpi-r3/kernel/out/usr/gen_init_cpio
             ${{ env.OPENLEPUS_BUILD_DIR }}/bpi-r3/kernel/out/.config
       - uses: ./.github/actions/setup-moonbit
+        with:
+          browser: "false"
         if: steps.kernel.outputs.cache-hit != 'true' && !inputs.clean_kernel
       - &board-build
         name: Compile the BPI-R3 kernel on a cache miss or a clean run
@@ -431,8 +433,6 @@ jobs:
         with:
           key: bpi-r3-compact-v1-${{ hashFiles('platform/boards/bpi-r3/compact-release.sha256') }}
           path: ${{ env.OPENLEPUS_BUILD_DIR }}/bpi-r3/firmware/compact-*.tar.gz
-      - name: Install board browser dependencies
-        run: npm ci --prefix tests/e2e --ignore-scripts --no-audit --no-fund
       - name: Build a private image and check isolated SD boots
         if: matrix.profile != 'hardware'
         run: |
@@ -603,14 +603,9 @@ jobs:
       - uses: ./.github/actions/setup-moonbit
       - *qemu
       - *libraries
-      - name: Identify build environment
+      - name: Fingerprint the kernel toolchain
         id: tools
         run: |
-          clang --version
-          ld.lld --version
-          google-chrome --version
-          npm version --json | grep -E '"(node|openssl)"'
-          dpkg-query -W libslirp0 || echo "libslirp package unknown"
           dpkg-query -W clang-18 lld-18 llvm-18 libc6 | tee "$RUNNER_TEMP/kernel-tools"
           echo "digest=$(sha256sum "$RUNNER_TEMP/kernel-tools" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - *recipes
@@ -644,9 +639,6 @@ jobs:
           moon run tools/rootfs.mbtx -- "$OPENLEPUS_BUILD_DIR/kernel/root.sqfs" "$OPENLEPUS_BUILD_DIR/kernel/initramfs.cpio"
           stat -c '    %n %s bytes' "$OPENLEPUS_BUILD_DIR"/{kernel/out/arch/arm64/boot/Image,aarch64/init,aarch64/guest,kernel/root.sqfs} \
             | tee -a "$GITHUB_STEP_SUMMARY"
-      - name: Install browser test dependencies
-        if: matrix.suite != 'media-checks'
-        run: npm ci --prefix tests/e2e --ignore-scripts --no-audit --no-fund
       - name: Verify the standalone wired image before preparing reference guests
         if: matrix.suite == 'smoke' || matrix.suite == 'native' || matrix.suite == 'all'
         run: |
