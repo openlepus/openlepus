@@ -66,9 +66,9 @@ the bootloader and partitions.
 | --- | ---: | ---: | ---: |
 | C2 STA | 648096 | 91780 | — |
 | C2 SETUP | 669856 | 91876 | — |
-| C3 STA | 341184 | — | 277912 |
-| C3 SETUP | 371376 | — | 273848 |
-| C3 ROUTER | 376720 | — | 273304 |
+| C3 STA | 341296 | — | 106140 |
+| C3 SETUP | 371488 | — | 103612 |
+| C3 ROUTER | 376832 | — | 103612 |
 
 ## Run only the C3 guest
 
@@ -110,3 +110,56 @@ timeout 35 .local/peer SETUP
 SETUP checks DHCP and DNS, wrong-link silence and absence of forwarding.
 ROUTER checks two clients using the same UDP source port, reversed replies,
 renewal, rebinding, expiry, offline DNS and stale mappings after reacquisition.
+
+## C2 heap model in C3 QEMU
+
+The C3 machine maps the same 400 KiB of instruction RAM with a DRAM alias
+and separate RTC memory for both `-m 272K` and `-m 400K`. The
+[guest reservation](esp32/main/budget.inc) excludes surplus RAM and RTC
+heap **before allocation starts**. At app entry the guest checks the total
+registered 8-bit heap against its budget and aborts on a mismatch.
+
+The [budget calculation](esp32/main/budget.cmake) follows ESP-IDF 5.5.2
+heap/port/esp32c2/memory_layout.c and the C2 bootloader linker script.
+The initial region runs from the C2 map's aligned _heap_start to 0x3fcdcb70.
+Another 10572 bytes up to the expected ROM reservation at 0x3fcdf4bc
+become available after startup. The stress build keeps only the span to
+the application linker limit at 0x3fcceb70 and reclaims nothing.
+
+The defaults use the measured C2 builds above. For current results build
+the corresponding C2 variant first. Use SETUP as a reference
+for the guest-only router, which has no hardware build. For example, with
+both SETUP builds configured, rerun the guest after each build below.
+
+```sh
+b=.local/c3SETUP
+cmake -S platform/rtos/esp32 -B "$b" -DC2_MAP="$PWD/.local/c2SETUP/plug.map" -DGUEST_STRESS=OFF
+ninja -C "$b" -j5
+```
+
+```sh
+cmake -S platform/rtos/esp32 -B "$b" -DGUEST_STRESS=ON
+ninja -C "$b" -j5
+```
+
+On a clean guest, fetch /ui.wasm, subscribe to /events for 17 seconds
+and start the matching peer if applicable. Turn on and cycle the mock relay.
+During the subscription, read state 140 times at ten requests per second.
+
+```sh
+curl -fsS --max-time 3 --rate 10/s -o /dev/null -w '%{response_code}\n' 'http://127.0.0.1:18184/state#[1-140]'
+```
+
+The table reports bytes. Low is the minimum free 8-bit heap observed by
+ESP-IDF after the ready monitor started, sampled through the workload.
+These are short OpenETH measurements. Wi-Fi driver allocations, DMA
+capabilities, heap fragmentation over time and C2 ROM behavior can differ.
+
+| Profile | Model heap | Model low | Stress heap | Stress low |
+| --- | ---: | ---: | ---: | ---: |
+| STA | 167468 | 93072 | 99552 | 25676 |
+| SETUP | 167372 | 89772 | 99456 | 21960 |
+| ROUTER | 167372 | 87328 | 99456 | 19940 |
+
+All six runs returned 140 HTTP 200 responses each. The SSE stream showed
+off, on, off and on. The SETUP and ROUTER peers passed under both limits.

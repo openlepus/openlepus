@@ -12,6 +12,7 @@
 #if CONFIG_IDF_TARGET_ESP32C3
 #include "esp_eth.h"
 #include "esp_eth_mac_openeth.h"
+#include "budget.inc"
 #else
 #include "esp_wifi.h"
 #include "nvs_flash.h"
@@ -240,6 +241,9 @@ void start_services(void) {
   stats("ready");
 }
 void app_main(void) {
+#if CONFIG_IDF_TARGET_ESP32C3
+  check_budget();
+#endif
   stats("boot");
   moonbit_init();
   run_device();
