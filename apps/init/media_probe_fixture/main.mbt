@@ -2,7 +2,18 @@
 extern "C" fn fixture_open() -> Int32 = "openlepus_probe_fixture_open"
 
 ///|
-extern "C" fn fixture_poweroff() -> Unit = "openlepus_probe_fixture_poweroff"
+extern "C" fn reboot(command : Int32) -> Int32 = "reboot"
+
+///|
+extern "C" fn pause() -> Int32 = "pause"
+
+///|
+fn fixture_poweroff() -> Unit {
+  ignore(reboot(0x4321fedc)) // RB_POWER_OFF
+  for ;; {
+    ignore(pause())
+  }
+}
 
 ///|
 /// Disposable QEMU SquashFS fixture. It is not part of a device image.

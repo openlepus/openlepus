@@ -15,7 +15,6 @@
 #include <string.h>
 #include <sys/ioctl.h>
 #include <sys/prctl.h>
-#include <sys/reboot.h>
 #include <sys/socket.h>
 #include <sys/wait.h>
 #include <termios.h>
@@ -146,10 +145,6 @@ int openlepus_reap(int *status) {
 int openlepus_open_readonly(const char *path) {
   int fd = open(path, O_RDONLY | O_CLOEXEC);
   return fd < 0 ? -errno : fd;
-}
-
-int openlepus_power(int restart) {
-  return reboot(restart ? RB_AUTOBOOT : RB_POWER_OFF);
 }
 
 int openlepus_watchdog_ping(int fd) {

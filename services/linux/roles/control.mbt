@@ -40,7 +40,22 @@ extern "C" fn control_read(
 
 ///|
 #borrow(buffer)
-extern "C" fn control_write(fd : Int32, buffer : Bytes, size : UInt64) -> Int64 = "lepus_control_write"
+extern "C" fn send_bytes(
+  fd : Int32,
+  buffer : Bytes,
+  size : UInt64,
+  flags : Int32,
+) -> Int64 = "send"
+
+///|
+fn control_write(fd : Int32, packet : Bytes) -> Int64 {
+  send_bytes(
+    fd,
+    packet,
+    packet.length().to_uint64(),
+    MSG_DONTWAIT | MSG_NOSIGNAL,
+  )
+}
 
 ///|
 /// A single-owner root-only local listener. Closing it leaves its socket
@@ -177,6 +192,5 @@ pub fn ControlPeer::send(self : ControlPeer, packet : Bytes) -> Bool {
   guard self.fd >= 0 && packet.length() > 0 && packet.length() <= 512 else {
     return false
   }
-  control_write(self.fd, packet, packet.length().to_uint64()) ==
-  packet.length().to_int64()
+  control_write(self.fd, packet) == packet.length().to_int64()
 }

@@ -18,7 +18,12 @@ fn descriptor(value : Int32) -> @types.Fd = "%identity"
 extern "C" fn register(address : Bytes) -> Int32 = "web_register"
 
 ///|
-pub extern "C" fn unregister(fd : Int32) -> Unit = "web_unregister"
+extern "C" fn close_fd(fd : Int32) -> Int32 = "close"
+
+///|
+pub fn unregister(fd : Int32) -> Unit {
+  ignore(close_fd(fd))
+}
 
 ///|
 /// Linux publishes a bounded lock record. FreeBSD observes the interface.

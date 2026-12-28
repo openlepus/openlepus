@@ -115,8 +115,3 @@ ssize_t lepus_control_read(int fd, void *buffer, size_t size) {
   ssize_t n = recv(fd, buffer, size, MSG_DONTWAIT | MSG_TRUNC);
   return n < 0 ? -errno : n;
 }
-
-ssize_t lepus_control_write(int fd, const void *buffer, size_t size) {
-  ssize_t n = send(fd, buffer, size, MSG_DONTWAIT | MSG_NOSIGNAL);
-  return n < 0 ? -errno : n;
-}

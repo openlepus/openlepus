@@ -1,7 +1,4 @@
 ///|
-extern "C" fn fixture_guard() -> Int32 = "openlepus_dhcp_fixture_guard"
-
-///|
 extern "C" fn fixture_link_up() -> Int32 = "openlepus_dhcp_fixture_link_up"
 
 ///|
@@ -17,7 +14,7 @@ fn now() -> UInt64 raise {
 
 ///|
 async fn main {
-  guard fixture_guard() == 0 &&
+  guard @fixture.mount_proc() &&
     @fs.read_text("/proc/cmdline")
     .trim()
     .split(" ")

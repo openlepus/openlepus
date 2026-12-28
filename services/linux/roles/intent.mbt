@@ -17,7 +17,27 @@ pub(all) struct Intent {
 
 ///|
 #borrow(pair)
-extern "C" fn intent_pair(pair : FixedArray[Int32]) -> Bool = "lepus_intent_pair"
+extern "C" fn socket_pair(
+  domain : Int32,
+  kind : Int32,
+  protocol : Int32,
+  pair : FixedArray[Int32],
+) -> Int32 = "socketpair"
+
+///|
+fn packet_pair(pair : FixedArray[Int32]) -> Bool {
+  // Linux AF_UNIX, SOCK_SEQPACKET | SOCK_NONBLOCK | SOCK_CLOEXEC.
+  socket_pair(1, 5 | 0x800 | 0x80000, 0, pair) == 0
+}
+
+///|
+extern "C" fn shutdown(fd : Int32, how : Int32) -> Int32 = "shutdown"
+
+///|
+const SHUT_RD = 0
+
+///|
+const SHUT_WR = 1
 
 ///|
 extern "C" fn claim_sender() -> Bool = "lepus_claim_sender"
@@ -85,8 +105,15 @@ struct Inbox {
 ///|
 pub fn Inbox::open() -> Inbox? {
   let pair : FixedArray[Int32] = [-1, -1]
-  guard intent_pair(pair) else { return None }
-  Some({ reader: pair[0], writer: pair[1], })
+  guard packet_pair(pair) else { return None }
+  let inbox : Inbox = { reader: pair[0], writer: pair[1], }
+  // Only the controller inherits a writer. Disable the reverse path before spawn.
+  guard shutdown(inbox.reader, SHUT_WR) == 0 &&
+    shutdown(inbox.writer, SHUT_RD) == 0 else {
+    inbox.close()
+    return None
+  }
+  Some(inbox)
 }
 
 ///|

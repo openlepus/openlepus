@@ -31,7 +31,7 @@ fn native_console() -> Int32 {
 }
 
 ///|
-extern "C" fn flush_input() -> Int32 = "openlepus_shell_flush_input"
+extern "C" fn tcflush(fd : Int32, queue : Int32) -> Int32 = "tcflush"
 
 ///|
 /// Discard the entire wake-up read so boot input cannot become a command.
@@ -58,7 +58,8 @@ async fn open_console() -> Unit {
   guard native_console() == 0 else { fail("maintenance console unavailable") }
   guard enter() == 0 else { fail("interactive terminal required") }
   defer leave()
-  guard flush_input() == 0 else { fail("maintenance terminal unavailable") }
+  // Discard pending stdin bytes (TCIFLUSH) before waiting for Enter.
+  guard tcflush(0, 0) == 0 else { fail("maintenance terminal unavailable") }
   guard wait_for_terminal() else { return }
   load_context()
   interact(names=(selected.names)(), dispatch=selected.dispatch)

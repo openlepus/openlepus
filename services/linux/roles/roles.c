@@ -113,19 +113,6 @@ int lepus_restrict_worker(int uid, int gid, int parent) {
          prctl(PR_GET_NO_NEW_PRIVS, 0L, 0L, 0L, 0L) == 1;
 }
 
-// A fresh, one-way channel per controller. Only the child gets the write
-// endpoint across exec. No pathname can publish to a replacement session.
-int lepus_intent_pair(int *fds) {
-  if (socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC | SOCK_NONBLOCK, 0,
-                 fds))
-    return 0;
-  if (!shutdown(fds[0], SHUT_WR) && !shutdown(fds[1], SHUT_RD))
-    return 1;
-  close(fds[0]);
-  close(fds[1]);
-  return 0;
-}
-
 // PID 1 duplicates the publisher onto fd 3. Seal it against subsequent exec
 // before opening the controller's first resource or starting any children.
 static int publisher = -1;

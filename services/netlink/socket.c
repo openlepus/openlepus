@@ -3,11 +3,6 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
-int openlepus_route_open(void) {
-  int fd = socket(AF_NETLINK, SOCK_RAW | SOCK_NONBLOCK | SOCK_CLOEXEC, NETLINK_ROUTE);
-  return fd < 0 ? -errno : fd;
-}
-
 int openlepus_route_send(int fd, const unsigned char *data, int length) {
   struct sockaddr_nl kernel = {.nl_family = AF_NETLINK};
   ssize_t n = sendto(fd, data, length, 0, (struct sockaddr *)&kernel, sizeof(kernel));

@@ -3,7 +3,6 @@
 #include <errno.h>
 #include <stdint.h>
 #include <sys/mount.h>
-#include <sys/reboot.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -26,9 +25,4 @@ int ntp_clock_sample(int64_t *out) {
   out[1] = utc.tv_sec * 1000000000LL + utc.tv_nsec;
   out[2] = b.tv_sec * 1000000000LL + b.tv_nsec;
   return 0;
-}
-
-int ntp_guest_poweroff(void) {
-  if (getpid() != 1) return EPERM;
-  return reboot(RB_POWER_OFF);
 }

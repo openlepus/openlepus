@@ -1,4 +1,5 @@
 import {
+  "openlepus/network/internal/fixture",
   "moonbitlang/core/async",
   "moonbitlang/core/async/fs",
   "openlepus/model/service/dhcp",

@@ -1,5 +1,8 @@
 ///|
-extern "C" fn hz() -> Int64 = "x3_hz"
+extern "C" fn sysconf(name : Int32) -> Int64 = "sysconf"
+
+///|
+const SC_CLK_TCK = 2
 
 ///|
 // Linux appends guest time, already counted in user and nice.
@@ -27,7 +30,7 @@ fn system_stats(seq : Int32) -> Unit {
   guard cpu(buf) is Some((busy, idle, io)) else { die("cpu fields") }
   let created = @proc.field(buf, "processes ")
   println(
-    "X3 sys \{seq} \{@proc.now()} \{busy} \{idle} \{io} \{created} \{hz()}",
+    "X3 sys \{seq} \{@proc.now()} \{busy} \{idle} \{io} \{created} \{sysconf(SC_CLK_TCK)}",
   )
 }
 
