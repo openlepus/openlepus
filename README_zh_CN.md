@@ -111,7 +111,7 @@ OpenLepus 用同一套 LLVM 工具构建 Linux 程序和固件。MoonBit 可以�
 
 ## 参与开发
 
-可以在 Linux 上[体验只读管理界面](docs/development.md#read-only-demo)，或在 [QEMU 中测试路由器](docs/testing.md)。浏览器需要支持 JavaScript、Wasm GC 和 `js-string` 内建函数。
+可以在 Linux 上[体验只读管理界面](docs/development.md#read-only-demo)，或在 [QEMU 中测试路由器](docs/testing.md)。浏览器需要支持 JavaScript 模块。
 
 [贡献指南](CONTRIBUTING.md) · [开放议题](https://github.com/openlepus/openlepus/issues)
 

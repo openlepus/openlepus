@@ -290,11 +290,9 @@ jobs:
         with:
           key: ${{ steps.sources.outputs.web }}
           path: &web-path |
-            ${{ env.OPENLEPUS_BUILD_DIR }}/wasm-gc/release/build/openlepus/dashboard/dashboard.wasm
             ${{ env.OPENLEPUS_BUILD_DIR }}/pages/*.html
             ${{ env.OPENLEPUS_BUILD_DIR }}/pages/style.css
             ${{ env.OPENLEPUS_BUILD_DIR }}/pages/*.js
-            ${{ env.OPENLEPUS_BUILD_DIR }}/pages/web.wasm
             ${{ env.OPENLEPUS_BUILD_DIR }}/pages/initramfs.list
             ${{ env.OPENLEPUS_BUILD_DIR }}/pages/shared.list
             ${{ env.OPENLEPUS_BUILD_DIR }}/pages/board.list
@@ -314,8 +312,7 @@ jobs:
         if: steps.userspace.outputs.cache-hit == 'true' && steps.web.outputs.cache-hit != 'true'
         run: |
           moon build apps/dashboard --target-dir "$OPENLEPUS_BUILD_DIR" --release
-          moon run tools/optimize.mbtx --target native -- "$OPENLEPUS_BUILD_DIR/wasm-gc/release/build/openlepus/dashboard/dashboard.wasm" "$OPENLEPUS_BUILD_DIR/pages/web.wasm"
-          moon run apps/manager/build_pages --target-dir "$OPENLEPUS_BUILD_DIR" -- --deployed
+          moon run apps/manager/build_pages --target-dir "$OPENLEPUS_BUILD_DIR"
 
   # Seed the shared public kernel once. Clean builds stay in one consumer.
   bpi-kernel:

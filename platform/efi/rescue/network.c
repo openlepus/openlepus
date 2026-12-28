@@ -33,7 +33,7 @@ static unsigned char mac[6];
 static uint8_t tx[TCP_SND_BUF], frame[2048], packet[2048];
 static uint32_t used;
 static struct netif lan;
-enum { PEERS = 4 }; // A request plus the page's logo, bridge and Wasm module.
+enum { PEERS = 4 }; // A request plus the page's logo, diagnostics and recovery modules.
 // Queue browser preconnects and asset requests without running two installers.
 struct connection {
 #ifdef OPENLEPUS_RESCUE_TLS

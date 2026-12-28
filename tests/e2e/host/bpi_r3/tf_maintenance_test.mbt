@@ -64,13 +64,9 @@ async fn template(maintenance : Bool) -> Unit {
       @fs.read_binary(@lab.root + "/apps/dashboard/public/" + file),
     )
   }
-  for
-    file in [
-      "bridge.js", "transfer.js", "style.css", "tf-en.html", "tf-zh-CN.html",
-    ] {
+  for file in ["app.js", "style.css", "tf-en.html", "tf-zh-CN.html"] {
     add("/www/" + file, 0o100644, @lab.load("pages/" + file))
   }
-  add("/www/web.wasm", 0o100644, @lab.load("pages/web.wasm"))
   @lab.check_catalog(
     a,
     if maintenance {

@@ -55,7 +55,6 @@ pub async fn run(sample : async () -> @model.SystemStatus) -> Unit {
   let assets = load_assets(
     root="apps/dashboard/public",
     scripts=@artifacts.path("pages"),
-    wasm=@artifacts.dashboard_wasm(),
     html=@fs.read_binary(
       @artifacts.path("pages/" + @profiles.Host.filename(ZhCN)),
     ),

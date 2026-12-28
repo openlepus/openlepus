@@ -18,7 +18,7 @@ To try the installation in a VM, follow the [QEMU walkthrough](showcase.md). It 
 
 ## Open the dashboard
 
-Check that the computer received a lease, gateway and DNS. Open `https://10.42.0.1/` in a browser with JavaScript, Wasm GC and `js-string` support. Compare the complete SHA-256 certificate fingerprint with trusted serial output before continuing. Stop if verification fails or is unavailable. Save the fingerprint for reconnects.
+Check that the computer received a lease, gateway and DNS. Open `https://10.42.0.1/` in a browser with JavaScript module support. Compare the complete SHA-256 certificate fingerprint with trusted serial output before continuing. Stop if verification fails or is unavailable. Save the fingerprint for reconnects.
 
 Check **Network diagnostics → Build** against the package. The build label identifies the application only. First boot creates a device identity, so the initialized card will no longer match the unused image digest.
 

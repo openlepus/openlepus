@@ -114,7 +114,7 @@ In a [separate comparison](https://github.com/openlepus/openlepus/pull/511), bot
 
 ## Development
 
-Try the [read-only dashboard](docs/development.md#read-only-demo) on Linux or [test the router in QEMU](docs/testing.md). The dashboard needs JavaScript, Wasm GC and the `js-string` builtins.
+Try the [read-only dashboard](docs/development.md#read-only-demo) on Linux or [test the router in QEMU](docs/testing.md). The dashboard needs JavaScript modules.
 
 [Contributing](CONTRIBUTING.md) · [Open issues](https://github.com/openlepus/openlepus/issues)
 

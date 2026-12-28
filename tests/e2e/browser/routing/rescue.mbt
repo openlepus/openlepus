@@ -223,7 +223,7 @@ async fn rescue(
   let mut loads = 0
   ignore(
     observer.route(
-      origin + "/recovery.wasm",
+      origin + "/recovery.js",
       r => {
         loads += 1
         if loads == 1 {
@@ -239,7 +239,7 @@ async fn rescue(
   ignore(observer.goto(origin))
   observer.locator("#install:enabled").wait_for()
   assert_eq(loads, 2)
-  observer.unroute(origin + "/recovery.wasm")
+  observer.unroute(origin + "/recovery.js")
   let mut uploads = 0
   for view in [page, observer] {
     ignore(

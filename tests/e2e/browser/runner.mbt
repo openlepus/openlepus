@@ -135,7 +135,7 @@ pub async fn dashboard_browser(pin~ : String = "") -> @playwright.Browser {
     args.push("--ignore-certificate-errors-spki-list=" + pin)
   }
   // Chrome disables WebAssembly in JIT-less mode.
-  if @env.get_env_var("OPENLEPUS_JS_ONLY") == Some("1") {
+  if @env.get_env_var("OPENLEPUS_TEST_JITLESS") == Some("1") {
     args.push("--js-flags=--jitless")
   }
   @playwright.driver()

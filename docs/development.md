@@ -6,7 +6,7 @@ Use x86-64 Linux with a C compiler, OpenSSL, Git, curl and Bash. All commands st
 
 ### MoonBit nightly
 
-**OpenLepus requires a pinned MoonBit nightly for native builds.** The host manager, ARM64 Linux services and EFI firmware use the experimental [LLVM backend](https://www.moonbitlang.com/blog/llvm-backend). The dashboard stays on Wasm-GC.
+**OpenLepus requires a pinned MoonBit nightly for native builds.** The host manager, ARM64 Linux services and EFI firmware use the experimental [LLVM backend](https://www.moonbitlang.com/blog/llvm-backend). The dashboard, diagnostics and recovery use MoonBit JS.
 
 Match the [CI toolchain](../.github/actions/setup-moonbit/action.yml) when setting up a checkout or switching from the C backend. Use MoonBit CLI `0.1.20261223` with **both** `moonc` and `moonbitlang/core` at `1.0.0-rc3+db98f2bb1-nightly`. The [ARM64 build](../tools/build.mbtx) checks the exact core version before applying its static linking changes to a temporary copy.
 
@@ -51,9 +51,11 @@ Check that `moon version --all` lists the pinned `moonc` from the selected toolc
 
 ## Read-only demo
 
-After [selecting the nightly SDK](#moonbit-nightly), run the demo from the repository root.
+After [selecting the nightly SDK](#moonbit-nightly), install the pinned esbuild with Node.js 22 or newer and npm. All builds that render browser assets need esbuild on PATH. Firmware also needs gzip to fit each minified script into a single response.
 
 ```sh
+npm ci --prefix tests/e2e --ignore-scripts --no-audit --no-fund
+export PATH="$PWD/tests/e2e/node_modules/.bin:$PATH"
 moon run tools/run.mbtx -- demo
 ```
 
@@ -92,14 +94,14 @@ Run these checks with the selected SDK. Inspect changes to generated `pkg.genera
 ```sh
 moon fmt --check
 build_dir=$(moon run tools/build.mbtx -- root)
-moon check --target llvm,wasm-gc --deny-warn --target-dir "$build_dir"
+moon check --target llvm,js --deny-warn --target-dir "$build_dir"
 OPENLEPUS_BUILD_DIR="$build_dir" moon run tools/e2e.mbtx -- model-imports
 moon run tools/run.mbtx -- coverage
 ```
 
 ### MoonBit coverage
 
-Open `coverage/index.html` under the [build directory](#build-directory) for workspace branch coverage across LLVM and Wasm-GC. Keep the source report private. The README badge shows line coverage on main. Chrome, firmware and guest runs are separate.
+Open `coverage/index.html` under the [build directory](#build-directory) for workspace branch coverage across LLVM and MoonBit JS. Keep the source report private. The README badge shows line coverage on main. Chrome, firmware and guest runs are separate.
 
 ### Protocol proofs
 
@@ -151,8 +153,9 @@ Use [Playwright](../tests/e2e/browser/moon.mod) for browser operations such as v
 ```sh
 npm ci --prefix tests/e2e --ignore-scripts --no-audit --no-fund
 build_dir=$(moon run tools/build.mbtx -- root)
+export PATH="$PWD/tests/e2e/node_modules/.bin:$PATH"
+moon build apps/dashboard apps/dashboard/diagnostics apps/dashboard/recovery --target js --release --target-dir "$build_dir"
 moon run apps/manager/build_pages --target-dir "$build_dir"
-moon build apps/dashboard/diagnostics apps/dashboard/recovery --target wasm-gc --release --target-dir "$build_dir"
 moon run tools/e2e.mbtx -- rescue-subscription
 moon run tools/e2e.mbtx -- tools
 moon run tools/e2e.mbtx -- dashboard
@@ -165,7 +168,7 @@ Start with formatting, checks and tests for the affected packages. Inspect gener
 
 | Run | Coverage |
 | --- | --- |
-| [CI](../.github/workflows/ci.yml) on pull requests, merge groups and `main` | Formatting, generated interfaces, LLVM and Wasm-GC tests and builds, [MoonBit coverage](#moonbit-coverage), tools, Chrome dashboard recovery and interface regressions |
+| [CI](../.github/workflows/ci.yml) on pull requests, merge groups and `main` | Formatting, generated interfaces, LLVM and MoonBit JS tests and builds, [MoonBit coverage](#moonbit-coverage), tools, Chrome dashboard recovery and interface regressions |
 | [ARM64 system](../.github/workflows/guest.yml) on code pull requests and merge groups | Boot the native device and check LAN recovery. Add suites for affected targets. |
 | ARM64 system on code pushes to `main` | Complete device regression with 30-second trials, both EFI loaders, BPI-R3, Rescue and isolated lab fault tests |
 

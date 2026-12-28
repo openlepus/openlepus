@@ -123,7 +123,7 @@ fn install_requests(window : @js.Any) -> Unit {
   })
   window["rescueAssets"] = @js.from_fn0(() => {
     let requests = @js.new(window["Array"], [])
-    for path in ["/mark.webp", "/transfer.js", "/recovery.wasm"] {
+    for path in ["/mark.webp", "/app.js", "/recovery.js"] {
       let request = @js.from_async(async fn() {
         let pending : @js.Promise[@js.Any] = window
           ._call("fetch", [@js.any(path)])

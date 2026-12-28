@@ -52,7 +52,7 @@ async fn Board::read_only(self : Board, standalone : Bool) -> Unit {
       @http.post_text(origin + path, "")
     })
     assert_eq(head.code, 405)
-    if path is ("/mark.webp" | "/transfer.js") {
+    if path is ("/mark.webp" | "/app.js") {
       assert_eq(head.headers.get("allow"), Some("GET"))
       assert_true(body.binary().is_empty())
     }
@@ -67,13 +67,20 @@ async fn Board::read_only(self : Board, standalone : Bool) -> Unit {
       assert_false(html.contains(tag))
     }
   }
-  for path in ["/mark.webp", "/transfer.js"] {
-    let asset = if path == "/transfer.js" {
-      @lab.load("rescue-transfer.js")
+  for path in ["/mark.webp", "/app.js"] {
+    let asset = if path == "/app.js" {
+      // The HTTP client returns the decoded body. Check the firmware's
+      // encoded response budget independently of the script comparison.
+      let wire = @lab.load("rescue-app.js.gz")
+      assert_true(wire.length() > 2 && wire.length() <= 16000)
+      assert_true(wire[:2] == b"\x1f\x8b"[:])
+      @lab.load("rescue-diagnostics.js")
     } else {
-      @fs.read_binary(@lab.root + "/apps/dashboard/public" + path)
+      let logo = @fs.read_binary(@lab.root + "/apps/dashboard/public" + path)
+      assert_true(logo.length() <= 16000)
+      logo
     }
-    assert_true(asset.length() > 0 && asset.length() <= 16000)
+    assert_false(asset.is_empty())
     for suffix in ["", "?v=1", "/missing"] {
       let available = suffix != "/missing"
       let (head, data) = get(path + suffix, if available { 200 } else { 404 })
@@ -94,6 +101,14 @@ async fn Board::read_only(self : Board, standalone : Bool) -> Unit {
             None
           } else {
             Some("no-store")
+          },
+        )
+        assert_eq(
+          head.headers.get("content-encoding"),
+          if path == "/app.js" {
+            Some("gzip")
+          } else {
+            None
           },
         )
         assert_true(asset == data)
@@ -119,13 +134,7 @@ async fn Board::read_only(self : Board, standalone : Bool) -> Unit {
     }
     fail("missing Rescue event")
   })
-  for path in ["/diagnostics.js", "/diagnostics.wasm"] {
-    let data = get(path, 200).1
-    assert_false(data.is_empty())
-    if path.has_suffix(".wasm") {
-      assert_true(data[:4] == b"\x00asm"[:])
-    }
-  }
+  assert_true(get("/app.js", 200).1 == @lab.load("rescue-diagnostics.js"))
   for path in ["/check", "/en/install", "/repair"] {
     denied(path)
   }

@@ -18,48 +18,28 @@ async fn main {
   // Emit fixed byte strings so both firmware targets can compare the
   // parser's borrowed path and reply without encoding text at runtime.
   println("const MARK_PATH : Bytes = \{@utf8.encode(@assets.MARK_PATH)}")
-  println(
-    "const TRANSFER_PATH : Bytes = \{@utf8.encode(@assets.TRANSFER_PATH)}",
-  )
+  println("const SCRIPT_PATH : Bytes = \{@utf8.encode(@assets.SCRIPT_PATH)}")
   let mark_header = @utf8.encode(
     "HTTP/1.0 200 OK\r\nContent-Type: \{@assets.WEBP}\r\nConnection: close\r\n\r\n",
   )
   let script_header = @utf8.encode(
-    "HTTP/1.0 200 OK\r\nContent-Type: \{@assets.JAVASCRIPT}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
+    "HTTP/1.0 200 OK\r\nContent-Encoding: gzip\r\nContent-Type: \{@assets.JAVASCRIPT}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
   )
   println("const MARK_HEADER : Bytes = \{mark_header}")
   println("const SCRIPT_HEADER : Bytes = \{script_header}")
   let root = "apps/dashboard/public"
-  fn path(name : String) -> String {
-    @artifacts.path(
-      "wasm-gc/release/build/openlepus/dashboard/" + name + "/" + name + ".wasm",
-    )
-  }
-  let observer = @scripts.optimize(@fs.read_binary(path("diagnostics")))
-  let children = if writable {
-    [@scripts.optimize(@fs.read_binary(path("recovery")))]
-  } else {
-    []
-  }
-  let diagnostics = @utf8.encode(@scripts.adapter(observer, children~))
-  guard diagnostics.length() <= MAX_BODY_BYTES &&
-    observer.length() <= MAX_BODY_BYTES else {
+  let diagnostics = @scripts.firmware("diagnostics")
+  guard diagnostics.length() <= MAX_BODY_BYTES else {
     fail("diagnostics asset too large")
   }
+  @fs.write_binary(@artifacts.path("rescue-app.js.gz"), diagnostics)
   println("let diagnostics : Bytes = \{diagnostics}")
-  println("let observer : Bytes = \{observer}")
-  // Diagnostics and recovery share the host FFI, including read-only pages.
-  let bridge = @utf8.encode(@scripts.runtime())
-  guard bridge.length() <= MAX_BODY_BYTES else {
-    fail("browser FFI asset too large")
-  }
-  // Host probes compare the exact bytes embedded in this firmware build.
-  @fs.write_binary(@artifacts.path("rescue-transfer.js"), bridge)
-  println("let bridge : Bytes = \{bridge}")
   if writable {
-    let wasm = children[0]
-    guard wasm.length() <= MAX_BODY_BYTES else { fail("asset too large") }
-    println("let wasm : Bytes = \{wasm}")
+    let recovery = @scripts.firmware("recovery", child=true)
+    guard recovery.length() <= MAX_BODY_BYTES else {
+      fail("recovery asset too large")
+    }
+    println("let recovery : Bytes = \{recovery}")
   }
   let logo = @fs.read_binary(root + @assets.MARK_PATH)
   guard logo.length() <= MAX_BODY_BYTES else { fail("logo too large") }

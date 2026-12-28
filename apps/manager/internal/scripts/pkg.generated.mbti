@@ -2,13 +2,9 @@
 package "openlepus/manager/internal/scripts"
 
 // Values
-pub async fn adapter(Bytes, children? : Array[Bytes], shared? : String) -> String
+pub async fn dashboard() -> String
 
-pub async fn dashboard(wasm~ : Bool) -> String
-
-pub fn optimize(Bytes) -> Bytes raise
-
-pub async fn runtime() -> String
+pub async fn firmware(String, child? : Bool) -> Bytes
 
 // Errors
 

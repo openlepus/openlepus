@@ -539,7 +539,7 @@ async fn module_root(source : StringView) -> String {
 
 ///|
 /// full_summary includes fully covered files. The SDK has already merged the
-/// LLVM and Wasm-GC hits for each shared source file.
+/// LLVM and JS hits for each shared source file.
 async fn summarize(report : String, lines : Points) -> String {
   let modules : Map[String, Points] = Map([])
   guard report.trim().rev_split_once("\n") is Some((files, last)) &&
@@ -586,7 +586,7 @@ async fn summarize(report : String, lines : Points) -> String {
   }
   rows.push("")
   rows.push(
-    "LLVM and Wasm-GC unit tests combined. Shared branches count once. Chrome and ARM64 system tests run separately.",
+    "LLVM and JS unit tests combined. Shared branches count once. Chrome and ARM64 system tests run separately.",
   )
   rows.join("\n") + "\n"
 }
@@ -625,7 +625,7 @@ fn line_counts(report : Json) -> Points raise {
 /// ignored directories that can contain other instrumented worktrees.
 async fn report_inputs(build : String) -> Array[String] {
   let inputs = []
-  for target in ["llvm", "wasm-gc"] {
+  for target in ["llvm", "js"] {
     let before = inputs.length()
     @fs.walk("\{build}/\{target}/debug/test", (dir, entries) => {
       for name in entries {
@@ -699,7 +699,7 @@ fn coverage(output : Coverage) -> Plan raise {
   let Step(clean) = sh.stage("Clean coverage data") <+
     "moon coverage --target-dir \{build} clean"
   let Step(tests) = sh.stage("Test with coverage") <+
-    "moon test --target-dir \{build} --target llvm,wasm-gc --enable-coverage --deny-warn"
+    "moon test --target-dir \{build} --target llvm,js --enable-coverage --deny-warn"
   clean + tests + write
 }
 
@@ -819,7 +819,7 @@ async fn pipeline(args : ArrayView[String], dir : String) -> Plan {
       let sh = @sh.context()
       @sh.seq([
         sh["Build dashboard"] <+
-          "moon build apps/dashboard --target-dir \{build_dir}",
+          "moon build apps/dashboard --release --target-dir \{build_dir}",
         sh["Render dashboard pages"] <+
           "moon run apps/manager/build_pages --target-dir \{build_dir}",
         sh["Run dashboard demo"] <+
@@ -968,7 +968,7 @@ async test "report inputs stay within the current coverage run" {
   let build = "\{root}/tests"
   @fs.write_text("\{root}/moonbit_coverage_other.txt", "")
   @fs.write_text("\{root}/other.trace.source", "")
-  for target in ["llvm", "wasm-gc"] {
+  for target in ["llvm", "js"] {
     let dir = "\{build}/\{target}/debug/test/model"
     @fs.mkdir(dir, recursive=true)
     @fs.write_text("\{dir}/model.trace.source", "")
@@ -978,11 +978,11 @@ async test "report inputs stay within the current coverage run" {
   @fs.write_text("\{build}/moonbit_coverage_current.txt", "")
   assert_eq(report_inputs(build), [
     "\{build}/llvm/debug/test/model/model.trace.source",
-    "\{build}/wasm-gc/debug/test/model/model.trace.source",
+    "\{build}/js/debug/test/model/model.trace.source",
     "--runtime-log",
     "\{build}/moonbit_coverage_current.txt",
   ])
-  @fs.remove("\{build}/wasm-gc/debug/test/model/model.trace.source")
+  @fs.remove("\{build}/js/debug/test/model/model.trace.source")
   let incomplete = Some(report_inputs(build)) catch { _ => None }
   assert_true(incomplete is None)
 }

@@ -405,7 +405,7 @@ async fn H2::exercise(self : H2) -> Unit {
     ignore(self.finish(follow))
   }
   for _ in 0..<8 {
-    let slow = self.open("/web.wasm")
+    let slow = self.open("/app.js")
     ignore(self.head(slow, 200))
     let sibling = self.open("/api/v1/system")
     self.cancel(slow)

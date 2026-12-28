@@ -3,8 +3,7 @@ nod /dev/console 0600 0 0 c 5 1
 dir /proc 0555 0 0
 dir /sys 0555 0 0
 dir /www 0755 0 0
-file /www/transfer.js ${OPENLEPUS_BUILD_DIR}/pages/transfer.js 0644 0 0
-file /www/bridge.js ${OPENLEPUS_BUILD_DIR}/pages/bridge.js 0644 0 0
+file /www/app.js ${OPENLEPUS_BUILD_DIR}/pages/app.js 0644 0 0
 file /www/gateway.webp apps/dashboard/public/gateway.webp 0644 0 0
 file /www/mark.webp apps/dashboard/public/mark.webp 0644 0 0
 file /www/icons.svg apps/dashboard/public/icons.svg 0644 0 0

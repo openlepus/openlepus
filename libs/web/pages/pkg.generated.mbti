@@ -8,7 +8,7 @@ import {
 }
 
 // Values
-pub fn dashboard_assets(wasm? : Bool) -> (Array[(@profiles.Profile, @ui.Locale, String)], String)
+pub fn dashboard_assets() -> (Array[(@profiles.Profile, @ui.Locale, String)], String)
 
 pub fn rescue_page(@ui.Locale, @rescue.Media, writable? : Bool, platform? : @rescue.Platform) -> String
 

@@ -21,5 +21,5 @@ sed -i 's/^supported_targets = "-all+native"$/supported_targets = "-all+native+l
 if [[ -n ${MOONBIT_SETUP_CACHE:-} && -d "$MOONBIT_SETUP_CACHE/llvm" ]]; then
   cp -a "$MOONBIT_SETUP_CACHE/llvm" "$out/lib/core/_build"
 else
-  MOON_TOOLCHAIN_ROOT="$out" moon -C "$out/lib/core" bundle --target llvm,wasm-gc,wasm
+  MOON_TOOLCHAIN_ROOT="$out" moon -C "$out/lib/core" bundle --target llvm,js,wasm
 fi

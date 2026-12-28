@@ -48,3 +48,8 @@ runs:
       env:
         HIT: ${{ steps.packages.outputs.cache-hit }}
       run: echo "MoonBit package cache hit = ${HIT:-false}" >> "$GITHUB_STEP_SUMMARY"
+    - name: Install the pinned JS bundler
+      shell: bash
+      run: |
+        npm ci --prefix tests/e2e --ignore-scripts --no-audit --no-fund
+        echo "$GITHUB_WORKSPACE/tests/e2e/node_modules/.bin" >> "$GITHUB_PATH"

@@ -7,7 +7,7 @@ async fn rescue_assets(
   for
     (name, mime, cache) in [
       ("mark.webp", "image/webp", None),
-      ("transfer.js", "text/javascript", Some("no-store")),
+      ("app.js", "text/javascript", Some("no-store")),
     ] {
     let url = origin + "/" + name
     let expected = @hex.decode(option(name))

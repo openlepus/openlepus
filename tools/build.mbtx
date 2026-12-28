@@ -628,14 +628,12 @@ fn arm64(
   let build = extra &
     ((setup & core) + cross(tc, cc, out, programs, ordered=profile is Some(_)))
   if mode is (Guest | Device | ReleaseInputs | Unordered | Ordered(_)) {
-    let Step(optimize) = sh.stage("Optimize dashboard Wasm") <+
-      "moon run tools/optimize.mbtx --target native -- \{build_dir}/wasm-gc/release/build/openlepus/dashboard/dashboard.wasm \{build_dir}/pages/web.wasm"
     let Step(render) = sh.stage("Render guest pages") <+
-      "moon run apps/manager/build_pages --target-dir \{build_dir} -- --deployed"
+      "moon run apps/manager/build_pages --target-dir \{build_dir}"
     if mode is Guest && pack {
-      build + optimize + render + archive()
+      build + render + archive()
     } else {
-      build + optimize + render
+      build + render
     }
   } else {
     build
@@ -1330,9 +1328,7 @@ async test "guest packaging waits for the dashboard and every program" {
   let page = view.find("Render guest pages")[0]
   let dashboard = view.find("Build release dashboard")[0]
   assert_false(view.find("Cross compile")[0].requires(dashboard))
-  let optimize = view.find("Optimize dashboard Wasm")[0]
-  assert_true(optimize.requires(dashboard))
-  assert_true(page.requires(optimize))
+  assert_true(page.requires(dashboard))
   assert_true(page.requires(view.find("Strip lepus-dnsd")[0]))
   assert_true(page.requires(view.find("Strip lepus")[0]))
   assert_true(view.find("Pack initramfs with gen_init_cpio")[0].requires(page))

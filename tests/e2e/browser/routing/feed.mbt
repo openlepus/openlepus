@@ -143,7 +143,7 @@ async fn Lab::open(
       if response.url().has_suffix("/api/v1/events") {
         reader.record("HTTP events response " + response.status().to_string())
       }
-      for asset in ["/bridge.js", "/transfer.js", "/web.wasm"] {
+      for asset in ["/app.js"] {
         if response.url().has_suffix(asset) {
           reader.record(
             "asset " + asset + " response " + response.status().to_string(),
@@ -161,7 +161,7 @@ async fn Lab::open(
       if request.url().has_suffix("/api/v1/events") {
         reader.record("HTTP events request failed " + reason)
       }
-      for asset in ["/bridge.js", "/transfer.js", "/web.wasm"] {
+      for asset in ["/app.js"] {
         if request.url().has_suffix(asset) {
           reader.record("asset " + asset + " request failed " + reason)
         }

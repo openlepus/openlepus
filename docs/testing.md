@@ -4,7 +4,7 @@ Use the [pinned SDK](development.md#moonbit-nightly). Isolate guest networks, fo
 
 | Question | Where to check |
 | --- | --- |
-| Does a shared decision work? | [LLVM and Wasm-GC checks](development.md#workspace-checks), [proofs](development.md#protocol-proofs) and [protocol cases](protocols.md) |
+| Does a shared decision work? | [LLVM and MoonBit JS checks](development.md#workspace-checks), [proofs](development.md#protocol-proofs) and [protocol cases](protocols.md) |
 | Does the page recover? | [Chrome checks](development.md#browser-checks) for the dashboard and Rescue |
 | Does a client get service with the page closed? | [Wired guest](#standalone-wired-image), [client interoperability](../tests/compatibility/) and [service isolation](#service-isolation) |
 | Does a target boot and recover? | [Board emulator](#install-the-bpi-r3-emulator), [firmware](firmware.md) and [physical acceptance](first-release.md) |

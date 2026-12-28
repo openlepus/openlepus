@@ -69,8 +69,7 @@ for role in router dhcpd dnsd; do
     -I"$MOON_HOME/include" -ffunction-sections -fdata-sections "${sources[@]}" "$out/$role.o" "$out"/runtime/*.o \
     -lthr -lm -lexecinfo -lutil -o "$out/root/$role"
 done
-moon build apps/dashboard --target wasm-gc --target-dir _build
+moon build apps/dashboard --release --target js --target-dir _build
 moon run apps/manager/build_pages --target llvm --target-dir _build
-cp _build/pages/{router-en.html,router-zh-CN.html,style.css,bridge.js,transfer.js} \
+cp _build/pages/{router-en.html,router-zh-CN.html,style.css,app.js} \
   apps/dashboard/public/{gateway.webp,icons.svg,mark.webp} "$out/root/www/"
-cp _build/wasm-gc/debug/build/openlepus/dashboard/dashboard.wasm "$out/root/www/web.wasm"

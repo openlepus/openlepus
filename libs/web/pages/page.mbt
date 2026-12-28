@@ -232,19 +232,11 @@ fn Dashboard::help_dialog(self : Dashboard) -> View {
 }
 
 ///|
-fn Dashboard::view(self : Dashboard, wasm~ : Bool) -> View {
+fn Dashboard::view(self : Dashboard) -> View {
   let lang = self.lang
   el(Html, attrs=[Id(Page), Lang(lang.tag())], [
     el(Head, [
       Void(Meta, [Charset("utf-8")]),
-      if wasm {
-        Void(Meta, [Name("ui-wasm-main"), Content("/web.wasm")])
-      } else {
-        Text("")
-      },
-      Void(Meta, [Name("ui-error-target"), Content("feedback")]),
-      Void(Meta, [Name("ui-error-status"), Content("status")]),
-      Void(Meta, [Name("ui-error-message"), Content(lang.text(LoadFailed))]),
       Void(Meta, [
         Name("viewport"),
         Content("width=device-width,initial-scale=1"),
@@ -261,7 +253,7 @@ fn Dashboard::view(self : Dashboard, wasm~ : Bool) -> View {
       ]),
       Void(Link, [Rel("icon"), Href(@assets.MARK_PATH), Type(@assets.WEBP)]),
       Void(Link, [Rel("stylesheet"), Href("/style.css")]),
-      el(Script, attrs=[Type("module"), Src("/bridge.js")], []),
+      el(Script, attrs=[Type("module"), Src("/app.js")], []),
     ]),
     el(Body, [
       header(lang, self.scope),
@@ -276,7 +268,6 @@ fn Profile::view(
   self : Profile,
   lang~ : @ui.Locale = ZhCN,
   cards? : Array[@ui.Card],
-  wasm~ : Bool = true,
 ) -> View {
   let periods = @ui.trend_windows_seconds()
   let page : Dashboard = {
@@ -292,19 +283,17 @@ fn Profile::view(
     periods,
     selected: periods[0],
   }
-  page.view(wasm~)
+  page.view()
 }
 
 ///|
 /// Collect both locale trees once per profile. Resolve all references before
 /// serializing either asset so the same stylesheet serves every variant.
-pub fn dashboard_assets(
-  wasm~ : Bool = true,
-) -> (Array[(Profile, @ui.Locale, String)], String) {
+pub fn dashboard_assets() -> (Array[(Profile, @ui.Locale, String)], String) {
   let styles : StyleRegistry = { entries: [], }
   let trees = [Profile::Host, Guest, Router, System, Tf].map(profile => {
-    let zh = profile.view(wasm~, lang=ZhCN).lower(styles)
-    let en = profile.view(wasm~, lang=En).lower(styles)
+    let zh = profile.view(lang=ZhCN).lower(styles)
+    let en = profile.view(lang=En).lower(styles)
     let zh_ids = try! zh.binding_ids(identify=@ui.Element::id)
     let en_ids = try! en.binding_ids(identify=@ui.Element::id)
     guard zh_ids == en_ids else { abort("Locale changed dashboard bindings") }

@@ -1,10 +1,10 @@
 ///|
 /// Both files live under the public root on Linux and are embedded by
-/// the Rescue generator. The script provides host FFI for both Rescue modes.
+/// the Rescue generator. Each page loads its own JS entry.
 pub const MARK_PATH : String = "/mark.webp"
 
 ///|
-pub const TRANSFER_PATH : String = "/transfer.js"
+pub const SCRIPT_PATH : String = "/app.js"
 
 ///|
 pub const WEBP : String = "image/webp"

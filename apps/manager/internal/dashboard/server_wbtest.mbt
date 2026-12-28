@@ -54,12 +54,10 @@ async test "local HTTP serves the client and never substitutes a sample after a 
         html: host(ZhCN),
         html_en: host(En),
         css: @utf8.encode(css),
-        transfer: b"transfer",
-        loader: b"loader",
+        app: b"app",
         gateway: b"webp",
         mark: b"mark",
         icons: b"svg",
-        wasm: b"wasm",
       }
       let mut calls = 0
       let sample : @model.SystemStatus = {
@@ -82,12 +80,10 @@ async test "local HTTP serves the client and never substitutes a sample after a 
         (path, mime, content) in [
           ("/", "text/html; charset=utf-8", assets.html),
           ("/style.css", "text/css; charset=utf-8", assets.css),
-          ("/transfer.js", "text/javascript; charset=utf-8", assets.transfer),
-          ("/bridge.js", "text/javascript; charset=utf-8", assets.loader),
+          ("/app.js", "text/javascript; charset=utf-8", assets.app),
           ("/gateway.webp", "image/webp", assets.gateway),
           ("/mark.webp", "image/webp", assets.mark),
           ("/icons.svg", "image/svg+xml", assets.icons),
-          ("/web.wasm", "application/wasm", assets.wasm),
         ] {
         let (res, body) = @http.get(url + path)
         assert_eq(res.code, 200)
@@ -97,7 +93,7 @@ async test "local HTTP serves the client and never substitutes a sample after a 
         assert_eq(body.binary(), content)
       }
       // The Linux parser includes the query in the request path.
-      for path in ["/mark.webp", "/transfer.js"] {
+      for path in ["/mark.webp", "/app.js"] {
         for suffix in ["?v=1", "/missing"] {
           let (res, _) = @http.get(url + path + suffix)
           assert_eq(res.code, 404)

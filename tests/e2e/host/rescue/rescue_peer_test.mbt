@@ -181,8 +181,8 @@ async fn RescuePeer::forward(
   } else {
     guard verb == "GET" &&
       [
-        "", "/", "/en", "/mark.webp", "/diagnostics.js", "/diagnostics.wasm", "/events",
-        "", "", "/transfer.js",
+        "", "/", "/en", "/mark.webp", "/app.js", "/recovery.js", "/events", "", "",
+        "",
       ].search(path)
       is Some(i) &&
       i > 0 else {

@@ -10,7 +10,7 @@ pub(all) enum ProbeAction {
 pub let probe_actions : Array[ProbeAction] = [Echo, A, AAAA]
 
 ///|
-/// Only the HTML serializer and the Wasm DOM adapter need to spell IDs.
+/// Only the HTML serializer and the JS DOM adapter need to spell IDs.
 #derive(Eq, Debug)
 pub(all) enum Element {
   Activity
@@ -377,7 +377,7 @@ pub fn Element::id(self : Element) -> String {
 
 ///|
 /// Keep the recovery and image transfer bindings independent of the rest of
-/// the dashboard. The pre-boot Wasm clients only link this small set of IDs.
+/// the dashboard. The pre-boot JS clients only link this small set of IDs.
 #derive(Eq, Debug)
 pub(all) enum FirmwareElement {
   Activity

@@ -9,7 +9,7 @@ preferred_target = "llvm"
 supported_targets = "llvm"
 
 import {
-  "openlepus/ui@0.2.0",
+  "openlepus/ui@0.3.0",
   "moonbitstack/moonhttp@0.16.4",
   "openlepus/daemons@0.1.0",
   "openlepus/services@0.1.0",

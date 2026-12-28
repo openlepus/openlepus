@@ -1,7 +1,7 @@
 import {
   "moonbitlang/core/async/fs",
   "openlepus/ui/compiler" @build,
-  "moonbitlang/core/env",
+  "moonbitlang/core/async/process",
   "openlepus/manager/internal/artifacts",
 }
 

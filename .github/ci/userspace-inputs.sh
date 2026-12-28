@@ -12,11 +12,11 @@ digest() {
   } | sha256sum | cut -d' ' -f1
 }
 
-# Dashboard is Wasm-only. Rescue firmware is outside the Linux workspace.
+# Dashboard is JS-only. Rescue firmware is outside the Linux workspace.
 # A manifest edit still invalidates both keys.
 native=$(digest apps libs services \
   ':!apps/dashboard' ':!apps/rescue' ':!apps/manager/build_pages' ':!apps/manager/rescue_pages')
-web=$(digest tools/optimize.mbtx apps/manager/internal/scripts apps/dashboard apps/manager/build_pages apps/manager/internal/artifacts \
+web=$(digest tests/e2e/package-lock.json apps/manager/internal/scripts apps/dashboard apps/manager/build_pages apps/manager/internal/artifacts \
   libs assets platform/linux/initramfs.list)
 echo "native=arm64-$native"
 echo "web=web-$web"
