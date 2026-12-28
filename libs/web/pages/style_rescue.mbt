@@ -1,9 +1,6 @@
 ///|
 fn rescue_styles(writable : Bool) -> String {
   let base =
-    #|:root{color-scheme:light}
-    #|@media (prefers-color-scheme:dark){:root{color-scheme:dark}
-    #|}
     #|*{box-sizing:border-box}
     #|body{margin:auto;width:min(600px,(100% - 24px));background:var(--page);color:var(--text);accent-color:var(--accent);font:15px/1.55 system-ui,sans-serif;font-variant-numeric:tabular-nums;padding-bottom:max(24px,env(safe-area-inset-bottom))}
     #|header,.brand,.row{display:flex;align-items:center;justify-content:space-between;gap:8px}

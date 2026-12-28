@@ -1,11 +1,6 @@
 ///|
-fn ui_root() -> String {
-  @env.get_env_var("OPENLEPUS_UI_ROOT").unwrap_or(".mooncakes/openlepus/ui")
-}
-
-///|
 pub async fn runtime() -> String {
-  @build.runtime(root=ui_root())
+  @build.runtime()
 }
 
 ///|
@@ -14,7 +9,7 @@ pub async fn adapter(
   children~ : Array[Bytes] = [],
   shared~ : String = "/transfer.js",
 ) -> String {
-  @build.adapter(wasm, children~, shared~, root=ui_root())
+  @build.adapter(wasm, children~, shared~)
 }
 
 ///|
@@ -37,7 +32,6 @@ pub async fn dashboard() -> String {
     return @build.javascript(
       @artifacts.path("js/release/build/openlepus/dashboard/dashboard.js"),
       scratch~,
-      root=ui_root(),
     )
   }
   let path = if @env.args().contains("--deployed") {

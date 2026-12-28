@@ -10,6 +10,6 @@ supported_targets = "llvm+wasm-gc+js"
 
 import {
   "mizchi/luna@0.26.7",
-  "openlepus/ui@0.1.0",
+  "openlepus/ui@0.2.0",
   "openlepus/model@0.1.0",
 }
