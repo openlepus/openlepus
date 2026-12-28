@@ -15,7 +15,7 @@ pub fn timer(label : String, loc~ : SourceLoc) -> () -> Unit {
 pub async fn isolated(
   loc~ : SourceLoc,
   timeout~ : Int32 = 75000,
-  topology~ : Topology = Lan,
+  topology~ : Topology = Pair,
   run : async (@async.TaskGroup, String) -> Unit,
 ) -> Unit {
   let release = reserve(topology, loc~)

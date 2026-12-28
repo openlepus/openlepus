@@ -2,7 +2,7 @@
 /// Admit a whole topology before boot. Waiting for a second permit after
 /// starting a router could deadlock its peer or consume a real lease.
 pub(all) enum Topology {
-  Lan
+  Pair
   Exclusive
   Single
   Routing
@@ -12,7 +12,7 @@ pub(all) enum Topology {
 ///|
 /// Per host-test executable. Three router/peer pairs or two three-node
 /// networks fit the same budget. Keep real lease waits off the foreground
-/// lane. Rescue cold boots need exclusive access even with only one peer.
+/// lane. Timing-sensitive boots reserve the entire pool.
 priv struct Budget {
   slots : @async.Semaphore
   admission : @async.Mutex
@@ -39,7 +39,7 @@ let budget : Budget = Budget::new()
 ///|
 async fn Budget::reserve(self : Budget, topology : Topology) -> () -> Unit {
   let (count, lane) = match topology {
-    Lan => (2, None)
+    Pair => (2, None)
     Single => (1, None)
     Exclusive => (GUEST_LIMIT, None)
     Routing => (3, Some(self.foreground))

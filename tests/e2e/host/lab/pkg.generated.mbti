@@ -145,7 +145,7 @@ pub struct Peer {
 pub fn Peer::set_enabled(Self, Bool) -> Unit
 
 pub(all) enum Topology {
-  Lan
+  Pair
   Exclusive
   Single
   Routing
