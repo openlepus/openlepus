@@ -149,6 +149,13 @@ jobs:
           moon run tools/e2e.mbtx -- dashboard-feed
           moon run tools/e2e.mbtx -- rescue-subscription
           moon run tools/e2e.mbtx -- browser
+      - name: Verify the JS dashboard against the same browser scenarios
+        run: |
+          export PATH="$PWD/tests/e2e/node_modules/.bin:$PATH"
+          moon build apps/dashboard --target js --release --deny-warn --target-dir "$OPENLEPUS_BUILD_DIR"
+          moon run apps/manager/build_pages --target-dir "$OPENLEPUS_BUILD_DIR" -- --js
+          moon run tools/e2e.mbtx -- dashboard-feed
+          moon run tools/e2e.mbtx -- browser
       - name: Publish line coverage to Coveralls
         id: coveralls
         if: >-
