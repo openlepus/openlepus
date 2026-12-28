@@ -25,7 +25,7 @@ static const struct sockaddr_un endpoints[] = {
     {},
     {.sun_family = AF_UNIX, .sun_path = "/run/lepus-web.sock"},
     {.sun_family = AF_UNIX, .sun_path = "/run/lepus-network.sock"}};
-static long uptime(void) {
+long router_uptime(void) {
   struct timespec t;
   clock_gettime(CLOCK_UPTIME, &t);
   return t.tv_sec;
@@ -37,12 +37,8 @@ int role_id(void) {
     exit(2);
   signal(SIGPIPE, SIG_IGN);
   fprintf(stderr, "START %s pid=%d uid=%d t=%ld\n", names[role], getpid(),
-          getuid(), uptime());
+          getuid(), router_uptime());
   return role;
-}
-void report_stage(int i, int n) {
-  fprintf(stderr, "STAGE %d t=%ld n=%d pid=%d\n", i, uptime(), n,
-          getpid());
 }
 int drop_priv(void) {
   if (setgroups(0, NULL) || setgid(WORKER) || setuid(WORKER) ||
@@ -106,7 +102,7 @@ static int peer(int fd, int want) {
         stderr,
         "PEER %s <- %s %s pid=%d uid=%d gid=%d lock=%d ret=%d size=%d t=%ld\n",
         names[role], names[want], ok ? "OK" : "DENY", u.cr_pid, u.cr_uid,
-        u.cr_gid, l.l_pid, ret, size, uptime());
+        u.cr_gid, l.l_pid, ret, size, router_uptime());
   if (ok)
     last[want] = u.cr_pid;
   return ok;
@@ -186,7 +182,7 @@ int web_listen(void) {
     return -1;
   pthread_detach(id);
   fprintf(stderr, "READY %s socket=%s kqueue=%d pid=%d t=%ld\n", names[role],
-          p->sun_path, kq, getpid(), uptime());
+          p->sun_path, kq, getpid(), router_uptime());
   return wake[0];
 }
 void web_stop(void) {

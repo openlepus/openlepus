@@ -37,11 +37,6 @@ int stage_hash(int offset, int size, unsigned char *out) {
 }
 
 #ifdef OPENLEPUS_RESCUE_COMPACT
-int compact_record(unsigned lba, const unsigned char *data) {
-  if (lba != 90112 && lba != 90113) return -1;
-  return media_write(lba, 1, data);
-}
-
 int compact_write(unsigned lba, unsigned pos, unsigned count) {
   if (!count || count > CHUNK || pos > CHUNK - count ||
       (pos + count) * 512 > length ||
@@ -56,22 +51,6 @@ int compact_write(unsigned lba, unsigned pos, unsigned count) {
   return media_write(lba, count, data);
 }
 #else
-// A resumed install may only contain whole sectors of this exact image
-// and this board's seed. Unknown data anywhere vetoes the operation.
-static const unsigned char *expected(unsigned pos, unsigned *next) {
-  if (pos == 0) return mbr;
-  if (pos == 10) return marker;
-  if (pos == 11) return receipt;
-  if (pos >= 128 && pos < 256) return device + (pos - 128) * 512;
-  while (*next < sizeof(filesystems) / sizeof(filesystems[0]) && filesystems[*next].lba < pos)
-    ++*next;
-  if (*next < sizeof(filesystems) / sizeof(filesystems[0]) && filesystems[*next].lba == pos)
-    return filesystems[*next].data;
-  if (pos >= A && pos < A + (length - 256) / 512)
-    return bundle + 256 + (pos - A) * 512;
-  return NULL;
-}
-
 // With a signed manifest the original image is not resident. A previously
 // written block must be all zero or match its exact entry in the signed table.
 static int check_block(const unsigned char *p, unsigned n, const unsigned char *hash) {
@@ -82,41 +61,81 @@ static int check_block(const unsigned char *p, unsigned n, const unsigned char *
   return mbedtls_sha256(p, n, got, 0) || memcmp(got, hash, 32);
 }
 
-// One authorized installer owns this cursor. Writes stay disabled until
-// every sector has been checked, even across network turns.
-static unsigned scan_pos, scan_next, scan_prefix, scan_payload;
+// MoonBit chooses contiguous source ranges. Keep the scan interlock at
+// the physical write boundary and never return borrowed EFI pointers.
+static unsigned scan_pos, scan_next, scan_prefix;
 static int scan_resume;
-int media_scan_block(unsigned pos, unsigned count) {
-  if (!scanning || pos != scan_pos || pos >= END || count > CHUNK)
+enum source { ZERO, MBR, MARKER, RECEIPT, DEVICE, FILESYSTEM, IMAGE, SIGNED_BLOCK };
+
+int media_scan_block(unsigned pos, unsigned count, unsigned source, unsigned offset) {
+  if (!scanning || pos != scan_pos || !count || count > CHUNK || pos > END - count)
     return -1;
   scanning = 0;
-  const unsigned char *p = media_read(pos, CHUNK);
+  if (!scan_resume && source != ZERO) return -1;
+  const unsigned char *data = NULL;
+  unsigned bytes = count * 512;
+  switch (source) {
+  case ZERO: case FILESYSTEM: break;
+  case MBR: case MARKER: case RECEIPT:
+    if (count != 1) return -1;
+    data = source == MBR ? mbr : source == MARKER ? marker : receipt;
+    break;
+  case DEVICE:
+    if (bytes > sizeof(device) || offset > sizeof(device) - bytes) return -1;
+    data = device + offset;
+    break;
+  case IMAGE:
+    if (scan_prefix || bytes > length || offset > length - bytes) return -1;
+    data = bundle + offset;
+    break;
+  case SIGNED_BLOCK:
+    if (scan_prefix < 32 || offset > scan_prefix - 32) return -1;
+    break;
+  default: return -1;
+  }
+  const unsigned char *p = media_read(pos, count);
   if (!p) return -1;
-  if (count) {
-    if (!scan_resume || !scan_prefix || pos < A ||
-        pos + count > A + scan_payload / 512 ||
-        check_block(p, count * 512, bundle + 768 + (pos - A) / CHUNK * 32))
-      return -1;
-    p += count * 512;
+  if (source == SIGNED_BLOCK) {
+    if (check_block(p, bytes, bundle + offset)) return -1;
+  } else {
+    for (unsigned j = 0; j < count; ++j, p += 512) {
+      unsigned i = 0;
+      while (i < 64 && !((const uint64_t *)p)[i]) ++i;
+      if (i == 64) continue;
+      const unsigned char *want = data ? data + j * 512 : NULL;
+      if (source == FILESYSTEM) {
+        unsigned total = sizeof(filesystems) / sizeof(filesystems[0]);
+        while (scan_next < total && filesystems[scan_next].lba < pos + j)
+          ++scan_next;
+        if (scan_next < total && filesystems[scan_next].lba == pos + j)
+          want = filesystems[scan_next].data;
+      }
+      if (!want || memcmp(p, want, 512)) return -1;
+    }
   }
-  for (unsigned j = count; j < CHUNK; ++j, p += 512) {
-    unsigned i = 0;
-    while (i < 64 && !((const uint64_t *)p)[i]) ++i;
-    if (i == 64) continue;
-    if (scan_prefix && pos + j >= A) return -1;
-    const unsigned char *data = scan_resume ? expected(pos + j, &scan_next) : NULL;
-    if (!data || memcmp(p, data, 512)) return -1;
-  }
-  scan_pos += CHUNK;
+  scan_pos += count;
   scanning = scan_pos < END;
   if (!scanning) mode = 1;
   return 0;
 }
 
-static int prepare_target(int action, unsigned prefix, unsigned payload) {
+#ifdef OPENLEPUS_RECOVERY
+// Independently bound physical writes to the prepared slot.
+static unsigned slot, payload_bytes, written;
+#endif
+
+int prepare_target(int action, unsigned target, unsigned prefix, unsigned payload) {
   mode = scanning = 0;
-  if (!media_writable() || !length || (!prefix && (length - 256) % 512))
-    return -1;
+  if (!media_writable() || !length || prefix > length) return -1;
+#ifdef OPENLEPUS_RECOVERY
+  if (!prefix || !payload || payload > (B - A) * 512 ||
+      (target != A && !(action == 2 && target == B))) return -1;
+  slot = target;
+  payload_bytes = payload;
+  written = 0;
+#else
+  if (prefix || payload || target || (length - 256) % 512) return -1;
+#endif
   if (action == 2) {
     unsigned char *identity = media_read(128, 128);
     if (!identity || memcmp(identity, device, sizeof(device)))
@@ -130,7 +149,6 @@ static int prepare_target(int action, unsigned prefix, unsigned payload) {
     scan_resume = !memcmp(journal, receipt, 512);
     scan_pos = scan_next = 0;
     scan_prefix = prefix;
-    scan_payload = payload;
     scanning = 1;
     return scan_resume ? 2 : 1;
   } else return -1;
@@ -138,25 +156,7 @@ static int prepare_target(int action, unsigned prefix, unsigned payload) {
   return 0;
 }
 
-int media_prepare(int action) {
-  return prepare_target(action, 0, 0);
-}
-
 #ifdef OPENLEPUS_RECOVERY
-// Independently bound every physical write to the prepared slot.
-static unsigned slot, payload_bytes, written;
-int stream_prepare(int action, unsigned target, unsigned prefix, unsigned payload) {
-  if (!payload || payload % 512 || payload > (B - A) * 512 ||
-      prefix > length || prefix != 768 + ((payload + 131071) / 131072) * 32 ||
-      (target != A && !(action == 2 && target == B)))
-    return -1;
-  slot = target;
-  payload_bytes = payload;
-  written = 0;
-  return prepare_target(action, prefix, payload);
-}
-
-
 int stream_store(unsigned sector, unsigned size) {
   if (!mode || !size || size % 512 || size > length ||
       sector != slot + written / 512 || written > payload_bytes ||

@@ -40,10 +40,20 @@ const SHUT_RD = 0
 const SHUT_WR = 1
 
 ///|
-extern "C" fn claim_sender() -> Bool = "lepus_claim_sender"
+extern "C" fn seal_sender() -> Int32 = "lepus_claim_sender"
 
 ///|
-extern "C" fn publisher() -> Int32 = "lepus_publisher"
+// PID 1 passes fd 3. Only expose it after verifying the peer and sealing
+// the descriptor against exec. The controller holds it until process exit.
+let publisher : Ref[Int32?] = Ref(None)
+
+///|
+fn claim_sender() -> Bool {
+  let fd = seal_sender()
+  guard fd >= 0 else { return false }
+  publisher.val = Some(fd)
+  true
+}
 
 ///|
 // Linux x86-64 and ARM64 use 64-bit size_t and ssize_t. Both calls borrow
@@ -102,7 +112,10 @@ fn Intent::send(self : Intent, fd : Int32) -> Bool {
 /// Only the admitted controller has a publisher. A full or closed channel
 /// fails immediately. Delivery does not imply acceptance by PID 1.
 pub fn Intent::publish(self : Intent, spec : Spec) -> Bool {
-  spec.role == Network && spec.layout.direct_workers() && self.send(publisher())
+  spec.role == Network &&
+  spec.layout.direct_workers() &&
+  publisher.val is Some(fd) &&
+  self.send(fd)
 }
 
 ///|

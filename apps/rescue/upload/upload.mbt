@@ -32,10 +32,7 @@ fn interactive() -> Bool {
 }
 
 ///|
-fn begin_upload(
-  action : @rescue.Operation,
-  length : Int32,
-) -> Int32 {
+fn begin_upload(action : @rescue.Operation, length : Int32) -> Int32 {
   let result = reserve(length)
   if result == 0 {
     current.val = Some(@installer.Stream::new(action, length, install_turn))
@@ -56,8 +53,7 @@ fn append(body : BytesView) -> Bool {
 
 ///|
 fn signal(data : Bytes) -> Bool {
-  emit(data, data.length())
-  send() == 0
+  send(data, b"", b"")
 }
 
 ///|

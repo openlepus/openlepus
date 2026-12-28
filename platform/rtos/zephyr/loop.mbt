@@ -23,7 +23,21 @@ extern "C" fn start_http() -> Int32 = "start_http"
 extern "C" fn read_command() -> Int32 = "read_command"
 
 ///|
-extern "C" fn profile_done(command : Int32) -> Unit = "profile_done"
+#borrow(line)
+extern "C" fn switch_log(line : FixedArray[Byte]) -> Unit = "switch_log"
+
+///|
+// One switch thread. Even 27 full-width unsigned fields and their
+// separators fit in 320 bytes, including labels and the terminator.
+let report : FixedArray[Byte] = FixedArray::make(320, 0)
+
+///|
+fn profile_done(command : Int32) -> Unit {
+  report.blit_from_bytes(0, b"P4 profile=", 0, 11)
+  report[11] = command.to_byte()
+  report[12] = 0
+  switch_log(report)
+}
 
 ///|
 #borrow(data)
@@ -49,12 +63,32 @@ extern "C" fn deliver_local(
 ) -> Unit = "deliver_local"
 
 ///|
-#borrow(counts)
-extern "C" fn report_frame(
-  port : Int32,
-  mask : Int32,
-  counts : FixedArray[Int32],
-) -> Unit = "report_frame"
+fn decimal(pos : Int32, value : UInt32) -> Int32 {
+  let mut end = pos + 1
+  for n = value; n >= 10U; n = n / 10U {
+    end += 1
+  }
+  let mut n = value
+  for i = end - 1; i >= pos; i = i - 1 {
+    report[i] = (48U + n % 10U).to_byte()
+    n /= 10U
+  }
+  end
+}
+
+///|
+fn report_frame(port : Int32, mask : Int32) -> Unit {
+  report.blit_from_bytes(0, b"P4 in=", 0, 6)
+  let next = decimal(6, port.reinterpret_as_uint())
+  report.blit_from_bytes(next, b" mask=", 0, 6)
+  let mut pos = decimal(next + 6, mask.reinterpret_as_uint())
+  for value in counters {
+    report[pos] = b' '
+    pos = decimal(pos + 1, value.reinterpret_as_uint())
+  }
+  report[pos] = 0
+  switch_log(report)
+}
 
 ///|
 let lab_header : FixedArray[Byte] = FixedArray::make(7, 0)
@@ -148,7 +182,7 @@ fn forward_frame(port : Int32, length : Int32) -> Bool {
       counters[(p - 1) * 5 + f] = count(p, f).to_int()
     }
   }
-  report_frame(port, mask, counters)
+  report_frame(port, mask)
   true
 }
 

@@ -3,7 +3,19 @@ const COMPACT = true
 
 ///|
 #borrow(record)
-extern "C" fn write_record(lba : Int32, record : Bytes) -> Int32 = "compact_record"
+extern "C" fn write_sectors(
+  lba : Int32,
+  count : Int32,
+  record : Bytes,
+) -> Int32 = "media_write"
+
+///|
+fn write_record(lba : Int32, record : Bytes) -> Int32 {
+  guard lba is (90112 | 90113) && record.length() == @rescue.SECTOR_BYTES else {
+    return -1
+  }
+  write_sectors(lba, 1, record)
+}
 
 ///|
 extern "C" fn write_chunk(lba : Int32, pos : Int32, count : Int32) -> Int32 = "compact_write"

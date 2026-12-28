@@ -115,16 +115,12 @@ int lepus_restrict_worker(int uid, int gid, int parent) {
 
 // PID 1 duplicates the publisher onto fd 3. Seal it against subsequent exec
 // before opening the controller's first resource or starting any children.
-static int publisher = -1;
 int lepus_claim_sender(void) {
   struct ucred peer;
   socklen_t len = sizeof peer;
   if (getppid() != 1 || getsockopt(3, SOL_SOCKET, SO_PEERCRED, &peer, &len) ||
       len != sizeof peer || peer.pid != 1 || peer.uid || peer.gid ||
       fcntl(3, F_SETFD, FD_CLOEXEC) < 0)
-    return 0;
-  publisher = 3;
-  return 1;
+    return -1;
+  return 3;
 }
-
-int lepus_publisher(void) { return publisher; }

@@ -5,11 +5,15 @@ extern "C" fn identity() -> Int32 = "role_id"
 extern "C" fn drop() -> Int32 = "drop_priv"
 
 ///|
-extern "C" fn report_stage(stage : Int32, n : Int32) -> Unit = "report_stage"
+extern "C" fn uptime_seconds() -> Int64 = "router_uptime"
+
+///|
+extern "C" fn process_id() -> Int32 = "getpid"
 
 ///|
 fn checkpoint(stage : Int32) -> Unit {
-  report_stage(stage, lan_read())
+  let n = lan_read()
+  eprintln("STAGE \{stage} t=\{uptime_seconds()} n=\{n} pid=\{process_id()}")
 }
 
 ///|

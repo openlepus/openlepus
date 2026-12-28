@@ -1,17 +1,4 @@
 ///|
-extern "C" fn media_open() -> Int32 = "media_open"
-
-///|
-extern "C" fn media_close() -> Unit = "media_close"
-
-///|
-#borrow(buf)
-extern "C" fn sector(lba : Int32, buf : FixedArray[Byte]) -> Int32 = "media_sector"
-
-///|
-extern "C" fn blank_step(first : Bool) -> Int32 = "media_is_blank"
-
-///|
 extern "C" fn listen(port : Int32) -> Int32 = "listen_port"
 
 ///|
@@ -32,9 +19,13 @@ fn poll_code(action : @rescue.Poll) -> Int32 {
 }
 
 ///|
-// Each slot reports age, idle time and flags (present, upload, input or EOF).
+// Each slot reports age, idle time and flags (present, input or EOF).
 // Consume at most one chunk per pump and resume after the selected slot.
-fn accept(peers : FixedArray[UInt32], next : Int32) -> Int32 {
+fn accept(
+  peers : FixedArray[UInt32],
+  sessions : FixedArray[Session?],
+  next : Int32,
+) -> Int32 {
   let count = peers.length() / 3
   while poll_network(peers) {
     for n in 0..<count {
@@ -47,8 +38,8 @@ fn accept(peers : FixedArray[UInt32], next : Int32) -> Int32 {
         @rescue.request_poll(
           peers[i * 3],
           peers[i * 3 + 1],
-          upload=(flags & 2U) != 0,
-          ready=(flags & 4U) != 0,
+          upload=sessions[i] is Some({ owns_upload: true, .. }),
+          ready=(flags & 2U) != 0,
         ) {
         Wait => continue
         Ready => return select_peer(i, false)
@@ -70,11 +61,20 @@ extern "C" fn receive_capacity() -> Int32 = "receive_capacity"
 extern "C" fn receive(buf : FixedArray[Byte], capacity : Int32) -> Int32 = "receive_chunk"
 
 ///|
-#borrow(data)
-extern "C" fn emit(data : Bytes, n : Int32) -> Unit = "emit_bytes"
+// Borrow static page fragments for one synchronous copy into lwIP's
+// transmit buffer. No response-sized allocation on the firmware heap.
+#borrow(header, body, tail)
+extern "C" fn send_parts(
+  header : Bytes,
+  h : Int32,
+  body : Bytes,
+  n : Int32,
+  tail : Bytes,
+  t : Int32,
+) -> Int32 = "transmit"
 
 ///|
-extern "C" fn send() -> Int32 = "transmit"
+extern "C" fn send_capacity() -> Int32 = "send_capacity"
 
 ///|
 extern "C" fn close() -> Unit = "release_peer"
@@ -89,7 +89,9 @@ fn inspect_media(full~ : Bool = false) -> @rescue.Media {
     return outcome
   }
   defer media_close()
-  if inspect_compact.val is Some(check) { return check() }
+  if inspect_compact.val is Some(check) {
+    return check()
+  }
   let buf = FixedArray::make(@rescue.SECTOR_BYTES, b'\x00')
   let probe = @rescue.MediaProbe::new(interactive=interactive(), full~)
   for ;; {
@@ -117,15 +119,20 @@ fn inspect_media(full~ : Bool = false) -> @rescue.Media {
 }
 
 ///|
-fn emit_part(data : Bytes) -> Unit {
-  emit(data, data.length())
+fn send(header : Bytes, body : Bytes, tail : Bytes) -> Bool {
+  let room = send_capacity()
+  let h = header.length()
+  let n = body.length()
+  let t = tail.length()
+  h <= room &&
+  n <= room - h &&
+  t <= room - h - n &&
+  send_parts(header, h, body, n, tail, t) == 0
 }
 
 ///|
 fn reply(header : Bytes, body : Bytes) -> Unit {
-  emit_part(header)
-  emit_part(body)
-  ignore(send())
+  ignore(send(header, body, b""))
 }
 
 ///|
@@ -205,13 +212,12 @@ fn Session::respond(self : Session) -> Unit {
     Events => subscribe()
     Check => reply(b"HTTP/1.0 204 No Content\r\nConnection: close\r\n\r\n", b"")
     Diagnostics => reply(SCRIPT_HEADER, diagnostics)
-    Page(english~, ..) => {
-      emit_part(
+    Page(english~, ..) =>
+      emit_page(
+        observed.val.media,
+        english,
         b"HTTP/1.0 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nX-Frame-Options: DENY\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
       )
-      emit_page(observed.val.media, english)
-      ignore(send())
-    }
     Logo => reply(MARK_HEADER, logo)
     Recovery => reply(SCRIPT_HEADER, recovery)
     Forbidden =>
@@ -242,16 +248,17 @@ fn Session::respond(self : Session) -> Unit {
 #export_name("openlepus_main")
 pub fn run() -> Int32 {
   publish(Idle, media=inspect_media())
-  guard listen(80) == 0 else { abort("listen") }
+  let port = listen(80)
+  guard port > 0 else { abort("listen") }
   (start_services.val)()
   defer (stop_services.val)()
-  announce_listener()
+  announce_listener(port)
   let sessions : FixedArray[Session?] = FixedArray::make(peer_capacity(), None)
   let buf = FixedArray::make(receive_capacity(), b'\x00')
   let peers = FixedArray::make(3 * sessions.length(), 0U)
   let mut next = 0
   for ;; {
-    let peer = accept(peers, next)
+    let peer = accept(peers, sessions, next)
     guard peer >= 0 && peer < sessions.length() else { break 1 }
     next = (peer + 1) % sessions.length()
     let n = receive(buf, buf.length())

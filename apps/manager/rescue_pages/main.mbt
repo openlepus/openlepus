@@ -60,7 +60,7 @@ async fn main {
   }
   if !platform.block_io() {
     println(
-      "fn emit_page(_status : @rescue.Media, english : Bool) -> Unit { emit_part(if english { \{en[0]} } else { \{zh[0]} }) }",
+      "fn emit_page(_status : @rescue.Media, english : Bool, header : Bytes) -> Unit { reply(header, if english { \{en[0]} } else { \{zh[0]} }) }",
     )
     return
   }
@@ -68,9 +68,11 @@ async fn main {
   // the same transmit buffer, without a firmware heap allocation.
   let zh_prefix = common_prefix(zh)
   let en_prefix = common_prefix(en)
-  println("fn emit_page(status : @rescue.Media, english : Bool) -> Unit {")
-  println("  emit_part(if english { \{en_prefix} } else { \{zh_prefix} })")
-  println("  emit_part(match status {")
+  println(
+    "fn emit_page(status : @rescue.Media, english : Bool, header : Bytes) -> Unit {",
+  )
+  println("  let prefix = if english { \{en_prefix} } else { \{zh_prefix} }")
+  println("  ignore(send(header, prefix, match status {")
   for i, state in states {
     let en_tail = en[i][en_prefix.length():].to_owned()
     let zh_tail = zh[i][zh_prefix.length():].to_owned()
@@ -78,7 +80,7 @@ async fn main {
       "    \{@debug.to_string(state)} => if english { \{en_tail} } else { \{zh_tail} }",
     )
   }
-  println("  }) }")
+  println("  })) }")
 }
 
 ///|

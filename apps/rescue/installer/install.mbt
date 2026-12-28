@@ -1,13 +1,100 @@
 ///|
-extern "C" fn begin_prepare(mode : Int32) -> Int32 = "media_prepare"
+extern "C" fn begin_prepare(
+  mode : Int32,
+  slot : Int32,
+  prefix : Int32,
+  payload : Int32,
+) -> Int32 = "prepare_target"
 
 ///|
-extern "C" fn scan_block(sector : Int32, authenticated : Int32) -> Int32 = "media_scan_block"
+extern "C" fn scan_block(
+  sector : Int32,
+  count : Int32,
+  source : Int32,
+  offset : Int32,
+) -> Int32 = "media_scan_block"
 
 ///|
-/// Only a matching receipt permits resuming authenticated payload blocks.
+// These tags select fixed native resources, never caller-supplied pointers.
+priv enum ScanSource {
+  Blank
+  PartitionTable
+  Marker
+  Receipt
+  Identity
+  Filesystems
+  Image
+  SignedBlock
+}
+
+///|
+// Match enum source in install.c. Offsets are bytes in the staged package.
+fn ScanSource::check(
+  self : ScanSource,
+  pos : Int32,
+  count : Int32,
+  offset~ : Int32 = 0,
+) -> Bool {
+  let id = match self {
+    Blank => 0
+    PartitionTable => 1
+    Marker => 2
+    Receipt => 3
+    Identity => 4
+    Filesystems => 5
+    Image => 6
+    SignedBlock => 7
+  }
+  scan_block(pos, count, id, offset) == 0
+}
+
+///|
+// Only a matching receipt permits nonzero sectors. Cover the complete
+// first block, including both boot records and gaps between seed regions.
+fn scan_range(
+  pos : Int32,
+  sectors : Int32,
+  resuming : Bool,
+  payload : Int32,
+  streamed : Bool,
+) -> Bool {
+  guard resuming else { return Blank.check(pos, sectors) }
+  if pos == 0 {
+    let after_receipt = @rescue.RECEIPT_SECTOR + 1
+    return PartitionTable.check(0, 1) &&
+      Blank.check(1, @rescue.LAYOUT_SECTOR - 1) &&
+      Marker.check(@rescue.LAYOUT_SECTOR, 1) &&
+      Receipt.check(@rescue.RECEIPT_SECTOR, 1) &&
+      Blank.check(after_receipt, 128 - after_receipt) &&
+      Identity.check(128, 128)
+  }
+  if pos < 2048 {
+    return Blank.check(pos, sectors)
+  }
+  if pos < @rescue.SLOT_A_SECTOR {
+    return Filesystems.check(pos, sectors)
+  }
+  let offset = (pos - @rescue.SLOT_A_SECTOR) * @rescue.SECTOR_BYTES
+  guard offset < payload else { return Blank.check(pos, sectors) }
+  let count = @rescue.block_size(payload, offset) / @rescue.SECTOR_BYTES
+  let matches = if streamed {
+    let hash = @rescue.SIGNED_HEADER_BYTES + offset / @rescue.BLOCK_BYTES * 32
+    SignedBlock.check(pos, count, offset=hash)
+  } else {
+    Image.check(pos, count, offset=@rescue.SIGNATURE_BYTES + offset)
+  }
+  // Even the tail following a short final payload block must be blank.
+  matches && (count == sectors || Blank.check(pos + count, sectors - count))
+}
+
+///|
 /// Yield before each MiB, including the first, for streamed installs.
-fn finish_scan(status : Int32, payload : Int32, pump : () -> Unit) -> Int32 {
+fn finish_scan(
+  status : Int32,
+  payload : Int32,
+  streamed : Bool,
+  pump : () -> Unit,
+) -> Int32 {
   if status <= 0 {
     return status
   }
@@ -16,13 +103,7 @@ fn finish_scan(status : Int32, payload : Int32, pump : () -> Unit) -> Int32 {
     if pos % (8 * sectors) == 0 {
       pump()
     }
-    let offset = (pos - @rescue.SLOT_A_SECTOR) * @rescue.SECTOR_BYTES
-    let count = if status == 2 && offset >= 0 && offset < payload {
-      @rescue.block_size(payload, offset) / @rescue.SECTOR_BYTES
-    } else {
-      0
-    }
-    if scan_block(pos, count) != 0 {
+    if !scan_range(pos, sectors, status == 2, payload, streamed) {
       return -1
     }
   }
@@ -30,8 +111,8 @@ fn finish_scan(status : Int32, payload : Int32, pump : () -> Unit) -> Int32 {
 }
 
 ///|
-fn prepare(mode : Int32) -> Int32 {
-  finish_scan(begin_prepare(mode), 0, () => ())
+fn prepare(mode : Int32, size : Int32) -> Int32 {
+  finish_scan(begin_prepare(mode, 0, 0, 0), size, false, () => ())
 }
 
 ///|
@@ -143,13 +224,13 @@ pub fn apply(
   defer media_close()
   let size = length - @rescue.SIGNATURE_BYTES
   if operation == Install {
-    guard prepare(operation_id(operation)) == 0 else { return 4 }
+    guard prepare(operation_id(operation), size) == 0 else { return 4 }
     guard verified() else { return 5 }
     guard commit(operation, @rescue.SLOT_A_SECTOR, Some(size)) else { return 5 }
   } else {
     let next = repair_target()
     guard next != 0 else { return 4 }
-    guard prepare(operation_id(operation)) == 0 else { return 4 }
+    guard prepare(operation_id(operation), size) == 0 else { return 4 }
     guard verified() else { return 5 }
     guard commit(operation, next, Some(size)) else { return 5 }
   }

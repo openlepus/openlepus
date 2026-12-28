@@ -8,11 +8,15 @@ async test "interrupted install retries only identical media and activates last"
     let partial = digest(path)
     m.apply([path], m.trial, 1, 4)
     assert_eq(digest(path), partial)
-    patch(path, 144 * mib, b"*")
-    let changed = digest(path)
-    m.apply([path], m.factory, 1, 4)
-    assert_eq(digest(path), changed)
-    patch(path, 144 * mib, b"\x00")
+    // A valid receipt cannot authorize a trial, an extra sector after the
+    // authenticated image or unrelated data at the far end of the disk.
+    for offset in [4608, slot_a + m.factory.length() - 256, 144 * mib] {
+      patch(path, offset, b"*")
+      let changed = digest(path)
+      m.apply([path], m.factory, 1, 4)
+      assert_eq(digest(path), changed)
+      patch(path, offset, b"\x00")
+    }
     for part in [5, 6, 7] {
       m.apply([path], m.factory, 1, 5, interrupt=part)
       assert_true(

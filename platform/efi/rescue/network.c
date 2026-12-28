@@ -31,7 +31,6 @@ extern EFI_HANDLE application_handle(void);
 static unsigned char mac[6];
 #endif
 static uint8_t tx[TCP_SND_BUF], frame[2048], packet[2048];
-static uint32_t used;
 static struct netif lan;
 enum { PEERS = 4 }; // A request plus the page's logo, diagnostics and recovery modules.
 // Queue browser preconnects and asset requests without running two installers.
@@ -43,7 +42,7 @@ struct connection {
 #endif
   struct tcp_pcb *pcb;
   uint32_t received, accepted, consumed;
-  int ended, upload;
+  int ended;
   uint8_t rx[TCP_WND];
 };
 static struct connection peers[PEERS];
@@ -220,7 +219,6 @@ static err_t accept_conn(void *a, struct tcp_pcb *c, err_t err) {
 #endif
     slot->received = slot->ended = 0;
     slot->accepted = slot->consumed = sys_now();
-    slot->upload = 0;
     slot->pcb = c;
     tcp_arg(c, slot);
     tcp_recv(c, reading);
@@ -339,26 +337,12 @@ int listen_port(int port) {
   if (!s)
     return -1;
   tcp_accept(s, accept_conn);
-  return 0;
+  return port;
 }
 #ifndef OPENLEPUS_UBOOT
 const ip_addr_t *service_address(void) { return netif_ip4_addr(&lan); }
-void unavailable(int service) {
-  if (service == 1) logline(L"DNS unavailable\r\n");
-  if (service == 2) logline(L"DHCP unavailable\r\n");
-  if (service == 3) logline(L"UDP probe unavailable\r\n");
-  if (service == 4) logline(L"mDNS unavailable\r\n");
-}
 #endif
-void announce_listener(void) {
-#ifdef OPENLEPUS_UBOOT
-  rescue_log("OpenLepus Rescue: U-Boot + lwIP listening 10.0.2.15:80\n");
-#elif defined(OPENLEPUS_RESCUE_TLS)
-  logline(L"OpenLepus Rescue: SNP + lwIP listening 10.0.2.15:443\r\n");
-#else
-  logline(L"OpenLepus Rescue: SNP + lwIP listening 10.0.2.15:80\r\n");
-#endif
-}
+int send_capacity(void) { return sizeof(tx); }
 int peer_capacity(void) { return PEERS; }
 int receive_capacity(void) { return TCP_WND; }
 
@@ -395,7 +379,7 @@ int poll_peers(uint32_t *out, int capacity) {
     out[3 * i] = now - slot->accepted;
     out[3 * i + 1] = now - slot->consumed;
     out[3 * i + 2] = !slot->pcb && !slot->ended ? 0 :
-        1u | (slot->upload ? 2u : 0u) | (slot->ended || readable ? 4u : 0u);
+        1u | (slot->ended || readable ? 2u : 0u);
   }
   return 0;
 }
@@ -410,7 +394,6 @@ int select_peer(int index, int expired) {
   if (expired)
     active->ready = 0;
 #endif
-  used = 0;
   return index;
 }
 
@@ -436,18 +419,24 @@ int receive_chunk(unsigned char *dest, int capacity) {
 #endif
   return n;
 }
-int transmit(void) {
+int transmit(const uint8_t *header, unsigned h, const uint8_t *body, unsigned n,
+             const uint8_t *tail, unsigned t) {
+  if (h > sizeof(tx) || n > sizeof(tx) - h || t > sizeof(tx) - h - n)
+    return -1;
+  memcpy(tx, header, h);
+  memcpy(tx + h, body, n);
+  if (t) memcpy(tx + h + n, tail, t);
+  unsigned used = h + n + t;
   struct tcp_pcb *peer = active->pcb;
 #ifdef OPENLEPUS_RESCUE_TLS
-  if (!peer || used > sizeof(tx) || tls_write(active->tls, tx, used))
+  if (!peer || tls_write(active->tls, tx, used))
     return -1;
 #else
-  if (!peer || used > sizeof(tx) ||
+  if (!peer ||
       tcp_write(peer, tx, used, TCP_WRITE_FLAG_COPY) != ERR_OK ||
       tcp_output(peer) != ERR_OK)
     return -1;
 #endif
-  used = 0;
   return 0;
 }
 void release_peer(void) {
@@ -464,15 +453,6 @@ void release_peer(void) {
   active->ended = 0;
   active = NULL;
 }
-void emit_bytes(uint8_t *b, int n) {
-  if (used > sizeof(tx) || (unsigned)n > sizeof(tx) - used) {
-    used = sizeof(tx) + 1;
-    return;
-  }
-  memcpy(tx + used, b, n);
-  used += n;
-}
-
 // A stream leaves the HTTP request pool after its initial reply. lwIP owns
 // copies of the sent bytes. There is only one latest frame for all observers.
 enum { OBSERVERS = 2 };
@@ -482,11 +462,10 @@ struct observer {
 #endif
   struct tcp_pcb *pcb;
   uint32_t sent;
-  int ended, pending;
+  int ended;
 };
 static struct observer observers[OBSERVERS];
-static uint8_t latest[96]; // One bounded ASCII event, including the SSE envelope.
-static uint32_t latest_len;
+int observer_capacity(void) { return OBSERVERS; }
 static void observer_lost(void *arg, err_t err) {
 #ifdef OPENLEPUS_RESCUE_TLS
   struct observer *o = arg;
@@ -510,12 +489,13 @@ int observer_state(int i, uint32_t *state) {
   if (!o->pcb)
     return 0;
   state[0] = o->sent;
-  state[1] = o->pending;
-  state[2] = o->ended;
-  state[3] = tcp_sndbuf(o->pcb) == TCP_SND_BUF;
+  state[1] = o->ended;
+  state[2] = tcp_sndbuf(o->pcb) == TCP_SND_BUF;
   return 1;
 }
-void observer_apply(int i, uint32_t now, int action) {
+int observer_apply(int i, uint32_t now, int action,
+                   const uint8_t *latest, unsigned latest_len) {
+  if ((unsigned)i >= OBSERVERS || latest_len > 96) return 0;
   struct observer *o = &observers[i];
   if (action < 0) {
 #ifdef OPENLEPUS_RESCUE_TLS
@@ -529,35 +509,26 @@ void observer_apply(int i, uint32_t now, int action) {
 #ifdef OPENLEPUS_RESCUE_TLS
     if (tls_write(o->tls, latest, latest_len)) {
       o->ended = 1;
-      return;
+      return 0;
     }
 #else
     if (tcp_write(o->pcb, latest, latest_len, TCP_WRITE_FLAG_COPY) != ERR_OK)
-      return;
+      return 0;
 #endif
-    o->pending = 0;
     o->sent = now;
     tcp_output(o->pcb);
+    return 1;
   }
+  return 0;
 }
-void publish_event(const unsigned char *data, int count) {
-  if (count <= 0 || (unsigned)count > sizeof(latest))
-    return;
-  memcpy(latest, data, count);
-  latest_len = count;
-  for (unsigned i = 0; i < OBSERVERS; ++i)
-    if (observers[i].pcb)
-      observers[i].pending = 1;
-}
-int observe_events(uint8_t *header, int count) {
+int observe_events(const uint8_t *header, int count,
+                   const uint8_t *latest, unsigned latest_len) {
   for (unsigned i = 0; i < OBSERVERS; ++i) {
     struct observer *o = &observers[i];
     if (o->pcb)
       continue;
-    emit_bytes(header, count);
-    emit_bytes(latest, latest_len);
-    if (transmit())
-      return 0; // Let the request loop close a failed send.
+    if (transmit(header, count, latest, latest_len, NULL, 0))
+      return -2; // Let the request loop close a failed send.
     o->pcb = active->pcb;
 #ifdef OPENLEPUS_RESCUE_TLS
     o->tls = active->tls;
@@ -565,11 +536,11 @@ int observe_events(uint8_t *header, int count) {
 #endif
     active->pcb = NULL;
     o->sent = sys_now();
-    o->pending = o->ended = 0;
+    o->ended = 0;
     tcp_arg(o->pcb, o);
     tcp_recv(o->pcb, observer_recv);
     tcp_err(o->pcb, observer_lost);
-    return 0;
+    return (int)i;
   }
   return -1;
 }
@@ -598,7 +569,3 @@ int atoi(const char *s) {
     n = n * 10 + (*s++ - '0');
   return n;
 }
-
-#ifdef OPENLEPUS_RECOVERY
-void allow_upload(void) { active->upload = 1; }
-#endif

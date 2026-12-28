@@ -32,9 +32,6 @@ extern "C" fn stop_transport() -> Unit = "stop_probe"
 extern "C" fn probe_failed() -> Unit = "probe_failed"
 
 ///|
-extern "C" fn probe_unavailable(service : Int32) -> Unit = "unavailable"
-
-///|
 #borrow(data)
 extern "C" fn probe_input(data : FixedArray[UInt32]) -> Bool = "probe_input"
 
@@ -67,7 +64,7 @@ fn init {
     if !reset_listener() || !(check_probe.val)() {
       probe_failed()
       shutdown_probe()
-      probe_unavailable(3)
+      console("UDP probe unavailable\r\n\u0000")
     }
   }
   stop_services.val = shutdown_probe
