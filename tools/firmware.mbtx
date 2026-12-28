@@ -714,8 +714,7 @@ fn Payload::server(
     )
   } else {
     steps.push(
-      sh["Stage EFI disk probe"] <+
-        "cp platform/efi/rescue/disk.mbt \{server}/",
+      sh["Stage EFI disk probe"] <+ "cp platform/efi/rescue/disk.mbt \{server}/",
     )
   }
   if boot {
@@ -734,7 +733,10 @@ fn Payload::server(
   let port = if profile.flags.contains("TLS") { 443 } else { 80 }
   steps.push(
     task("Select Rescue port", () => {
-      @fs.write_text(server + "/port.mbt", "///|\nconst LISTEN_PORT = \{port}\n")
+      @fs.write_text(
+        server + "/port.mbt",
+        "///|\nconst LISTEN_PORT = \{port}\n",
+      )
     }),
   )
   let adapters = ["network"]
