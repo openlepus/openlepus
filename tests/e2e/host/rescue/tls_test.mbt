@@ -3,9 +3,7 @@ async test "UEFI Rescue requires the matching offline trust anchor and host" {
   if @env.get_env_var("OPENLEPUS_RESCUE_TLS_TEST") != Some("1") {
     return
   }
-  rescue_lock.acquire()
-  defer rescue_lock.release()
-  @lab.isolated(timeout=75000, (g, _) => {
+  @lab.isolated(topology=Exclusive, timeout=75000, (g, _) => {
     let listener = @socket.TcpServer(@socket.Addr::parse("127.0.0.1:0"))
     defer listener.close()
     let args = rescue_args("rescue-tls")

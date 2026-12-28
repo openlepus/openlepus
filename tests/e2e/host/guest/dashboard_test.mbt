@@ -236,6 +236,8 @@ async fn exercise(ram : Int32, reservation : @socket.TcpServer) -> Unit {
 
 ///|
 async test "ARM64 guest dashboard reflects guest RAM and survives service and guest restarts" {
+  let release = @lab.reserve(Single)
+  defer release()
   @async.with_timeout(240000, () => {
     ignore(
       @process.run(

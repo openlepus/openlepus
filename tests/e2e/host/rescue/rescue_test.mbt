@@ -75,9 +75,7 @@ async test "writable EFI Rescue rejects two distinct dedicated adapters" {
 
 ///|
 async test "QEMU owns distinct ephemeral forwards while other loopback listeners stay reserved" {
-  rescue_lock.acquire()
-  defer rescue_lock.release()
-  @lab.isolated(timeout=10000, (group, _) => {
+  @lab.isolated(topology=Exclusive, timeout=10000, (group, _) => {
     let occupied = @socket.TcpServer(@socket.Addr::parse("127.0.0.1:0"))
     defer occupied.close()
     let monitor = @socket.TcpServer(@socket.Addr::parse("127.0.0.1:0"))
@@ -128,9 +126,7 @@ async fn standalone(kind : String, state : String) -> Unit {
   if !dedicated && kind == "incomplete" {
     return
   }
-  rescue_lock.acquire()
-  defer rescue_lock.release()
-  @lab.isolated(timeout=75000, (g, dir) => {
+  @lab.isolated(topology=Exclusive, timeout=75000, (g, dir) => {
     let listener = @socket.TcpServer(@socket.Addr::parse("127.0.0.1:0"))
     defer listener.close()
     let args = rescue_args("rescue")

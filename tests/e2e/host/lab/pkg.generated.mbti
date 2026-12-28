@@ -38,7 +38,7 @@ pub fn hardware_layout(Bytes) -> Array[String] raise
 pub async fn identity(String, Bytes, Array[Bytes]) -> String
 
 #callsite(autofill(loc))
-pub async fn isolated(loc~ : SourceLoc, timeout? : Int32, async (@async.TaskGroup, String) -> Unit) -> Unit
+pub async fn isolated(loc~ : SourceLoc, timeout? : Int32, topology? : Topology, async (@async.TaskGroup, String) -> Unit) -> Unit
 
 pub fn join_bytes(Array[Bytes]) -> Bytes
 
@@ -61,6 +61,9 @@ pub async fn production(String, String, String, tf? : Bool) -> Unit
 pub fn profile() -> String raise
 
 pub fn qemu(String, String) -> Array[String]
+
+#callsite(autofill(loc))
+pub async fn reserve(Topology, loc~ : SourceLoc) -> (() -> Unit)
 
 pub let root : String
 
@@ -140,6 +143,14 @@ pub struct Peer {
   mut replacements : Int32
 }
 pub fn Peer::set_enabled(Self, Bool) -> Unit
+
+pub(all) enum Topology {
+  Lan
+  Exclusive
+  Single
+  Routing
+  Background
+}
 
 // Type aliases
 

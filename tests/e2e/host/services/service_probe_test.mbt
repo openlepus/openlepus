@@ -146,6 +146,8 @@ async fn probe_linux() -> Unit {
 
 ///|
 async test "portable service survives worker restart or firmware load" {
+  let release = @lab.reserve(Lan)
+  defer release()
   let profile = @env.get_env_var("OPENLEPUS_PROBE_TARGET").unwrap_or("linux")
   if profile == "linux" {
     probe_linux()

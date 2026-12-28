@@ -12,19 +12,15 @@ struct Board {
 }
 
 ///|
-/// One extra private disk may wait for a real timeout alongside the main cases.
-let timeout_gate : @async.Mutex = @async.Mutex()
-
-///|
 #callsite(autofill(loc))
 async fn board(
   loc~ : SourceLoc,
   action : async (Board) -> Unit,
   blank~ : Bool = false,
-  lane~ : @async.Mutex = gate,
+  lane~ : @lab.Topology = Routing,
 ) -> Unit {
-  lane.acquire()
-  defer lane.release()
+  let release = @lab.reserve(lane, loc~)
+  defer release()
   let finish = @lab.timer("installed", loc~)
   defer finish()
   guard env("EFI") != "" && env("SERVICES") is ("" | "combined") else {

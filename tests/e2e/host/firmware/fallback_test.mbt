@@ -47,7 +47,11 @@ async fn fallback(kind : String) -> Unit {
     ) {
     return
   }
-  let lane = if kind == "unavailable" { timeout_gate } else { gate }
+  let lane : @lab.Topology = if kind == "unavailable" {
+    Background
+  } else {
+    Routing
+  }
   board(lane~, b => {
     b.seed(false)
     let raw = @fs.read_binary(image("test-2.olst"))

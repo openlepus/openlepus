@@ -1,7 +1,4 @@
 ///|
-let slot : @async.Mutex = @async.Mutex()
-
-///|
 async fn boot_wired(
   group : @async.TaskGroup,
   dir : String,
@@ -68,8 +65,8 @@ async fn isolated(
   loc~ : SourceLoc,
   run : async (@async.TaskGroup, String) -> Unit,
 ) -> Unit {
-  slot.acquire()
-  defer slot.release()
+  let release = @lab.reserve(Routing, loc~)
+  defer release()
   let finish = @lab.timer("wired", loc~)
   defer finish()
   let dir = @fs.tmpdir(prefix="openlepus-routing-")
