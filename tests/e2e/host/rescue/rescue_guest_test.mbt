@@ -183,3 +183,17 @@ async fn rescue_guest(
 
 ///|
 let rescue_lock : @async.Mutex = @async.Mutex()
+
+///|
+/// Keep competing cold boots off the firmware and peer clocks. Queue before
+/// starting the case deadline and release only after both guests stop.
+#callsite(autofill(loc))
+async fn isolated_rescue(
+  loc~ : SourceLoc,
+  timeout~ : Int32,
+  run : async (@async.TaskGroup, String) -> Unit,
+) -> Unit {
+  rescue_lock.acquire()
+  defer rescue_lock.release()
+  @lab.isolated(loc~, timeout~, run)
+}
