@@ -2,7 +2,7 @@
 async test "local setup uses the device address and the existing wired trial" {
   browser_slot.acquire()
   defer browser_slot.release()
-  let browser = @pw.driver().chromium().launch(channel="chrome")
+  let browser = @runner.dashboard_browser()
   defer @async.protect_from_cancel(() => browser.close())
   for lang in ["zh-CN", "en"] {
     for forwarded in [false, true] {
@@ -372,7 +372,7 @@ async test "local setup uses the device address and the existing wired trial" {
 async test "wired IPv4 drafts validate locally and survive live lease changes" {
   browser_slot.acquire()
   defer browser_slot.release()
-  let browser = @pw.driver().chromium().launch(channel="chrome")
+  let browser = @runner.dashboard_browser()
   defer @async.protect_from_cancel(() => browser.close())
   for lang in ["zh-CN", "en"] {
     run_case(() => {
@@ -478,7 +478,7 @@ async test "wired IPv4 drafts validate locally and survive live lease changes" {
 async test "WAN leases expire on device time without replacing a wired draft" {
   browser_slot.acquire()
   defer browser_slot.release()
-  let browser = @pw.driver().chromium().launch(channel="chrome")
+  let browser = @runner.dashboard_browser()
   defer @async.protect_from_cancel(() => browser.close())
   for lang in ["zh-CN", "en"] {
     run_case(() => {
@@ -584,7 +584,7 @@ async test "WAN leases expire on device time without replacing a wired draft" {
 async test "network observations use the device clocks and preserve unknown results" {
   browser_slot.acquire()
   defer browser_slot.release()
-  let browser = @pw.driver().chromium().launch(channel="chrome")
+  let browser = @runner.dashboard_browser()
   defer @async.protect_from_cancel(() => browser.close())
   for lang in ["zh-CN", "en"] {
     run_case(() => {
@@ -868,7 +868,7 @@ async test "network observations use the device clocks and preserve unknown resu
 async test "network controls fit above lease and DNS details" {
   browser_slot.acquire()
   defer browser_slot.release()
-  let browser = @pw.driver().chromium().launch(channel="chrome")
+  let browser = @runner.dashboard_browser()
   defer @async.protect_from_cancel(() => browser.close())
   for lang in ["zh-CN", "en"] {
     run_case(() => {
@@ -958,7 +958,7 @@ async test "network controls fit above lease and DNS details" {
 async test "DNS distinguishes local checks, upstream results and missing counters" {
   browser_slot.acquire()
   defer browser_slot.release()
-  let browser = @pw.driver().chromium().launch(channel="chrome")
+  let browser = @runner.dashboard_browser()
   defer @async.protect_from_cancel(() => browser.close())
   for lang in ["zh-CN", "en"] {
     run_case(() => {
@@ -1288,7 +1288,7 @@ async test "DNS distinguishes local checks, upstream results and missing counter
 async test "scoped service reviews expire on a gap and never replay a lost result" {
   browser_slot.acquire()
   defer browser_slot.release()
-  let browser = @pw.driver().chromium().launch(channel="chrome")
+  let browser = @runner.dashboard_browser()
   defer @async.protect_from_cancel(() => browser.close())
   for lang in ["zh-CN", "en"] {
     run_case(() => {
@@ -1395,7 +1395,7 @@ async test "scoped service reviews expire on a gap and never replay a lost resul
 async test "HTTPS recovery queries one operation while NTP uses the reviewed epoch" {
   browser_slot.acquire()
   defer browser_slot.release()
-  let browser = @pw.driver().chromium().launch(channel="chrome")
+  let browser = @runner.dashboard_browser()
   defer @async.protect_from_cancel(() => browser.close())
   for lang in ["zh-CN", "en"] {
     run_case(() => {
@@ -1514,7 +1514,7 @@ async test "manager recovery checks the original result and never resends the co
   let role = "manager"
   browser_slot.acquire()
   defer browser_slot.release()
-  let browser = @pw.driver().chromium().launch(channel="chrome")
+  let browser = @runner.dashboard_browser()
   defer @async.protect_from_cancel(() => browser.close())
   for lang in ["zh-CN", "en"] {
     run_case(() => {
@@ -1619,7 +1619,7 @@ async test "network recovery checks the original result and never resends the co
   let role = "network"
   browser_slot.acquire()
   defer browser_slot.release()
-  let browser = @pw.driver().chromium().launch(channel="chrome")
+  let browser = @runner.dashboard_browser()
   defer @async.protect_from_cancel(() => browser.close())
   for lang in ["zh-CN", "en"] {
     run_case(() => {
@@ -1723,7 +1723,7 @@ async test "network recovery checks the original result and never resends the co
 async test "diagnosis and restart require fresh evidence from the device" {
   browser_slot.acquire()
   defer browser_slot.release()
-  let browser = @pw.driver().chromium().launch(channel="chrome")
+  let browser = @runner.dashboard_browser()
   defer @async.protect_from_cancel(() => browser.close())
   for lang in ["zh-CN", "en"] {
     run_case(() => {
@@ -2050,7 +2050,7 @@ async test "diagnosis and restart require fresh evidence from the device" {
 async test "reset confirmation keeps a keyboard path back without submitting a draft" {
   browser_slot.acquire()
   defer browser_slot.release()
-  let browser = @pw.driver().chromium().launch(channel="chrome")
+  let browser = @runner.dashboard_browser()
   defer @async.protect_from_cancel(() => browser.close())
   for lang in ["zh-CN", "en"] {
     run_case(() => {
@@ -2145,7 +2145,7 @@ async test "reset confirmation keeps a keyboard path back without submitting a d
 async test "kernel network tables use one bounded snapshot and clear stale rows" {
   browser_slot.acquire()
   defer browser_slot.release()
-  let browser = @pw.driver().chromium().launch(channel="chrome")
+  let browser = @runner.dashboard_browser()
   defer @async.protect_from_cancel(() => browser.close())
   for lang in ["zh-CN", "en"] {
     run_case(() => {
@@ -2377,7 +2377,7 @@ async test "kernel network tables use one bounded snapshot and clear stale rows"
 async test "a live connection can carry stale controller readings" {
   browser_slot.acquire()
   defer browser_slot.release()
-  let browser = @pw.driver().chromium().launch(channel="chrome")
+  let browser = @runner.dashboard_browser()
   defer @async.protect_from_cancel(() => browser.close())
   for lang in ["zh-CN", "en"] {
     run_case(() => {
@@ -2762,7 +2762,7 @@ async test "a live connection can carry stale controller readings" {
 async test "phone layout, live inspection, trials and independent drafts" {
   browser_slot.acquire()
   defer browser_slot.release()
-  let browser = @pw.driver().chromium().launch(channel="chrome")
+  let browser = @runner.dashboard_browser()
   defer @async.protect_from_cancel(() => browser.close())
   run_case(() => {
     let d = dashboard(browser, "zh-CN")
@@ -3075,7 +3075,7 @@ async test "phone layout, live inspection, trials and independent drafts" {
 async test "a trial opening its own editor waits for the history selection before confirmation" {
   browser_slot.acquire()
   defer browser_slot.release()
-  let browser = @pw.driver().chromium().launch(channel="chrome")
+  let browser = @runner.dashboard_browser()
   defer @async.protect_from_cancel(() => browser.close())
   for locale in ["en", "zh-CN"] {
     let d = dashboard(browser, locale)
@@ -3141,7 +3141,7 @@ async test "a trial opening its own editor waits for the history selection befor
 async test "reselection cannot extend write permission before a new snapshot" {
   browser_slot.acquire()
   defer browser_slot.release()
-  let browser = @pw.driver().chromium().launch(channel="chrome")
+  let browser = @runner.dashboard_browser()
   defer @async.protect_from_cancel(() => browser.close())
   let d = dashboard(browser, "en")
   defer @async.protect_from_cancel(() => d.close())
@@ -3174,7 +3174,7 @@ async test "reselection cannot extend write permission before a new snapshot" {
 async test "explicit network probes preserve drafts and distinguish outcomes without replay" {
   browser_slot.acquire()
   defer browser_slot.release()
-  let browser = @pw.driver().chromium().launch(channel="chrome")
+  let browser = @runner.dashboard_browser()
   defer @async.protect_from_cancel(() => browser.close())
   for lang in ["zh-CN", "en"] {
     run_case(() => {
@@ -3422,7 +3422,7 @@ async test "explicit network probes preserve drafts and distinguish outcomes wit
 async test "listening ports distinguish IPv4-only, empty and unavailable snapshots" {
   browser_slot.acquire()
   defer browser_slot.release()
-  let browser = @pw.driver().chromium().launch(channel="chrome")
+  let browser = @runner.dashboard_browser()
   defer @async.protect_from_cancel(() => browser.close())
   for lang in ["zh-CN", "en"] {
     run_case(() => {
@@ -3528,7 +3528,7 @@ async test "listening ports distinguish IPv4-only, empty and unavailable snapsho
 async test "on-demand process snapshots distinguish missing, empty and failed readings" {
   browser_slot.acquire()
   defer browser_slot.release()
-  let browser = @pw.driver().chromium().launch(channel="chrome")
+  let browser = @runner.dashboard_browser()
   defer @async.protect_from_cancel(() => browser.close())
   for lang in ["zh-CN", "en"] {
     run_case(() => {
@@ -3608,7 +3608,7 @@ async test "on-demand process snapshots distinguish missing, empty and failed re
 async test "filesystem space keeps reserved blocks and absent mounts distinct" {
   browser_slot.acquire()
   defer browser_slot.release()
-  let browser = @pw.driver().chromium().launch(channel="chrome")
+  let browser = @runner.dashboard_browser()
   defer @async.protect_from_cancel(() => browser.close())
   for lang in ["zh-CN", "en"] {
     run_case(() => {
@@ -3708,7 +3708,7 @@ async test "filesystem space keeps reserved blocks and absent mounts distinct" {
 async test "an explicit system disk sample never claims a blank disk or authorizes a write" {
   browser_slot.acquire()
   defer browser_slot.release()
-  let browser = @pw.driver().chromium().launch(channel="chrome")
+  let browser = @runner.dashboard_browser()
   defer @async.protect_from_cancel(() => browser.close())
   for lang in ["zh-CN", "en"] {
     run_case(() => {
@@ -3818,7 +3818,7 @@ async test "an explicit system disk sample never claims a blank disk or authoriz
 async test "kernel diagnostics show a bounded snapshot in both languages" {
   browser_slot.acquire()
   defer browser_slot.release()
-  let browser = @pw.driver().chromium().launch(channel="chrome")
+  let browser = @runner.dashboard_browser()
   defer @async.protect_from_cancel(() => browser.close())
   for lang in ["zh-CN", "en"] {
     run_case(() => {
@@ -4049,7 +4049,7 @@ async test "kernel diagnostics show a bounded snapshot in both languages" {
 async test "switching matches a fresh dashboard in either language" {
   browser_slot.acquire()
   defer browser_slot.release()
-  let browser = @pw.driver().chromium().launch(channel="chrome")
+  let browser = @runner.dashboard_browser()
   defer @async.protect_from_cancel(() => browser.close())
   async fn read_view(page : @pw.Page) -> @js.Any {
     inspect_page(page, "fields")
@@ -4112,7 +4112,7 @@ async test "switching matches a fresh dashboard in either language" {
 async test "language changes retain the editor, paused chart and running trial" {
   browser_slot.acquire()
   defer browser_slot.release()
-  let browser = @pw.driver().chromium().launch(channel="chrome")
+  let browser = @runner.dashboard_browser()
   defer @async.protect_from_cancel(() => browser.close())
   for lang in ["en", "zh-CN"] {
     let d = dashboard(browser, lang)

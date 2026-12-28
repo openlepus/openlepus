@@ -131,12 +131,16 @@ pub async fn check_width(
 }
 
 ///|
-pub async fn dashboard_runtime(page : @playwright.Page) -> Unit {
-  if @env.get_env_var("OPENLEPUS_JS_ONLY") == Some("1") {
-    ignore(
-      page.add_init_script(
-        "Object.defineProperty(globalThis, 'WebAssembly', {value: undefined})",
-      ),
-    )
+pub async fn dashboard_browser(pin~ : String = "") -> @playwright.Browser {
+  let args = []
+  if pin != "" {
+    args.push("--ignore-certificate-errors-spki-list=" + pin)
   }
+  // Chrome disables WebAssembly in JIT-less mode.
+  if @env.get_env_var("OPENLEPUS_JS_ONLY") == Some("1") {
+    args.push("--js-flags=--jitless")
+  }
+  @playwright.driver()
+  .chromium()
+  .launch(channel="chrome", args=FixedArray::from_array(args))
 }

@@ -2,7 +2,7 @@
 async test "DHCP reservations use the wired trial, preserve drafts and distinguish missing evidence" {
   browser_slot.acquire()
   defer browser_slot.release()
-  let browser = @pw.driver().chromium().launch(channel="chrome")
+  let browser = @runner.dashboard_browser()
   defer @async.protect_from_cancel(() => browser.close())
   for lang in ["zh-CN", "en"] {
     run_case(() => {
@@ -422,7 +422,7 @@ async test "DHCP reservations use the wired trial, preserve drafts and distingui
 async test "saved reservations survive reconnect while DHCP status is unavailable" {
   browser_slot.acquire()
   defer browser_slot.release()
-  let browser = @pw.driver().chromium().launch(channel="chrome")
+  let browser = @runner.dashboard_browser()
   defer @async.protect_from_cancel(() => browser.close())
   for lang in ["zh-CN", "en"] {
     run_case(() => {
