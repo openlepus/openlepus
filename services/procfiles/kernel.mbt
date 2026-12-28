@@ -1,6 +1,17 @@
 ///|
 #borrow(out)
-extern "C" fn kernel_log(out : Bytes, capacity : Int32) -> Int32 = "openlepus_diagnostic_log"
+extern "C" fn klogctl(action : Int32, out : Bytes, capacity : Int32) -> Int32 = "klogctl"
+
+///|
+fn kernel_log(out : Bytes) -> Int32 {
+  // SYSLOG_ACTION_READ_ALL leaves the ring intact.
+  let n = klogctl(3, out, out.length())
+  if n < 0 {
+    -@linux.last_errno()
+  } else {
+    n
+  }
+}
 
 ///|
 const WINDOW = 262144
@@ -9,7 +20,7 @@ const WINDOW = 262144
 /// Only the local maintenance command consumes the original bytes.
 pub fn local_kernel_text() -> String raise {
   let out = Bytes::make(WINDOW, 0)
-  let count = kernel_log(out, WINDOW)
+  let count = kernel_log(out)
   guard count >= 0 && count <= WINDOW else {
     fail("kernel log unavailable (errno \{-count})")
   }
@@ -83,5 +94,5 @@ fn summarize(out : Bytes, count : Int32) -> @model.KernelSummary {
 ///|
 pub fn kernel_summary() -> @model.KernelSummary {
   let out = Bytes::make(WINDOW, 0)
-  summarize(out, kernel_log(out, WINDOW))
+  summarize(out, kernel_log(out))
 }

@@ -16,7 +16,6 @@
 #include <sys/ioctl.h>
 #include <sys/prctl.h>
 #include <sys/socket.h>
-#include <sys/wait.h>
 #include <termios.h>
 #include <time.h>
 #include <unistd.h>
@@ -131,15 +130,6 @@ int openlepus_spawn(const char *path, const char *role, int no_new_privs,
   if (no_new_privs && prctl(PR_SET_NO_NEW_PRIVS, 1L, 0L, 0L, 0L)) _exit(126);
   execl(path, path, *role ? role : (char *)NULL, (char *)NULL);
   _exit(127);
-}
-
-int openlepus_reap(int *status) {
-  pid_t pid;
-  do {
-    pid = waitpid(-1, status, WNOHANG);
-  } while (pid < 0 && errno == EINTR);
-  if (pid < 0) return errno == ECHILD ? 0 : -errno;
-  return pid;
 }
 
 int openlepus_open_readonly(const char *path) {

@@ -26,7 +26,8 @@ int openlepus_media_probe_check(int fd, int64_t expected_size) {
   return size == (uint64_t)expected_size ? 1 : 0;
 }
 
-// pread never changes the owner's file offset. A short read is an error.
+// Keep the borrowed buffer in place. After a short pread, resume at out + used
+// without a second block buffer or a change to the owner's file offset.
 int openlepus_media_probe_read(int fd, unsigned char *out, int size, int64_t offset) {
   int used = 0;
   while (used < size) {

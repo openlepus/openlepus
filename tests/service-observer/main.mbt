@@ -224,7 +224,7 @@ fn main {
   println("MC1 ready")
   let buf = FixedArray::make(64, b'\x00')
   for ;; {
-    let n = read_command(buf, buf.length())
+    let n = read_command(buf)
     guard n > 0 && buf[n - 1] == b'\n' && !buf[:n].contains(b'\x00') else {
       println("MC1 error")
       @env.exit(1)

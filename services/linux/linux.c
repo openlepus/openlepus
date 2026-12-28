@@ -1,16 +1,8 @@
 #define _GNU_SOURCE
 #include <errno.h>
 #include <signal.h>
-#include <sys/mount.h>
 #include <sys/syscall.h>
 #include <unistd.h>
-
-// All strings are borrowed, NUL-terminated bytes, valid for this call only.
-// Supply a null options pointer and preserve errno across the FFI boundary.
-int openlepus_mount(const char *source, const char *path, const char *type,
-                    unsigned long flags) {
-  return mount(source, path, type, flags, NULL) ? errno : 0;
-}
 
 // Both the host and the ARM64 guest have pidfd syscalls. The target musl
 // headers do not require libc wrappers. A successful open transfers the

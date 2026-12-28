@@ -62,7 +62,17 @@ extern "C" fn receive_packet(
   fd : Int32,
   frame : FixedArray[Int64],
   capacity : UInt64,
-) -> Int64 = "lepus_receive_packet"
+  flags : Int32,
+) -> Int64 = "recv"
+
+///|
+// Return the full datagram length so neither reader accepts a truncated prefix.
+const MSG_TRUNC = 0x20
+
+///|
+fn receive_idle() -> Bool {
+  @linux.last_errno() is (11 | 4) // EAGAIN or EINTR
+}
 
 ///|
 const MSG_DONTWAIT = 0x40
@@ -157,8 +167,8 @@ pub(all) enum Delivery {
 pub fn Inbox::receive(self : Inbox) -> Delivery {
   let frame : FixedArray[Int64] = [0L, 0L, 0L]
   let capacity = frame.length().to_uint64() * 8UL
-  match receive_packet(self.reader, frame, capacity) {
-    -11L | -4L => return Idle // EAGAIN or EINTR
+  match receive_packet(self.reader, frame, capacity, MSG_DONTWAIT | MSG_TRUNC) {
+    n if n < 0L && receive_idle() => return Idle
     24L => ()
     _ => return Closed
   }

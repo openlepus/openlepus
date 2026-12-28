@@ -36,7 +36,8 @@ extern "C" fn control_read(
   fd : Int32,
   buffer : FixedArray[Byte],
   size : UInt64,
-) -> Int64 = "lepus_control_read"
+  flags : Int32,
+) -> Int64 = "recv"
 
 ///|
 #borrow(buffer)
@@ -177,8 +178,14 @@ pub fn ControlPeer::receive(self : ControlPeer) -> ControlRead {
     return ControlClosed
   }
   let buffer = FixedArray::make(512, b'\x00')
-  match control_read(self.fd, buffer, 512UL) {
-    -11L | -4L => ControlIdle
+  let n = control_read(
+    self.fd,
+    buffer,
+    buffer.length().to_uint64(),
+    MSG_DONTWAIT | MSG_TRUNC,
+  )
+  match n {
+    n if n < 0L && receive_idle() => ControlIdle
     0L => ControlClosed
     length if length > 0L && length <= 512L =>
       ControlPacket(Bytes::from_array(buffer[:length.to_int()]))
