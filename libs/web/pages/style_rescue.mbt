@@ -32,6 +32,10 @@ fn rescue_styles(writable : Bool) -> String {
     #|#approve{margin:0px;width:18px;height:18px;flex-shrink:0}
     #|.operation button{margin:0px}
     #|#update-result:empty{display:none}
-  @design.theme +
-  (if writable { base + @design.file_rules + extra } else { base })
+  // Firmware follows the system theme and has no manual theme switch.
+  let theme = match @design.theme.split_once(":root[data-theme=dark]") {
+    Some((system, _)) => system.to_owned()
+    None => @design.theme
+  }
+  theme + (if writable { base + @design.file_rules + extra } else { base })
 }

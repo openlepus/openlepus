@@ -112,6 +112,7 @@ async fn Lab::open(
   } else {
     self.browser.new_page(locale="zh-CN")
   }
+  @runner.dashboard_runtime(page)
   if activity is Some(trace) {
     ignore(
       page.on_request(req => {

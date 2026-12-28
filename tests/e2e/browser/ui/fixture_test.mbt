@@ -137,6 +137,7 @@ async fn dashboard(
     reduced_motion=ReducedMotion(Reduce),
     service_workers=Block,
   )
+  @runner.dashboard_runtime(page)
   if fixed_time is Some(t) {
     page.clock().set_fixed_time(t)
   }

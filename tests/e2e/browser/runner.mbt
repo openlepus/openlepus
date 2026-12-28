@@ -129,3 +129,14 @@ pub async fn check_width(
     assert_true(size.first_image_width.unwrap_or(0) > 0)
   }
 }
+
+///|
+pub async fn dashboard_runtime(page : @playwright.Page) -> Unit {
+  if @env.get_env_var("OPENLEPUS_JS_ONLY") == Some("1") {
+    ignore(
+      page.add_init_script(
+        "Object.defineProperty(globalThis, 'WebAssembly', {value: undefined})",
+      ),
+    )
+  }
+}

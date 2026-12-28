@@ -8,4 +8,3 @@ file /www/bridge.js ${OPENLEPUS_BUILD_DIR}/pages/bridge.js 0644 0 0
 file /www/gateway.webp apps/dashboard/public/gateway.webp 0644 0 0
 file /www/mark.webp apps/dashboard/public/mark.webp 0644 0 0
 file /www/icons.svg apps/dashboard/public/icons.svg 0644 0 0
-file /www/web.wasm ${OPENLEPUS_BUILD_DIR}/pages/web.wasm 0644 0 0

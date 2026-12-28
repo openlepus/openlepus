@@ -18,8 +18,8 @@ pub fn optimize(bytes : Bytes) -> Bytes raise {
 }
 
 ///|
-pub async fn dashboard() -> String {
-  if @env.args().contains("--js") {
+pub async fn dashboard(wasm~ : Bool) -> String {
+  if !wasm {
     let host = @artifacts.path("dashboard-host.js")
     let scratch = if host.has_prefix("/") {
       host

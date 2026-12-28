@@ -10,6 +10,8 @@ pub async fn browser(async (Fixture, @playwright.Browser) -> Unit, command? : St
 
 pub async fn check_width(@playwright.Page, image? : Bool) -> Unit
 
+pub async fn dashboard_runtime(@playwright.Page) -> Unit
+
 pub async fn install_probe(@playwright.Page, String) -> Unit
 
 pub async fn request(@playwright.APIRequestContext, String, data? : String) -> String

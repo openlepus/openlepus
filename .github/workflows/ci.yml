@@ -150,10 +150,13 @@ jobs:
           moon run tools/e2e.mbtx -- rescue-subscription
           moon run tools/e2e.mbtx -- browser
       - name: Verify the JS dashboard against the same browser scenarios
+        env:
+          OPENLEPUS_JS_ONLY: "1"
         run: |
           export PATH="$PWD/tests/e2e/node_modules/.bin:$PATH"
           moon build apps/dashboard --target js --release --deny-warn --target-dir "$OPENLEPUS_BUILD_DIR"
           moon run apps/manager/build_pages --target-dir "$OPENLEPUS_BUILD_DIR" -- --js
+          if grep -lE "ui-wasm|web[.]wasm" "$OPENLEPUS_BUILD_DIR"/pages/*.{html,list}; then exit 1; fi
           moon run tools/e2e.mbtx -- dashboard-feed
           moon run tools/e2e.mbtx -- browser
       - name: Publish line coverage to Coveralls

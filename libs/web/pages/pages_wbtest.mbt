@@ -266,6 +266,9 @@ test "Rescue subscribes in both profiles and only offers operations for known me
     for media in @rescue.Media::all() {
       for writable in [false, true] {
         let html = rescue_page(lang, media, writable~)
+        assert_true(html.contains("prefers-color-scheme:dark"))
+        assert_true(html.contains("color-scheme:light"))
+        assert_true(html.contains("color-scheme:dark"))
         assert_false(html.contains("data-l-"))
         assert_true(html.contains("data-state=\"uefi\""))
         assert_true(html.contains("data-state=\"snp\""))
@@ -366,4 +369,16 @@ test "Luna classes are shared across locales and coexist with semantic hooks" {
     tree.to_html(tree, identify=@ui.Element::id).contains("hint " + classes),
   )
   assert_eq(styles.compile(), @css.stylesheet([@design.split_row]))
+}
+
+///|
+test "dashboard pages declare only the selected runtime" {
+  for wasm in [true, false] {
+    let (pages, _) = dashboard_assets(wasm~)
+    for (_, _, html) in pages {
+      assert_eq(html.contains("ui-wasm-main"), wasm)
+      assert_eq(html.contains("/web.wasm"), wasm)
+      assert_true(html.contains("/bridge.js"))
+    }
+  }
 }
