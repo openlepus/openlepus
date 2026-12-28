@@ -17,7 +17,25 @@ extern "C" fn heap_begin() -> Unit = "heap_begin"
 extern "C" fn devices_ready() -> Int32 = "devices_ready"
 
 ///|
-extern "C" fn start_http() -> Int32 = "start_http"
+extern "C" fn management_start() -> Int32 = "management_start"
+
+///|
+extern "C" fn heap_allocated() -> Int32 = "heap_allocated"
+
+///|
+extern "C" fn heap_released() -> Int32 = "heap_released"
+
+///|
+#borrow(line)
+extern "C" fn log_message(line : Bytes) -> Unit = "switch_log"
+
+///|
+priv struct FlashFault {
+  mut armed : Bool
+}
+
+///|
+let interrupt_next : FlashFault = { armed: false, }
 
 ///|
 extern "C" fn read_command() -> Int32 = "read_command"
@@ -52,7 +70,12 @@ extern "C" fn write_frame(
 ) -> Int32 = "write_frame"
 
 ///|
-#borrow(data)
+// The switch lock protects the scratch header. The driver takes a copy
+// only after allocating the corresponding receive packet.
+let reply_header : FixedArray[Byte] = FixedArray::make(18, 0)
+
+///|
+#borrow(data, reply)
 extern "C" fn deliver_local(
   slot : Int32,
   port : Int32,
@@ -60,6 +83,7 @@ extern "C" fn deliver_local(
   length : Int32,
   header : Int32,
   host : Int32,
+  reply : FixedArray[Byte],
 ) -> Unit = "deliver_local"
 
 ///|
@@ -107,7 +131,7 @@ extern "C" fn http_take(
 extern "C" fn http_finish(status : Int32, data : FixedArray[Byte]) -> Unit = "http_finish"
 
 ///|
-let request_info : FixedArray[UInt32] = FixedArray::make(5, 0)
+let request_info : FixedArray[UInt32] = FixedArray::make(6, 0)
 
 ///|
 let counters : FixedArray[Int32] = FixedArray::make(25, 0)
@@ -119,7 +143,8 @@ fn service_turn() -> Bool {
   switch_tick(now_ms())
   let info = request_info
   if http_take(edit, host_name, lab_header, info) != 0 {
-    let allowed = if info[2] != 6U ||
+    let allowed = if info[5] != 3U ||
+      info[2] != 6U ||
       Bytes::from_array(lab_header[:6]) != b"switch" {
       0
     } else if info[0] == 0x0a00020fU {
@@ -142,7 +167,10 @@ fn service_turn() -> Bool {
     )
   }
   let command = read_command()
-  if command >= 0 {
+  if command == b'F'.to_int() {
+    interrupt_next.armed = true
+    log_message(b"P6 interrupt armed\x00")
+  } else if command >= 0 {
     guard profile(command) else { return false }
     lan_sync()
     profile_done(command)
@@ -163,6 +191,17 @@ fn forward_frame(port : Int32, length : Int32) -> Bool {
       14
     }
     guard length >= header + 16 else { return false }
+    for i in 0..<6 {
+      reply_header[i] = incoming[i + 6]
+    }
+    reply_header.blit_from_bytes(6, b"\x02\x00\x00\x00\x07\x01", 0, 6)
+    if header == 18 {
+      for i in 12..<16 {
+        reply_header[i] = incoming[i]
+      }
+    }
+    reply_header[header - 2] = 8
+    reply_header[header - 1] = 0
     deliver_local(
       mask - 32,
       port,
@@ -170,6 +209,7 @@ fn forward_frame(port : Int32, length : Int32) -> Bool {
       length,
       header,
       incoming[header + 15].to_int(),
+      reply_header,
     )
     return true
   }
@@ -198,9 +238,14 @@ pub fn switch_run() -> Int32 {
       return 1
     }
   }
-  guard devices_ready() != 0 else { return 1 }
+  guard heap_allocated() == 10000 &&
+    heap_released() == 10000 &&
+    devices_ready() != 0 else {
+    return 1
+  }
   recover()
-  guard start_http() != 0 else { return 1 }
+  guard management_start() == 0 else { return 1 }
+  log_message(b"P3 ready\x00")
   while service_turn() {
     let event = read_frame(incoming, incoming.length())
     if event < 0 || (event > 0 && !forward_frame(event >> 16, event & 65535)) {

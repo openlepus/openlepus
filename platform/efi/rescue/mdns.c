@@ -9,19 +9,20 @@ static struct udp_pcb *listener;
 static ip_addr_t group, sender;
 static u16_t sender_port;
 static UINT8 datagram[1472];
-static int received;
+static int received, metadata;
 
 static void receive_mdns(void *arg, struct udp_pcb *pcb, struct pbuf *p,
                          const ip_addr_t *address, u16_t port) {
   const ip_addr_t *dst = ip_current_dest_addr();
   const struct netif *net = ip_current_netif();
   UINT16 n = p->tot_len;
-  if (!received && n >= 12 && n <= sizeof(datagram) && port &&
-      (ip_addr_eq(dst, &group) || ip_addr_eq(dst, service_address())) &&
-      ip4_addr_net_eq(address, service_address(), netif_ip4_netmask(net)) &&
-      !ip_addr_isbroadcast(address, net) &&
-      !ip_addr_eq(address, service_address()) &&
+  if (!received && n && n <= sizeof(datagram) &&
       pbuf_copy_partial(p, datagram, n, 0) == n) {
+    metadata = !!ip_addr_eq(dst, &group) |
+               (!!ip_addr_eq(dst, service_address()) << 1) |
+               (!!ip4_addr_net_eq(address, service_address(), netif_ip4_netmask(net)) << 2) |
+               (!!ip_addr_isbroadcast(address, net) << 3) |
+               (!!ip_addr_eq(address, service_address()) << 4);
     sender = *address;
     sender_port = port;
     received = n;
@@ -55,13 +56,14 @@ void mdns_close(void) {
   received = 0;
 }
 
-int mdns_take(void) {
+int mdns_take(int *info) {
+  info[0] = sender_port;
+  info[1] = metadata;
   int n = received;
   received = 0;
   return n;
 }
 void *mdns_data(void) { return datagram; }
-int mdns_port(void) { return sender_port; }
 
 void mdns_send(const void *data, int n, int multicast) {
   if (!listener || n <= 0 || n > 512)

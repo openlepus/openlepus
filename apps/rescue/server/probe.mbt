@@ -3,16 +3,6 @@
 let service_probe : @probe.Probe = @probe.Probe::new()
 
 ///|
-fn probe_receive(now : UInt32, word : UInt32) -> UInt32 {
-  service_probe.receive_word(now, word)
-}
-
-///|
-fn probe_tick(now : UInt32) -> UInt32 {
-  service_probe.tick_word(now)
-}
-
-///|
 fn probe_stop() -> Unit {
   service_probe.stop()
 }
@@ -32,14 +22,21 @@ extern "C" fn stop_transport() -> Unit = "stop_probe"
 extern "C" fn probe_failed() -> Unit = "probe_failed"
 
 ///|
+#borrow(data, stamp)
+extern "C" fn probe_input(data : Bytes, stamp : FixedArray[UInt32]) -> Bool = "probe_input"
+
+///|
 #borrow(data)
-extern "C" fn probe_input(data : FixedArray[UInt32]) -> Bool = "probe_input"
+extern "C" fn probe_send(data : Bytes, delayed : Bool) -> Bool = "probe_send"
 
 ///|
-extern "C" fn acknowledge(word : UInt32) -> Int32 = "acknowledge"
+extern "C" fn remember_sender() -> Unit = "probe_accept"
 
 ///|
-extern "C" fn probe_timer(word : UInt32) -> Unit = "probe_timer"
+extern "C" fn clear_sender() -> Unit = "probe_clear"
+
+///|
+extern "C" fn consumed() -> Unit = "probe_consumed"
 
 ///|
 let check_probe : Ref[() -> Bool] = Ref(() => true)
@@ -59,7 +56,8 @@ fn shutdown_probe() -> Unit {
 
 ///|
 fn init {
-  let data = FixedArray::make(2, 0U)
+  let data = Bytes::make(4, 0)
+  let stamp = FixedArray::make(1, 0U)
   start_services.val = () => {
     if !reset_listener() || !(check_probe.val)() {
       probe_failed()
@@ -69,9 +67,21 @@ fn init {
   }
   stop_services.val = shutdown_probe
   after_input.val = () => {
-    if probe_input(data) && acknowledge(probe_receive(data[0], data[1])) != 0 {
-      probe_reset()
+    if probe_input(data, stamp) {
+      if service_probe.receive(stamp[0], data[:]) is Some(ack) {
+        if probe_send(ack, false) {
+          remember_sender()
+        } else {
+          probe_reset()
+        }
+      }
+      consumed()
     }
   }
-  before_events.val = () => probe_timer(probe_tick(now_ms()))
+  before_events.val = () => {
+    if service_probe.tick(now_ms()) is Some(reply) {
+      ignore(probe_send(reply, true))
+      clear_sender()
+    }
+  }
 }

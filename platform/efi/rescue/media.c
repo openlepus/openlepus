@@ -11,7 +11,7 @@ enum { PAGES = 32, BLOCKS = PAGES * 4096 / 512 };
 #define SECTORS (145 * 2048)
 #endif
 
-int media_open(void) {
+int media_probe(UINT64 *geometry) {
   EFI_BOOT_SERVICES *bs = boot_services();
   EFI_GUID id = EFI_BLOCK_IO_PROTOCOL_GUID;
   EFI_HANDLE *list = NULL;
@@ -41,14 +41,14 @@ int media_open(void) {
   bs->FreePool(list);
   if (result != 1)
     return result;
-  if (disk->Media->BlockSize != 512 ||
-#ifdef OPENLEPUS_RESCUE_COMPACT
-      disk->Media->LastBlock < SECTORS - 1 ||
-#else
-      disk->Media->LastBlock != SECTORS - 1 ||
-#endif
-      disk->Media->IoAlign > 4096)
-    return 3;
+  geometry[0] = disk->Media->BlockSize;
+  geometry[1] = disk->Media->LastBlock;
+  geometry[2] = disk->Media->IoAlign;
+  return 1;
+}
+
+int media_acquire(void) {
+  EFI_BOOT_SERVICES *bs = boot_services();
   opened_id = disk->Media->MediaId;
   // Block I/O buffers must satisfy the firmware's page alignment constraints.
   if (bs->AllocatePages(AllocateAnyPages, EfiLoaderData, PAGES, &buffer))
@@ -80,29 +80,13 @@ int media_digest(unsigned lba, unsigned count, unsigned char *digest) {
 }
 #endif
 
-int media_is_blank(int first) {
-  static UINTN cursor;
-  if (first)
-    cursor = 0;
-#ifdef OPENLEPUS_RESCUE_DHCP
-  if (first)
-    return 2;
-#endif
-  for (; cursor < SECTORS; cursor += BLOCKS) {
-    UINTN pos = cursor;
-    if (disk->ReadBlocks(disk, opened_id, pos, BLOCKS * 512,
-                         (void *)buffer))
-      return -1;
-    for (UINTN i = 0; i < BLOCKS * 512 / sizeof(UINT64); i++)
-      if (((UINT64 *)buffer)[i])
-        return 0;
-#ifdef OPENLEPUS_RESCUE_DHCP
-    if ((pos + BLOCKS) % (8 * BLOCKS) == 0 && pos + BLOCKS < SECTORS) {
-      cursor += BLOCKS;
-      return 2;
-    }
-#endif
-  }
+int media_is_blank(unsigned pos) {
+  if (pos > SECTORS - BLOCKS ||
+      disk->ReadBlocks(disk, opened_id, pos, BLOCKS * 512, (void *)buffer))
+    return -1;
+  for (UINTN i = 0; i < BLOCKS * 512 / sizeof(UINT64); i++)
+    if (((UINT64 *)buffer)[i])
+      return 0;
   return 1;
 }
 

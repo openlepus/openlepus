@@ -35,16 +35,24 @@ fn lan_set(n : Int32) -> Int32 {
 }
 
 ///|
-extern "C" fn commit(n : Int32) -> Int32 = "lan_commit"
+fn commit(n : Int32) -> Int32 {
+  guard n is (1..<=3) else { return -1 }
+  store_byte(n)
+}
 
 ///|
-extern "C" fn read_saved() -> Int32 = "lan_saved"
+extern "C" fn store_byte(n : Int32) -> Int32 = "lan_commit"
+
+///|
+#borrow(bytes)
+extern "C" fn read_saved(bytes : FixedArray[Byte]) -> Int32 = "lan_saved"
 
 ///|
 fn saved() -> Int32 {
-  match read_saved() {
+  let bytes : FixedArray[Byte] = [0, 0]
+  match read_saved(bytes) {
     -2 => 1
-    n if n is (1..<=3) => n
+    1 if bytes[0] is (1..<=3) => bytes[0].to_int()
     _ => -1
   }
 }
@@ -63,7 +71,7 @@ fn ip(n : Int32) -> String {
 
 ///|
 fn now() -> Int32 {
-  value(0).to_int()
+  uptime_seconds().to_int()
 }
 
 ///|

@@ -1,5 +1,7 @@
 ///|
-extern "C" fn media_open() -> Int32 = "media_open"
+fn media_open() -> Int32 {
+  open_disk(COMPACT)
+}
 
 ///|
 extern "C" fn media_close() -> Unit = "media_close"
@@ -32,11 +34,17 @@ fn digest(start : Int32, size : Int32) -> Bytes {
 }
 
 ///|
-extern "C" fn begin_check(sector : Int32, size : Int32) -> Int32 = "stream_check"
+extern "C" fn begin_check() -> Int32 = "stream_check"
 
 ///|
-#borrow(expected)
-extern "C" fn readback(expected : Bytes) -> Int32 = "stream_readback"
+extern "C" fn readback(first : Int32, size : Int32) -> Int32 = "stream_readback"
+
+///|
+#borrow(out)
+extern "C" fn finish_check(out : FixedArray[Byte]) -> Int32 = "stream_digest"
+
+///|
+extern "C" fn free_check() -> Unit = "stream_free"
 
 ///|
 fn Stream::check_component(
@@ -45,19 +53,40 @@ fn Stream::check_component(
   size : Int32,
   expected : Bytes,
 ) -> Int32 {
+  guard size > 0 && self.cursor is Some(cursor) else { return -1 }
   let physical = if COMPACT {
+    guard size <= 16 * 1024 * 1024 else { return -1 }
     if sector == 1 {
       131072
-    } else {
+    } else if sector == self.slot {
       229376
+    } else {
+      return -1
     }
   } else {
-    sector
+    guard sector >= 0 &&
+      sector <= cursor.plan.payload / @rescue.SECTOR_BYTES &&
+      size <= cursor.plan.payload - sector * @rescue.SECTOR_BYTES else {
+      return -1
+    }
+    self.slot + sector
   }
-  let mut status = begin_check(physical, size)
-  while status == 1 {
+  let result = begin_check()
+  defer free_check()
+  guard result == 0 else { return -1 }
+  for offset = 0; offset < size; offset = offset + @rescue.BLOCK_BYTES {
     (self.pump)()
-    status = readback(expected)
+    guard readback(
+        physical + offset / @rescue.SECTOR_BYTES,
+        (size - offset).min(@rescue.BLOCK_BYTES),
+      ) ==
+      0 else {
+      return -1
+    }
   }
-  status
+  let out = FixedArray::make(32, b'\x00')
+  guard finish_check(out) == 0 && Bytes::from_array(out[:]) == expected else {
+    return -1
+  }
+  0
 }

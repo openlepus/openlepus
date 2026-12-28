@@ -1,5 +1,16 @@
 ///|
-extern "C" fn listen(port : Int32) -> Int32 = "listen_port"
+const RESCUE_ADDRESS : UInt32 = 0x0a00020fU
+
+///|
+#borrow(mac)
+extern "C" fn listen(
+  port : Int32,
+  dedicated : Bool,
+  mac : Bytes,
+  address : UInt32,
+  mask : UInt32,
+  gateway : UInt32,
+) -> Int32 = "listen_port"
 
 ///|
 #borrow(out)
@@ -248,7 +259,16 @@ fn Session::respond(self : Session) -> Unit {
 #export_name("openlepus_main")
 pub fn run() -> Int32 {
   publish(Idle, media=inspect_media())
-  let port = listen(80)
+  // Writable and local service profiles must never fall back to WAN or LAN.
+  let gateway = if platform.block_io() { 0x0a000202U } else { 0U }
+  let port = listen(
+    LISTEN_PORT,
+    interactive() || dedicated.val,
+    b"\x52\x54\x00\x00\x03\x01",
+    RESCUE_ADDRESS,
+    0xffffff00U,
+    gateway,
+  )
   guard port > 0 else { abort("listen") }
   (start_services.val)()
   defer (stop_services.val)()
@@ -281,10 +301,13 @@ pub fn run() -> Int32 {
 
 ///|
 fn scan_blank() -> Int32 {
-  let mut status = blank_step(true)
-  while status == 2 {
-    pump_network()
-    status = blank_step(false)
+  let sectors = @rescue.BLOCK_BYTES / @rescue.SECTOR_BYTES
+  for pos = 0; pos < @rescue.DIRECT_SECTORS; pos = pos + sectors {
+    if dedicated.val && pos % (8 * sectors) == 0 {
+      pump_network()
+    }
+    let status = blank_step(pos)
+    guard status == 1 else { return status }
   }
-  status
+  1
 }

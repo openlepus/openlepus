@@ -17,10 +17,23 @@ extern "C" fn read_frame(
 extern "C" fn send_frame(data : Bytes, size : Int32) -> Int32 = "dhcp_send"
 
 ///|
-extern "C" fn seconds() -> UInt64 = "dhcp_seconds"
+#borrow(sample)
+extern "C" fn sample_ticks(sample : FixedArray[UInt64]) -> Unit = "sample_ticks"
 
 ///|
-extern "C" fn milliseconds() -> UInt64 = "dhcp_millis"
+let ticks : FixedArray[UInt64] = FixedArray::make(2, 0UL)
+
+///|
+fn seconds() -> UInt64 {
+  sample_ticks(ticks)
+  ticks[0] / ticks[1]
+}
+
+///|
+fn milliseconds() -> UInt64 {
+  sample_ticks(ticks)
+  ticks[0] / (ticks[1] / 1000UL)
+}
 
 ///|
 fn frame_bytes(input : Frame, size : Int32) -> Bytes {
@@ -28,9 +41,6 @@ fn frame_bytes(input : Frame, size : Int32) -> Bytes {
   ignore(read_frame(scratch, input, size.to_uint64()))
   Bytes::from_array(scratch[:])
 }
-
-///|
-const RESCUE_ADDRESS : UInt32 = 0x0a00020fU
 
 ///|
 let address_service : Ref[@dhcp.Engine?] = Ref(None)
@@ -204,6 +214,7 @@ let poll_resolver : Ref[() -> Unit] = Ref(() => ())
 
 ///|
 fn init {
+  dedicated.val = true
   let previous = Ref(0UL)
   let now = Ref(0UL)
   start_services.val = () => {

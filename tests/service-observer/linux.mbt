@@ -32,7 +32,31 @@ fn access(path : Bytes, mode : Int32) -> Int32 {
 }
 
 ///|
-extern "C" fn wan_addresses() -> Int32 = "mc_wan_addresses"
+#borrow(name, out)
+extern "C" fn wan_snapshot(
+  name : Bytes,
+  out : FixedArray[UInt32],
+  cap : Int32,
+) -> Int32 = "mc_wan_addresses"
+
+///|
+fn wan_addresses() -> Int32 {
+  for cap = 16; ; cap = cap * 2 {
+    let out = FixedArray::make(cap, 0U)
+    let n = wan_snapshot(b"eth1\x00", out, cap)
+    if n == -2 && cap < 65536 {
+      continue
+    }
+    guard n >= 0 else { return -1 }
+    for i = 0; i < n; i = i + 2 {
+      let a = out[i]
+      println(
+        "owner: wan inet \{a >> 24}.\{(a >> 16) & 255U}.\{(a >> 8) & 255U}.\{a & 255U}/\{out[i+1].popcnt()}",
+      )
+    }
+    return 0
+  }
+}
 
 ///|
 extern "C" fn pidfd(pid : Int32) -> Int32 = "mc_pidfd"
@@ -52,4 +76,4 @@ extern "C" fn duplicate_owner(path : Bytes) -> Int32 = "mc_duplicate_owner"
 
 ///|
 #borrow(line)
-extern "C" fn action(line : Bytes) -> Int32 = "mc_action"
+extern "C" fn action(line : Bytes, size : Int32) -> Int32 = "mc_action"

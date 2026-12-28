@@ -10,6 +10,7 @@ pub struct Stream {
   mut progress : Int32?
   priv pump : () -> Unit
   priv length : Int32
+  priv mut written : Int32
   priv mut used : Int32
   priv mut needed : Int32
   priv mut cursor : @rescue.StreamCursor?
@@ -30,6 +31,7 @@ pub fn Stream::new(
     receipt_attempted: false,
     progress: None,
     length,
+    written: 0,
     used: 0,
     needed: @rescue.SIGNED_HEADER_BYTES,
     cursor: None,
@@ -105,11 +107,15 @@ fn Stream::advance(self : Stream) -> Int32 {
     is Some(offset) else {
     return 2
   }
+  // Authentication advances the input cursor. Only durable writes advance
+  // the publication gate, including when a readback or flush fails.
+  guard offset == self.written && self.used <= cursor.plan.payload - offset else {
+    return 5
+  }
   let status = self.store_chunk(offset)
   guard status == 0 else { return status }
-  self.progress = Some(
-    @rescue.write_percent(offset + self.used, cursor.plan.payload),
-  )
+  self.written += self.used
+  self.progress = Some(@rescue.write_percent(self.written, cursor.plan.payload))
   self.used = 0
   self.needed = cursor.needed()
   0
@@ -141,6 +147,7 @@ pub fn Stream::finish(self : Stream, verified : () -> Bool) -> Int32 {
   guard self.opened &&
     self.cursor is Some(cursor) &&
     cursor.needed() == 0 &&
+    self.written == cursor.plan.payload &&
     self.used == 0 else {
     return 2
   }

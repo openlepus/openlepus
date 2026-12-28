@@ -5,6 +5,7 @@
 #include <fcntl.h>
 #include <stdint.h>
 #include <stdlib.h>
+#include <string.h>
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
@@ -22,7 +23,7 @@ long boot_us(void) {
   return t.tv_sec * 1000000L + t.tv_nsec / 1000;
 }
 
-int guest_pids(int *out, int cap) {
+int guest_pids(char *out, int cap) {
   DIR *dir = opendir("/proc");
   if (!dir) return -1;
   int n = 0;
@@ -33,10 +34,10 @@ int guest_pids(int *out, int cap) {
       if (errno) n = -1;
       break;
     }
-    int pid = atoi(entry->d_name);
-    if (pid <= 0) continue;
-    if (n == cap) { n = -1; break; }
-    out[n++] = pid;
+    size_t size = strlen(entry->d_name) + 1;
+    if (size > (size_t)(cap - n)) { n = -1; break; }
+    memcpy(out + n, entry->d_name, size);
+    n += size;
   }
   closedir(dir);
   return n;

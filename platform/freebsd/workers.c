@@ -38,12 +38,11 @@ int open_link(void) {
   }
   return fd;
 }
-int inject(int fd, unsigned char *data) {
-  int n = Moonbit_array_length(data);
-  if (write(fd, data, n) == n)
-    return 0;
-  perror("write");
-  return -1;
+// Report a failed native write before any runtime call can change errno.
+int64_t inject(int fd, const unsigned char *data, int n) {
+  ssize_t result = write(fd, data, n);
+  if (result != n) perror("write");
+  return result;
 }
 int drain(int fd, unsigned char *out) {
   unsigned char buf[4096] __attribute__((aligned(8)));
@@ -51,11 +50,13 @@ int drain(int fd, unsigned char *out) {
   if (n < 0)
     return errno == EAGAIN ? 0 : -1;
   struct bpf_hdr *h = (void *)buf;
-  if (n < (int)sizeof(*h) || h->bh_caplen != 42 || h->bh_hdrlen + 42 > n ||
-      BPF_WORDALIGN(h->bh_hdrlen + 42) < (size_t)n)
+  if (n < (int)sizeof(*h) || !h->bh_caplen || h->bh_hdrlen > n ||
+      h->bh_caplen > (unsigned)(n - h->bh_hdrlen) ||
+      h->bh_caplen > Moonbit_array_length(out) ||
+      BPF_WORDALIGN(h->bh_hdrlen + h->bh_caplen) < (size_t)n)
     return -1;
-  memcpy(out, buf + h->bh_hdrlen, 42);
-  return 1;
+  memcpy(out, buf + h->bh_hdrlen, h->bh_caplen);
+  return h->bh_caplen;
 }
 int save(const char *path, unsigned char *data) {
   int fd = open("/run/next", O_CREAT | O_TRUNC | O_WRONLY, 0600),
@@ -70,11 +71,12 @@ int save(const char *path, unsigned char *data) {
 int load_archive(const char *path, unsigned char *data) {
   int fd = open(path, O_RDONLY);
   if (fd < 0)
-    return errno == ENOENT ? 0 : -1;
+    return -errno;
   int capacity = Moonbit_array_length(data);
   int n = read(fd, data, capacity);
+  if (n < 0) n = -errno;
   close(fd);
-  return n > 0 && n < capacity ? n : -1;
+  return n;
 }
 // /run is a fresh tmpfs. The controller starts one DHCP worker at a time.
 int boot_id(unsigned char *dst) {

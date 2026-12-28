@@ -22,7 +22,7 @@
 #include <unistd.h>
 
 #define STATE "/run/openlepus"
-int lan_saved(void) {
+int lan_saved(unsigned char *bytes) {
   if (mkdir(STATE, 0700) && errno != EEXIST)
     return -1;
   // Keep the directory descriptor locked for the process lifetime.
@@ -34,14 +34,12 @@ int lan_saved(void) {
   FILE *f = fopen(STATE "/confirmed", "r");
   if (!f)
     return errno == ENOENT ? -2 : -1;
-  int n = fgetc(f);
-  int valid = n != EOF && fgetc(f) == EOF && !ferror(f);
+  int n = fread(bytes, 1, 2, f);
+  if (ferror(f)) n = -1;
   fclose(f);
-  return valid ? n : -1;
+  return n;
 }
 int lan_commit(int n) {
-  if (n < 1 || n > 3)
-    return -1;
   FILE *f = fopen(STATE "/next", "w");
   if (!f)
     return -1;
@@ -51,34 +49,33 @@ int lan_commit(int n) {
   return rename(STATE "/next", STATE "/confirmed");
 }
 
-uint64_t bsd_value(int i) {
+void bsd_sample(uint64_t *out) {
   struct timespec t = {0};
   uint64_t bytes = 0;
-  uint32_t pages = 0;
-  size_t size = 8;
-  if (i == 0) {
-    clock_gettime(CLOCK_UPTIME, &t);
-    return t.tv_sec;
-  }
-  if (i == 1) {
-    sysctlbyname("hw.physmem", &bytes, &size, 0, 0);
-    return bytes;
-  }
-  size = 4;
-  if (i == 4) return getpagesize();
-  sysctlbyname(i == 2 ? "vm.stats.vm.v_free_count" : "vm.stats.vm.v_inactive_count",
-               &pages, &size, 0, 0);
-  return pages;
+  uint32_t free_pages = 0, inactive = 0;
+  size_t size = sizeof bytes;
+  clock_gettime(CLOCK_UPTIME, &t);
+  sysctlbyname("hw.physmem", &bytes, &size, 0, 0);
+  size = sizeof free_pages;
+  sysctlbyname("vm.stats.vm.v_free_count", &free_pages, &size, 0, 0);
+  size = sizeof inactive;
+  sysctlbyname("vm.stats.vm.v_inactive_count", &inactive, &size, 0, 0);
+  out[0] = t.tv_sec;
+  out[1] = bytes;
+  out[2] = free_pages;
+  out[3] = inactive;
+  out[4] = getpagesize();
 }
-int lan_snapshot(uint32_t *pair) {
+int lan_snapshot(const char *name, uint32_t *pair) {
   struct ifaddrs *h;
   if (getifaddrs(&h))
     return -1;
   int n = 0;
   for (struct ifaddrs *p = h; p; p = p->ifa_next)
     if (p->ifa_addr && p->ifa_addr->sa_family == AF_INET &&
-        !strcmp(p->ifa_name, "vtnet0")) {
-      if (!p->ifa_netmask || n) {
+        !strcmp(p->ifa_name, name)) {
+      if (n) { n = 2; break; }
+      if (!p->ifa_netmask) {
         n = -1;
         break;
       }

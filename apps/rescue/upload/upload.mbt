@@ -1,5 +1,5 @@
 ///|
-extern "C" fn reserve(length : Int32) -> Int32 = "reserve_upload"
+extern "C" fn reserve() -> Int32 = "reserve_upload"
 
 ///|
 let current : Ref[@installer.Stream?] = { val: None, }
@@ -33,7 +33,11 @@ fn interactive() -> Bool {
 
 ///|
 fn begin_upload(action : @rescue.Operation, length : Int32) -> Int32 {
-  let result = reserve(length)
+  guard length >= @rescue.SIGNED_HEADER_BYTES + 2 * @rescue.SECTOR_BYTES &&
+    length <= @rescue.MAX_PACKAGE_BYTES else {
+    return -1
+  }
+  let result = reserve()
   if result == 0 {
     current.val = Some(@installer.Stream::new(action, length, install_turn))
     publish(Receiving)

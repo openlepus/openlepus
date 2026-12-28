@@ -30,15 +30,13 @@ long router_uptime(void) {
   clock_gettime(CLOCK_UPTIME, &t);
   return t.tv_sec;
 }
-int role_id(void) {
-  const char *r = getenv("ROLE");
-  role = r ? atoi(r) : 0;
+void role_id(int id) {
+  role = id;
   if (role < 1 || role > 3)
     exit(2);
   signal(SIGPIPE, SIG_IGN);
   fprintf(stderr, "START %s pid=%d uid=%d t=%ld\n", names[role], getpid(),
           getuid(), router_uptime());
-  return role;
 }
 int drop_priv(void) {
   if (setgroups(0, NULL) || setgid(WORKER) || setuid(WORKER) ||
@@ -78,8 +76,8 @@ static int record(const char *path, int publish) {
 }
 
 // Called once after binding to the LAN and before dropping privileges.
-int web_register(const char *addr) {
-  if (!trusted_dir() || role != 1 || strcmp(addr, "vtnet0"))
+int web_register(void) {
+  if (!trusted_dir() || role != 1)
     return -1;
   return record(locks[1], 1);
 }

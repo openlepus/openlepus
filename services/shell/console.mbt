@@ -1,6 +1,8 @@
 ///|
-#borrow(names)
-extern "C" fn console_names(names : FixedArray[Byte]) -> Int32 = "openlepus_console_names"
+extern "C" fn effective_uid() -> UInt32 = "geteuid"
+
+///|
+extern "C" fn parent_pid() -> Int32 = "getppid"
 
 ///|
 extern "C" fn attach_console(kind : Int32) -> Int32 = "openlepus_shell_console"
@@ -24,10 +26,15 @@ fn console_kind(names : BytesView) -> Int32 {
 
 ///|
 fn native_console() -> Int32 {
-  let names = FixedArray::make(127, b'\x00')
-  let n = console_names(names)
+  guard effective_uid() == 0U && parent_pid() == 1 else { return -1 }
+  let names = Bytes::make(127, 0)
+  let n = read_bounded(
+    b"/sys/devices/virtual/tty/console/active\x00",
+    names,
+    names.length(),
+  )
   guard n > 0 && n < names.length() else { return -1 }
-  attach_console(console_kind(Bytes::from_array(names[:n])))
+  attach_console(console_kind(names[:n]))
 }
 
 ///|

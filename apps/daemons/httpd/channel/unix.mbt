@@ -14,10 +14,6 @@ extern "C" fn dial() -> Int32 = "web_connect"
 fn descriptor(value : Int32) -> @types.Fd = "%identity"
 
 ///|
-#borrow(address)
-extern "C" fn register(address : Bytes) -> Int32 = "web_register"
-
-///|
 extern "C" fn close_fd(fd : Int32) -> Int32 = "close"
 
 ///|
@@ -34,7 +30,8 @@ fn same_binding(expected : Bytes, observed : Bytes) -> Bool {
 
 ///|
 pub fn publish(address : String) -> Int32 raise {
-  let fd = register(@utf8.encode(address) + b"\x00")
+  let bytes = @utf8.encode(address)
+  let fd = register(bytes)
   guard fd >= 0 else { fail("cannot publish HTTPS worker") }
   fd
 }

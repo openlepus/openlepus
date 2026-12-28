@@ -20,22 +20,27 @@ static EFI_STATUS read_blocks(UINTN lba, UINTN bytes, void *dst) {
     return disk->ReadBlocks(disk, disk->Media->MediaId, lba, bytes, dst);
 }
 
-int disk_word(int sector, int word) {
-    if ((unsigned)word >= 128 || read_blocks(sector, 512, header)) return -1;
-    return header[word];
+// The heap-free loader keeps one aligned sector until the next read.
+// AArch64 UEFI is little endian. Fetch both lengths without a second I/O.
+int read_header(unsigned sector) {
+    if (read_blocks(sector, sizeof header, header)) return -1;
+    return header[0];
 }
 
-int consume_trial(void) {
-    header[0] = 0;
-    return disk->WriteBlocks(disk, disk->Media->MediaId, 9, 512, header) ||
+UINT64 header_lengths(void) {
+    return header[1] | ((UINT64)header[2] << 32);
+}
+
+int write_trial(UINT32 word) {
+    header[0] = word;
+    return disk->WriteBlocks(disk, disk->Media->MediaId, 9, sizeof header, header) ||
            disk->FlushBlocks(disk);
 }
 
 static EFI_GUID loaded_id = EFI_LOADED_IMAGE_PROTOCOL_GUID;
 
-int start_linux(int slot, int trial, int sector, int kernel, int archive) {
+int start_linux(int selected, int trial, int sector, int kernel, int archive) {
     static CHAR16 mark[] = SLOT_MARK L"A\r\n";
-    CHAR16 selected = slot == 2 ? 'R' : 'A' + slot;
     mark[TEXT_LEN(SLOT_MARK)] = selected;
     console->OutputString(console, mark);
     EFI_PHYSICAL_ADDRESS addr = 0;
@@ -51,7 +56,7 @@ int start_linux(int slot, int trial, int sector, int kernel, int archive) {
     if (status) return 4;
     static CHAR16 options[] = TRIAL_ARGS L"0" SLOT_TABLE;
     options[TEXT_LEN(SLOT_ARGS)] = selected;
-    options[TEXT_LEN(TRIAL_ARGS)] = '0' + trial;
+    options[TEXT_LEN(TRIAL_ARGS)] = trial;
     if (slot_table(options + TEXT_LEN(TRIAL_ARGS L"0" SLOT_ROOT), sector + blocks, archive) &&
         !bs->HandleProtocol(child, &loaded_id, (void **)&image)) {
         image->LoadOptions = options;

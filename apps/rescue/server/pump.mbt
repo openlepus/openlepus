@@ -1,6 +1,9 @@
 ///|
 /// Optional profiles install MoonBit handlers at initialization. Only the
 /// outer HTTP loop selects a request, including during long media scans.
+let dedicated : Ref[Bool] = Ref(false)
+
+///|
 let start_services : Ref[() -> Unit] = Ref(() => ())
 
 ///|
@@ -60,7 +63,13 @@ fn pump_network() -> Unit {
 fn poll_network(peers : FixedArray[UInt32]) -> Bool {
   guard begin_poll() == 0 else { return false }
   pump_network()
-  poll_peers(peers, peers.length()) == 0
+  let now = now_ms()
+  guard poll_peers(peers, peers.length()) == 0 else { return false }
+  for i = 0; i < peers.length(); i = i + 3 {
+    peers[i] = now - peers[i]
+    peers[i + 1] = now - peers[i + 1]
+  }
+  true
 }
 
 ///|

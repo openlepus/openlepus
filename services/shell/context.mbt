@@ -1,6 +1,6 @@
 ///|
 #borrow(path, out)
-extern "C" fn read_context(
+extern "C" fn read_bounded(
   path : Bytes,
   out : Bytes,
   capacity : Int32,
@@ -10,7 +10,7 @@ extern "C" fn read_context(
 /// This file contains public observation context only, never authentication.
 fn load_context() -> Unit raise {
   let bytes = Bytes::make(2049, 0)
-  let size = read_context(
+  let size = read_bounded(
     b"/run/lepus-console-context\x00",
     bytes,
     bytes.length(),

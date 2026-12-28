@@ -1,5 +1,24 @@
 ///|
-extern "C" fn fixture_open() -> Int32 = "openlepus_probe_fixture_open"
+extern "C" fn mount_devices() -> Int32 = "openlepus_probe_fixture_mount"
+
+///|
+extern "C" fn usleep(us : UInt32) -> Int32 = "usleep"
+
+///|
+fn fixture_open() -> Int32 {
+  guard mount_devices() == 0 else { return -1 }
+  for _ in 0..<50 {
+    let fd = try_open()
+    if fd >= 0 {
+      return fd
+    }
+    ignore(usleep(100000U))
+  }
+  -1
+}
+
+///|
+extern "C" fn try_open() -> Int32 = "openlepus_probe_fixture_open"
 
 ///|
 extern "C" fn reboot(command : Int32) -> Int32 = "reboot"

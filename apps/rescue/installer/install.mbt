@@ -1,17 +1,49 @@
 ///|
-extern "C" fn begin_prepare(
-  mode : Int32,
+extern "C" fn bind_target(
   slot : Int32,
   prefix : Int32,
   payload : Int32,
-) -> Int32 = "prepare_target"
+) -> Int32 = "bind_target"
 
 ///|
+extern "C" fn match_device() -> Int32 = "match_device"
+
+///|
+extern "C" fn match_receipt() -> Int32 = "match_receipt"
+
+///|
+fn begin_prepare(
+  action : @rescue.Operation,
+  slot : Int32,
+  prefix : Int32,
+  payload : Int32,
+) -> Int32 {
+  guard bind_target(slot, prefix, payload) == 0 else { return -1 }
+  match action {
+    Repair => match_device()
+    Install =>
+      match match_receipt() {
+        0 => 1
+        1 => 2
+        _ => -1
+      }
+  }
+}
+
+///|
+extern "C" fn scan_accept() -> Unit = "scan_accept"
+
+///|
+let scan_digest : FixedArray[Byte] = FixedArray::make(32, 0)
+
+///|
+#borrow(out)
 extern "C" fn scan_block(
   sector : Int32,
   count : Int32,
   source : Int32,
   offset : Int32,
+  out : FixedArray[Byte],
 ) -> Int32 = "media_scan_block"
 
 ///|
@@ -45,7 +77,17 @@ fn ScanSource::check(
     Image => 6
     SignedBlock => 7
   }
-  scan_block(pos, count, id, offset) == 0
+  match scan_block(pos, count, id, offset, scan_digest) {
+    0 => ()
+    1 =>
+      if !(self is SignedBlock) ||
+        staged(offset, 32) != Bytes::from_array(scan_digest[:]) {
+        return false
+      }
+    _ => return false
+  }
+  scan_accept()
+  true
 }
 
 ///|
@@ -111,17 +153,22 @@ fn finish_scan(
 }
 
 ///|
-fn prepare(mode : Int32, size : Int32) -> Int32 {
+fn prepare(mode : @rescue.Operation, size : Int32) -> Int32 {
   finish_scan(begin_prepare(mode, 0, 0, 0), size, false, () => ())
 }
 
 ///|
-/// Operation identifiers in platform/efi/rescue/install.c and the media fixture.
-fn operation_id(operation : @rescue.Operation) -> Int32 {
-  match operation {
-    Install => 1
-    Repair => 2
+extern "C" fn store_image(lba : Int32, offset : Int32, size : Int32) -> Int32 = "store_image"
+
+///|
+fn store_payload(slot : Int32, size : Int32) -> Bool {
+  guard size > 0 && size % @rescue.SECTOR_BYTES == 0 else { return false }
+  for offset = 0; offset < size; offset = offset + @rescue.BLOCK_BYTES {
+    guard store_image(slot, offset, @rescue.block_size(size, offset)) == 0 else {
+      return false
+    }
   }
+  true
 }
 
 ///|
@@ -136,7 +183,7 @@ fn store(part : @rescue.WriteStep, slot : Int32, size : Int32) -> Bool {
     Receipt => (1, @rescue.RECEIPT_SECTOR, sector)
     Identity => (2, 128, 65536)
     Filesystems => (3, 2048, 48 * 1024 * 1024)
-    Image => (4, slot, size)
+    Image => return store_payload(slot, size)
     Marker => (5, @rescue.LAYOUT_SECTOR, sector)
     PartitionTable => (6, 0, sector)
     Activate => (7, @rescue.CONFIRMED_SECTOR, sector)
@@ -224,13 +271,13 @@ pub fn apply(
   defer media_close()
   let size = length - @rescue.SIGNATURE_BYTES
   if operation == Install {
-    guard prepare(operation_id(operation), size) == 0 else { return 4 }
+    guard prepare(operation, size) == 0 else { return 4 }
     guard verified() else { return 5 }
     guard commit(operation, @rescue.SLOT_A_SECTOR, Some(size)) else { return 5 }
   } else {
     let next = repair_target()
     guard next != 0 else { return 4 }
-    guard prepare(operation_id(operation), size) == 0 else { return 4 }
+    guard prepare(operation, size) == 0 else { return 4 }
     guard verified() else { return 5 }
     guard commit(operation, next, Some(size)) else { return 5 }
   }

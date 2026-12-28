@@ -33,9 +33,9 @@ int openlepus_diagnostic_read(const char *path, unsigned char *out, int cap) {
   return err ? -err : used;
 }
 
-// At most 256 Linux names (255 bytes plus newline) and one lookahead.
+// Pack raw NUL-delimited names and look ahead once at the caller limit.
 // Byte zero is the truncation flag. The result includes this byte.
-int openlepus_proc_list(const char *path, unsigned char *out, int cap) {
+int openlepus_proc_list(const char *path, unsigned char *out, int cap, int limit) {
   struct open_how how = {
     .flags = O_RDONLY | O_CLOEXEC | O_NONBLOCK | O_DIRECTORY,
     .resolve = RESOLVE_NO_SYMLINKS
@@ -61,18 +61,18 @@ int openlepus_proc_list(const char *path, unsigned char *out, int cap) {
     }
     const char *name = entry->d_name;
     if (!strcmp(name, ".") || !strcmp(name, "..")) continue;
-    if (count++ == 256) {
+    if (count++ == limit) {
       out[0] = 1;
       break;
     }
     size_t n = strlen(name);
-    if (n >= (size_t)(cap - used) || strchr(name, '\n')) {
+    if (n >= (size_t)(cap - used)) {
       used = -EOVERFLOW;
       break;
     }
     memcpy(out + used, name, n);
     used += n;
-    out[used++] = '\n';
+    out[used++] = 0;
   }
   closedir(dir);
   return used;

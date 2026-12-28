@@ -49,6 +49,7 @@ let publisher : Ref[Int32?] = Ref(None)
 
 ///|
 fn claim_sender() -> Bool {
+  guard parent_pid() == 1 else { return false }
   let fd = seal_sender()
   guard fd >= 0 else { return false }
   publisher.val = Some(fd)

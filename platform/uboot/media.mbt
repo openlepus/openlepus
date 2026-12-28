@@ -15,7 +15,7 @@ fn sector(_lba : Int32, _buf : FixedArray[Byte]) -> Int32 {
 }
 
 ///|
-fn blank_step(_first : Bool) -> Int32 {
+fn blank_step(_sector : Int32) -> Int32 {
   -1
 }
 

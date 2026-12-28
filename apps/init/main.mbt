@@ -484,7 +484,39 @@ fn supervise(
 }
 
 ///|
-extern "C" fn runtime_dirs() -> Int32 = "openlepus_runtime_dirs"
+#borrow(source, target, kind, data)
+extern "C" fn mount_raw(
+  source : Bytes,
+  target : Bytes,
+  kind : Bytes,
+  flags : UInt64,
+  data : Bytes?,
+) -> Int32 = "mount"
+
+///|
+extern "C" fn squash_root() -> Int32 = "openlepus_squash_root"
+
+///|
+#borrow(path)
+extern "C" fn mkdir(path : Bytes, mode : Int32) -> Int32 = "mkdir"
+
+///|
+fn runtime_dirs() -> Int32 {
+  match squash_root() {
+    0 => return 0
+    1 => ()
+    err => return -err
+  }
+  let fs = b"tmpfs\x00"
+  let flags = 14UL // MS_NOSUID | MS_NODEV | MS_NOEXEC
+  if mount_raw(fs, b"/run\x00", fs, flags, Some(b"mode=0755\x00")) != 0 ||
+    mkdir(b"/run/wifi\x00", 0o700) != 0 ||
+    mount_raw(fs, b"/tmp\x00", fs, flags, Some(b"mode=1777\x00")) != 0 {
+    @linux.last_errno()
+  } else {
+    0
+  }
+}
 
 ///|
 fn start(

@@ -5,14 +5,12 @@
 #include <time.h>
 #include <unistd.h>
 
-int openlepus_probe_fixture_open(void) {
+int openlepus_probe_fixture_mount(void) {
   if (getpid() != 1) return -1;
   if (mount("devtmpfs", "/dev", "devtmpfs", 0, 0) && errno != EBUSY) return -1;
-  for (int i = 0; i < 50; i++) {
-    int fd = open("/dev/vda", O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
-    if (fd >= 0) return fd;
-    struct timespec delay = {0, 100000000};
-    nanosleep(&delay, 0);
-  }
-  return -1;
+  return 0;
+}
+
+int openlepus_probe_fixture_open(void) {
+  return open("/dev/vda", O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
 }

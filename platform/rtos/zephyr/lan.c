@@ -13,13 +13,11 @@ static struct net_if *lan;
 static uint8_t mac[] = {2, 0, 0, 0, 7, 1};
 static struct in_addr addresses[4];
 static struct in_addr mask = {.s4_addr = {255, 255, 255, 0}};
-static int vlans[4];
 static struct {
   const struct device *dev;
   int port;
   bool tagged;
-  uint8_t vlan[4];
-  uint8_t mac[6];
+  uint8_t header[18];
 } peers[4][256];
 
 static void init(struct net_if *iface) {
@@ -62,18 +60,14 @@ static int output(const struct device *dev, struct net_pkt *pkt) {
           memcmp(frame + 26, address, 4) || memcmp(frame + 30, address, 3) ||
           port < 1 || port > 5 || !(allowed[i][!!tag] & (1u << port)))
         continue;
-      memcpy(frame, peers[i][host].mac, 6);
-      memcpy(frame + 6, mac, 6);
-      frame[12] = 8;
-      frame[13] = 0;
       if (len < 46)
         memset(frame + 14 + len, 0, 46 - len);
       len = MAX(60, 14 + len);
       if (tag) {
-        memmove(frame + 16, frame + 12, len - 12);
-        memcpy(frame + 12, peers[i][host].vlan, 4);
+        memmove(frame + 18, frame + 14, len - 14);
         len += 4;
       }
+      memcpy(frame, peers[i][host].header, tag ? 18 : 14);
       rc = transmit(peers[i][host].dev, frame, len);
       break;
     }
@@ -86,11 +80,6 @@ NET_DEVICE_INIT(lan_device, "switch_lan", NULL, NULL, NULL, NULL,
                 CONFIG_KERNEL_INIT_PRIORITY_DEFAULT, &api, DUMMY_L2,
                 NET_L2_GET_CTX_TYPE(DUMMY_L2), 1500);
 
-int lan_matches(int i, int ip, int vlan) {
-  return i >= 0 && i < 4 && ntohl(addresses[i].s_addr) == (uint32_t)ip &&
-         vlans[i] == vlan;
-}
-
 int64_t lan_send(const uint8_t *data, int len) {
   const struct device *uplink = DEVICE_DT_GET(DT_NODELABEL(port_a));
   if (len <= 0 || len > 1518 || transmit(uplink, data, len))
@@ -99,19 +88,17 @@ int64_t lan_send(const uint8_t *data, int len) {
 }
 
 // The switch lock covers the entire refresh, including peer invalidation.
-void lan_update(int i, uint32_t address, int vlan, unsigned access, unsigned tagged) {
+uint32_t lan_update(int i, uint32_t address, int invalidate, unsigned access, unsigned tagged) {
   if (i < 0 || i >= 4)
-    return;
+    return 0;
   allowed[i][0] = access;
   allowed[i][1] = tagged;
   uint32_t ip = htonl(address);
   struct in_addr *addr = &addresses[i];
-  if (vlans[i] == vlan && addr->s_addr == ip)
-    return;
-  memset(peers[i], 0, sizeof(peers[i]));
-  vlans[i] = vlan;
+  if (invalidate)
+    memset(peers[i], 0, sizeof(peers[i]));
   if (addr->s_addr == ip)
-    return;
+    return address;
   if (addr->s_addr)
     net_if_ipv4_addr_rm(lan, addr);
   addr->s_addr = ip;
@@ -120,10 +107,12 @@ void lan_update(int i, uint32_t address, int vlan, unsigned access, unsigned tag
     printk("FAIL LAN address\n");
     addr->s_addr = 0;
   }
+  return ntohl(addr->s_addr);
 }
 
 void lan_ingress(int slot, const struct device *dev, int port,
-                 const uint8_t *frame, size_t len, int hdr, int host) {
+                 const uint8_t *frame, size_t len, int hdr, int host,
+                 const uint8_t *reply) {
   if ((hdr != 14 && hdr != 18) || len < (size_t)hdr || (unsigned)host >= 256)
     return;
   struct net_pkt *pkt =
@@ -133,9 +122,7 @@ void lan_ingress(int slot, const struct device *dev, int port,
   peers[slot][host].dev = dev;
   peers[slot][host].port = port;
   peers[slot][host].tagged = hdr == 18;
-  if (hdr == 18)
-    memcpy(peers[slot][host].vlan, frame + 12, 4);
-  memcpy(peers[slot][host].mac, frame + 6, 6);
+  memcpy(peers[slot][host].header, reply, hdr);
   if (net_pkt_write(pkt, frame + hdr, len - hdr)) {
     net_pkt_unref(pkt);
     return;

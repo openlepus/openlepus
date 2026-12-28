@@ -18,7 +18,22 @@ fn write_record(lba : Int32, record : Bytes) -> Int32 {
 }
 
 ///|
-extern "C" fn write_chunk(lba : Int32, pos : Int32, count : Int32) -> Int32 = "compact_write"
+extern "C" fn compact_chunk(
+  lba : Int32,
+  pos : Int32,
+  count : Int32,
+  commit : Bool,
+) -> Int32 = "compact_write"
+
+///|
+// No pump between inspecting and writing this authenticated block.
+fn write_chunk(lba : Int32, pos : Int32, count : Int32) -> Int32 {
+  match compact_chunk(lba, pos, count, false) {
+    0 => 0
+    1 => compact_chunk(lba, pos, count, true)
+    _ => -1
+  }
+}
 
 ///|
 fn read_record(lba : Int32) -> Bytes {

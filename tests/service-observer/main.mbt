@@ -81,7 +81,10 @@ fn Layout::execute(self : Layout, line : Bytes) -> Bool {
   let cmd = match self.profile.command(line) {
     None => return false
     Some(Reboot) => return signal(1, 2) == 0 // SIGINT
-    Some(Intent) => return action(line + b"\x00") == 0
+    Some(Intent) => {
+      let record = line + b"\n"
+      return action(record, record.length()) == 0
+    }
     Some(cmd) => cmd
   }
   let end = @proc.now() + (if cmd is Snapshot(_) { 500000L } else { 5000000L })
