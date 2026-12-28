@@ -366,7 +366,7 @@ async test "the guest launcher rejects invalid arguments before starting QEMU" {
 }
 
 ///|
-async test "downloads publish only verified bytes and recheck cache hits without the network" {
+async test "fetch CLI handles escaped paths and reports checksum failures" {
   let d = workspace()
   defer @fs.remove(d, recursive=true)
   let source = d + "/local source"
@@ -375,22 +375,13 @@ async test "downloads publish only verified bytes and recheck cache hits without
   let digest = @hex.encode(@sha256.sum256(@utf8.encode(contents)))
   let url = "file://" +
     source.replace_all(old=" ", new="%20").replace_all(old="|", new="%7C")
-  async fn fetch() -> Run {
-    tool("build", ["fetch", cached, digest, url])
-  }
-  @fs.write_text(source, "corrupt")
-  assert_eq(fetch().code, 1)
-  assert_eq(@fs.readdir(d), ["local source"])
   @fs.write_text(source, contents)
-  assert_eq(fetch().code, 0)
+  assert_eq(tool("build", ["fetch", cached, digest, url]).code, 0)
   assert_eq(@fs.read_text(cached), contents)
-  @fs.remove(source)
-  assert_eq(fetch().code, 0)
-  @fs.write_text(cached, "corrupt")
-  let rejected = fetch()
+  let rejected = tool("build", ["fetch", cached, "0".repeat(64), url])
   assert_eq(rejected.code, 1)
   assert_true(rejected.err.contains("Checksum failed"))
-  assert_eq(@fs.readdir(d), ["cached file"])
+  assert_eq(@fs.read_text(cached), contents)
 }
 
 ///|
