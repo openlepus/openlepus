@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
+# The cached SDK layer can predate dependencies in this checkout.
+moon update
 export OPENLEPUS_BUILD_DIR=.local/ci-image-check
 moon version --all
 moon check --target llvm,js --deny-warn --target-dir "$OPENLEPUS_BUILD_DIR"

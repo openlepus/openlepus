@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
+# The cached SDK layer can predate dependencies in this checkout.
+moon update
 export OPENLEPUS_BUILD_DIR=.local/ci-system-image
 export OPENLEPUS_RESCUE_FIRMWARE=/usr/share/AAVMF/AAVMF_CODE.fd
 export OPENLEPUS_TEST_MODE=quick
