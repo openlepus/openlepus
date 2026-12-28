@@ -3,9 +3,7 @@ async test "UEFI answers rescue.local on the leased link over multicast" {
   if @env.get_env_var("OPENLEPUS_RESCUE_MDNS_TEST") != Some("1") {
     return
   }
-  rescue_lock.acquire()
-  defer rescue_lock.release()
-  @lab.isolated((group, dir) => {
+  @lab.isolated(topology=Exclusive, (group, dir) => {
     rescue_guest(group, dir, "rescue-dhcp-mdns-tls", "", guest => {
       let link = guest.connect()
       defer link.socket.close()

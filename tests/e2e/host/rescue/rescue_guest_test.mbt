@@ -148,10 +148,24 @@ async fn rescue_guest(
       "virtio-blk-device,drive=bad",
     ])
   }
-  let samples = []
+  let samples : Array[Map[String, Int64]] = []
+  let mut first_host : Int64? = None
+  let mut last_host = 0L
+  defer (if first_host is Some(start) && samples.length() > 1 {
+    guard samples.last().unwrap().get("ms") is Some(last) &&
+      samples[0].get("ms") is Some(first) else {
+      ()
+    }
+    let guest_ms = last - first
+    println("e2e clocks host_ms=\{last_host - start} firmware_ms=\{guest_ms}")
+  })
   let server = @lab.console(group, args, on_line=line => {
     if line.contains("RESCUE_METRICS ") {
       samples.push(counters(line))
+      last_host = @async.now()
+      if first_host is None {
+        first_host = Some(last_host)
+      }
     }
   })
   defer @async.protect_from_cancel(() => server.machine.stop())
@@ -179,21 +193,4 @@ async fn rescue_guest(
   if medium == "blank" {
     assert_true(total >= 152043520L)
   }
-}
-
-///|
-let rescue_lock : @async.Mutex = @async.Mutex()
-
-///|
-/// Keep competing cold boots off the firmware and peer clocks. Queue before
-/// starting the case deadline and release only after both guests stop.
-#callsite(autofill(loc))
-async fn isolated_rescue(
-  loc~ : SourceLoc,
-  timeout~ : Int32,
-  run : async (@async.TaskGroup, String) -> Unit,
-) -> Unit {
-  rescue_lock.acquire()
-  defer rescue_lock.release()
-  @lab.isolated(loc~, timeout~, run)
 }

@@ -169,6 +169,8 @@ async fn restart_session(group : @async.TaskGroup, dir : String) -> Unit {
 
 ///|
 async test "requested LAN restarts preserve independent DNS and DHCP clients" {
+  let release = @lab.reserve(Pair)
+  defer release()
   let dir = @fs.tmpdir(prefix="restart-lan-")
   defer @async.protect_from_cancel(() => @fs.remove(dir, recursive=true))
   @async.with_timeout(165000, () => {

@@ -11,9 +11,6 @@ let slot_a : Int32 = 49 * mib
 let slot_b : Int32 = 97 * mib
 
 ///|
-let gate : @async.Mutex = @async.Mutex()
-
-///|
 fn env(key : String) -> String {
   @env.get_env_var("OPENLEPUS_" + key).unwrap_or("")
 }

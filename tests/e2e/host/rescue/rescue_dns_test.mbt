@@ -30,7 +30,7 @@ async test "isolated firmware DNS answers only for the recovery link" {
   let base = @lab.sizes("rescue-dhcp")
   let active = @lab.sizes("rescue-dhcp-dns")
   assert_true(active.0 - base.0 <= 49152 && active.1 - base.1 <= 65536)
-  isolated_rescue(timeout=60000, (group, dir) => {
+  @lab.isolated(topology=Exclusive, timeout=60000, (group, dir) => {
     rescue_guest(group, dir, "rescue-dhcp-dns", "", guest => {
       let l = guest.connect()
       defer l.socket.close()
@@ -133,7 +133,7 @@ async test "isolated firmware DNS answers only for the recovery link" {
 ///|
 async test "two TCP clients release their slots after a partial frame and idle connection" {
   ignore(@lab.sizes("rescue-dhcp-dns-metrics"))
-  isolated_rescue(timeout=60000, (group, dir) => {
+  @lab.isolated(topology=Exclusive, timeout=60000, (group, dir) => {
     rescue_guest(group, dir, "rescue-dhcp-dns-metrics", "damaged", guest => {
       let peer = guest.peer("dns", probe=true)
       defer @async.protect_from_cancel(() => peer.machine.stop())

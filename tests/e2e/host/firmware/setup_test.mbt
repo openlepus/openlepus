@@ -4,7 +4,11 @@ async fn first_setup(locale : String, loc~ : SourceLoc) -> Unit {
   if !enabled(!install, "installed EFI guest") {
     return
   }
-  let lane = if locale == "zh-CN" { timeout_gate } else { gate }
+  let lane : @lab.Topology = if locale == "zh-CN" {
+    Background
+  } else {
+    Routing
+  }
   board(lane~, loc~, b => {
     @async.with_timeout(300000, () => {
       let router = b.boot("router")

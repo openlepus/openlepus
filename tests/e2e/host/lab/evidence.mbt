@@ -44,6 +44,7 @@ fn BootTrace::observe(self : BootTrace, line : String, now : Int64) -> Unit {
 // Task groups overlap when two tests run concurrently. Match by identity,
 // never by whichever case most recently launched a guest.
 priv struct CaseTrace {
+  mut max_lag_ms : Int64
   network : Array[NetworkTrace]
   start : Int64
   streams : Array[(String, BootTrace)]
@@ -125,6 +126,7 @@ async fn CaseTrace::save(self : CaseTrace, loc : SourceLoc) -> Unit {
   let report : Json = {
     "case": loc.to_string(),
     "elapsed_ms": elapsed.to_double(),
+    "host_timer_lag_max_ms": self.max_lag_ms.to_double(),
     "streams": streams,
     "network": self.network,
     "host_psi_some_avg10_pct": {
@@ -150,9 +152,15 @@ pub async fn observed(
   loc~ : SourceLoc,
   run : async (@async.TaskGroup) -> Unit,
 ) -> Unit {
-  let trace : CaseTrace = { start: @async.now(), streams: [], network: [], }
+  let trace : CaseTrace = {
+    max_lag_ms: 0L,
+    start: @async.now(),
+    streams: [],
+    network: [],
+  }
   defer (if @env.get_env_var("GITHUB_ACTIONS") == Some("true") ||
     @env.get_env_var("OPENLEPUS_TEST_LOG") == Some("debug") {
+    println("e2e host_timer_lag_max_ms=\{trace.max_lag_ms} \{loc}")
     for net in trace.network {
       println(
         "e2e capture vm=\{net.guest} \{net.link} \{net.status} frames=\{net.frames} events=\{net.events.length()}",
@@ -166,6 +174,17 @@ pub async fn observed(
   })
   @async.with_task_group(group => {
     active_traces.push((group, trace))
+    // Diagnostic only. Never subtract host lag from a protocol deadline.
+    group.spawn_bg(no_wait=true, () => {
+      while true {
+        let expected = @async.now() + 1000L
+        @async.sleep(1000)
+        let lag = @async.now() - expected
+        if lag > trace.max_lag_ms {
+          trace.max_lag_ms = lag
+        }
+      }
+    })
     defer active_traces.retain(pair => !physical_equal(pair.0, group))
     run(group)
   })

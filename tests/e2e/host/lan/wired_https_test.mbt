@@ -471,7 +471,7 @@ async fn negotiate(
   } else {
     "ALPN protocol: http/1.1"
   }
-  assert_true(handshake.stdout_text().contains(expected), msg=expected)
+  assert_true(negotiated(handshake.stdout_binary(), expected), msg=expected)
   args.push("-quiet")
   let tls = @lab.launch(group, "openssl", args, stderr=Collect)
   defer @async.protect_from_cancel(() => tls.stop())
@@ -521,4 +521,19 @@ async test "negotiate wired HTTPS and isolate HTTP/2 requests" {
       @async.with_timeout(12000, () => negotiate(group, port, offer))
     }
   })
+}
+
+///|
+/// OpenSSL can append binary application records after the TLS report.
+fn negotiated(output : Bytes, expected : String) -> Bool {
+  let line = @utf8.encode(expected + "\n")
+  output.has_prefix(line) || output.find(b"\n" + line) is Some(_)
+}
+
+///|
+test "ALPN reports can share stdout with binary HTTP/2 frames" {
+  let output = b"Verification: OK\nALPN protocol: h2\n---\n\x00\x00\x06\x04\x00\x00\x00\x00\x00\x00\x04\x00\x00\xff\xff"
+  assert_true(negotiated(output, "ALPN protocol: h2"))
+  assert_false(negotiated(output, "ALPN protocol: http/1.1"))
+  assert_false(negotiated(b"ALPN protocol: h2c\n", "ALPN protocol: h2"))
 }

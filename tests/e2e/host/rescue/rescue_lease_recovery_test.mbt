@@ -37,7 +37,7 @@ async test "Web Rescue keeps volatile leases separate from the returning Linux o
       )
     }
   }
-  @lab.isolated(timeout=120000, (group, dir) => {
+  @lab.isolated(topology=Exclusive, timeout=120000, (group, dir) => {
     @fs.mkdir(dir + "/seed")
     @fs.write_text(
       dir + "/seed/settings",

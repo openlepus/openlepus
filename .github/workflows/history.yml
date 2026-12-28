@@ -1,0 +1,51 @@
+name: CI history
+
+on:
+  schedule:
+    - cron: '23 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  summarize:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Group main failures and compare durations
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd .github/ci
+          work=$(mktemp -d)
+          trap 'rm -rf "$work"' EXIT
+          gh run list --branch main --event push --status completed --limit 60 \
+            --json databaseId,workflowName,createdAt,updatedAt,conclusion \
+            --jq '[.[] | select(.workflowName=="CI" or .workflowName=="ARM64 system")]' > "$work/runs"
+          jq -r '.[] | select(.conclusion=="failure" or .conclusion=="timed_out") | .databaseId' "$work/runs" > "$work/ids"
+          touch "$work/failures"
+          while read -r run; do
+            api="repos/$GITHUB_REPOSITORY/actions"
+            gh api "$api/runs/$run/jobs?per_page=100" --jq '.jobs[] | select(.conclusion=="failure" or .conclusion=="timed_out") | [.id,.name] | @tsv' > "$work/jobs"
+            if [[ ! -s "$work/jobs" ]]; then
+              printf '0\tworkflow\n' > "$work/jobs"
+            fi
+            while IFS=$'\t' read -r id name; do
+              url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$run"
+              if [[ "$id" == 0 ]] || ! gh api --allow-escape-sequences "$api/jobs/$id/logs" > "$work/log"; then
+                echo '[{"file":"unknown","kind":"log unavailable"}]' > "$work/signatures"
+              else
+                jq -Rn -f signatures.jq "$work/log" > "$work/signatures"
+              fi
+              jq -c --argjson run "$run" --arg url "$url" --arg job "$name" \
+                '.[] + {$run,$url,job:($job|gsub("[^A-Za-z0-9 ()/._-]";"_"))}' "$work/signatures" >> "$work/failures"
+            done < "$work/jobs"
+          done < "$work/ids"
+          jq -r --slurpfile failures "$work/failures" -f history.jq "$work/runs" >> "$GITHUB_STEP_SUMMARY"

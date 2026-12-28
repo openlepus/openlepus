@@ -1,7 +1,4 @@
 ///|
-let gate : @async.Mutex = @async.Mutex()
-
-///|
 #callsite(autofill(loc))
 async fn card(
   loc~ : SourceLoc,
@@ -9,10 +6,10 @@ async fn card(
   action : async (String) -> Unit,
   deadline~ : Int32 = 180000,
 ) -> Unit {
+  let release = @lab.reserve(Exclusive, loc~)
+  defer release()
   let finish = @lab.timer("card", loc~)
   defer finish()
-  gate.acquire()
-  defer gate.release()
   let dir = @fs.tmpdir(prefix="openlepus-r3-")
   defer @async.protect_from_cancel(() => @fs.remove(dir, recursive=true))
   @async.with_timeout(deadline, () => {
