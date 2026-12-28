@@ -2,13 +2,14 @@
 /// Run on the build host. Publish the file list last so packaging and the
 /// runtime use exactly the same names for every guest profile and locale.
 async fn main {
+  let wasm = !@env.args().contains("--js")
   let root = @artifacts.path("pages/")
   @fs.mkdir(root, recursive=true, allow_existing=true)
   for script in ["bridge.js", "transfer.js"] {
     @fs.write_text(
       root + script,
       if script == "bridge.js" {
-        @scripts.dashboard()
+        @scripts.dashboard(wasm~)
       } else {
         @scripts.runtime()
       },
@@ -30,7 +31,7 @@ async fn main {
       device.write_string(entry)
     }
   }
-  let (pages, css) = @pages.dashboard_assets()
+  let (pages, css) = @pages.dashboard_assets(wasm~)
   emit("style.css", css, true)
   for item in pages {
     let (profile, lang, html) = item
@@ -41,7 +42,12 @@ async fn main {
       emit(name, html, profile is Router)
     }
   }
-  let base = @fs.read_text("platform/linux/initramfs.list")
+  let base = @fs.read_text("platform/linux/initramfs.list") +
+    (if wasm {
+      "file /www/web.wasm ${OPENLEPUS_BUILD_DIR}/pages/web.wasm 0644 0 0\n"
+    } else {
+      ""
+    })
   @fs.write_text(root + "device.list", base + "\n" + device.to_string())
   @fs.write_text(root + "tf.list", base + "\n" + tf.to_string())
   let assets = "\n" + manifest.to_string()

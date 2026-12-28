@@ -135,7 +135,7 @@ test "data, accessibility attributes and text escape markup exactly once" {
   let input = "<雪&\"'>"
   let node = el(Span, attrs=[AriaLabel(input), DataState(input)], [Text(input)])
   let out = StringBuilder()
-  node.write(out, identify=@ui.Element::id, colors=@design.colors)
+  node.write(out, identify=@ui.Element::id)
   let escaped = "&lt;雪&amp;&quot;&#39;&gt;"
   assert_eq(
     out.to_string(),
@@ -200,6 +200,18 @@ test "both languages bind unique elements and expose only the profile's capabili
         }
       }
       let router = profile is (Router | Tf | System)
+      assert_eq(page.contains("data-bind=\"disk_sample\""), profile is System)
+      for action in @ui.probe_actions {
+        let code = @ui.Message::Probe(action).code()
+        assert_eq(page.contains("data-bind=\"\{code}\""), router)
+      }
+      assert_eq(
+        page.contains(
+          "id=\"dhcp-status\" data-state=\"absent\"><span></span><span></span><span></span><span></span>",
+        ),
+        router,
+      )
+      assert_eq(page.contains(">\{lang.text(AddReservation)}</button>"), router)
       for field in @ui.address_fields() {
         assert_eq(ids.contains(@ui.Element::Address(field).id()), router)
       }
@@ -216,15 +228,9 @@ test "both languages bind unique elements and expose only the profile's capabili
           SetupReconnect,
           SetDhcp,
           DhcpStatus,
-          LeaseStorage,
-          DhcpPool,
-          PoolConflict,
-          PoolEmpty,
           Reservations,
           ReservationHint,
           ReservationList,
-          ReservationRow,
-          AddReservation,
           WanSource,
           WanResolver,
           Dns,
@@ -260,6 +266,9 @@ test "Rescue subscribes in both profiles and only offers operations for known me
     for media in @rescue.Media::all() {
       for writable in [false, true] {
         let html = rescue_page(lang, media, writable~)
+        assert_true(html.contains("prefers-color-scheme:dark"))
+        assert_true(html.contains("color-scheme:light"))
+        assert_true(html.contains("color-scheme:dark"))
         assert_false(html.contains("data-l-"))
         assert_true(html.contains("data-state=\"uefi\""))
         assert_true(html.contains("data-state=\"snp\""))
@@ -323,7 +332,7 @@ fn Profile::html(
   lang~ : @ui.Locale = ZhCN,
   cards? : Array[@ui.Card],
 ) -> String {
-  let styles : Styles = { entries: [], optimize: true, }
+  let styles : StyleRegistry = { entries: [], }
   let other : @ui.Locale = if lang == En { ZhCN } else { En }
   self
   .view(lang~, cards?)
@@ -340,28 +349,36 @@ fn dashboard_css() -> String {
 }
 
 ///|
-test "inline styles share one generated class across locales and keep semantic hooks" {
+test "Luna classes are shared across locales and coexist with semantic hooks" {
   let (pages, css) = dashboard_assets()
   assert_eq(pages.length(), 10)
-  assert_eq(css.split(".u0{").count(), 2)
+  let classes = @css.attrs([@design.split_row]).class_name
   for item in pages {
-    assert_true(item.2.contains("class=\"u0\""))
+    assert_true(item.2.contains(classes))
     assert_false(item.2.contains(" style="))
     assert_false(item.2.contains("<style"))
   }
-  let styles : Styles = { entries: [], optimize: true, }
-  let node = el(
-    Span,
-    attrs=[Class("hint"), Inline([..@design.centered_row, @design.field_gap])],
-    [],
-  )
-  let tree = node.lower(styles)
-  assert_true(
-    tree.to_html(tree, identify=@ui.Element::id).contains("class=\"hint u0\""),
+  for name in classes.split(" ") {
+    assert_eq(css.split("." + name.to_owned() + "{").count(), 2)
+  }
+  let styles : StyleRegistry = { entries: [], }
+  let tree = el(Span, attrs=[Class("hint"), Inline(@design.split_row)], []).lower(
+    styles,
   )
   assert_true(
-    @css.compile(styles.entries).contains(
-      ".u0{display:flex;align-items:center;gap:8px",
-    ),
+    tree.to_html(tree, identify=@ui.Element::id).contains("hint " + classes),
   )
+  assert_eq(styles.compile(), @css.stylesheet([@design.split_row]))
+}
+
+///|
+test "dashboard pages declare only the selected runtime" {
+  for wasm in [true, false] {
+    let (pages, _) = dashboard_assets(wasm~)
+    for (_, _, html) in pages {
+      assert_eq(html.contains("ui-wasm-main"), wasm)
+      assert_eq(html.contains("/web.wasm"), wasm)
+      assert_true(html.contains("/bridge.js"))
+    }
+  }
 }

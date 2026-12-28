@@ -20,6 +20,7 @@ pkgtype(kind: "executable")
 
 options(
   link: {
+    "js": { "format": "esm" },
     "wasm-gc": {
       "use-js-builtin-string": true,
       "imported-string-constants": "_",
@@ -27,4 +28,4 @@ options(
   },
 )
 
-supported_targets = "+wasm-gc"
+supported_targets = "+wasm-gc+js"

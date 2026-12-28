@@ -8,5 +8,5 @@ preferred_target = "wasm-gc"
 
 import {
   "openlepus/dashboard@0.1.0",
-  "openlepus/ui@0.1.0",
+  "openlepus/ui@0.2.0",
 }

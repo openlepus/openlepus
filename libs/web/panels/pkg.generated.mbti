@@ -5,14 +5,45 @@ import {
   "openlepus/model",
   "openlepus/model/ui",
   "openlepus/ui/components",
+  "openlepus/ui/html",
 }
 
 // Values
-pub let dhcp : Array[@components.Field[@ui.Element, @model.DhcpStatus?, Reading]]
+pub let accept : @components.ButtonProps[@ui.Element, @ui.Message]
 
-pub let inputs : Array[(@ui.Message, (Int32) -> @ui.Element)]
+pub let dhcp : @components.ReadingsProps[@ui.Element, @model.DhcpStatus?, @components.Reading[@ui.Message]]
+
+pub let editor : @components.Editor[@ui.Element, @ui.Message]
+
+pub let install : @components.ButtonProps[@ui.Element, @ui.Message]
 
 pub fn port(@ui.Port) -> Array[@components.Field[@ui.Element, @model.PortStatus, Reading]]
+
+pub fn port_card(@ui.Locale, @ui.Port, heading~ : (String, String) -> @html.Node[@ui.Element], details~ : Array[@html.Node[@ui.Element]]) -> @html.Node[@ui.Element]
+
+pub fn probe(@ui.ProbeAction) -> @components.Action[@ui.Message, @ui.ProbeAction]
+
+pub let reservation_section : @components.EditorProps[@ui.Element, @ui.Message]
+
+pub fn reservations(@ui.Locale) -> @html.Node[@ui.Element]
+
+pub let reset : @components.ConfirmationProps[@ui.Element, @ui.Message]
+
+pub let reset_text : @ui.Element
+
+pub let restart : @components.ConfirmationProps[@ui.Element, @ui.Message]
+
+pub let sample_disk : @components.Action[@ui.Message, String]
+
+pub let service_label : @ui.Element
+
+pub let service_restart : @components.ConfirmationProps[@ui.Element, @ui.Message]
+
+pub let show_reset : @components.ButtonProps[@ui.Element, @ui.Message]
+
+pub let show_restart : @components.ButtonProps[@ui.Element, @ui.Message]
+
+pub let upload : @components.FilePicker[@ui.FirmwareElement]
 
 // Errors
 
@@ -22,7 +53,7 @@ pub(all) enum Reading {
   Address(String)
   Counters(String, String)
   Label(@ui.Message)
-  Storage(@model.LeaseStorage?)
+  Status(String, @ui.Message)
   Blank
 }
 

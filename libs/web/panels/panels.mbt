@@ -1,52 +1,15 @@
 ///|
+using @components {field, reading, split_row}
+
+///|
 #derive(Eq)
 pub(all) enum Reading {
   Address(String)
   Counters(String, String)
   Label(@ui.Message)
-  Storage(@model.LeaseStorage?)
+  Status(String, @ui.Message)
   Blank
 }
 
 ///|
-pub fn port(
-  name : @ui.Port,
-) -> Array[@components.Field[@ui.Element, @model.PortStatus, Reading]] {
-  [
-    @components.field(Ip(name), p => Address(p.address)),
-    @components.field(Flow(name), p => Counters(p.rx, p.tx)),
-  ]
-}
-
-///|
-pub let dhcp : Array[
-  @components.Field[@ui.Element, @model.DhcpStatus?, Reading],
-] = [
-  @components.field(DhcpPool, status => {
-    match status {
-      Some({ pool: Some(pool), .. }) => Label(PoolUsage(pool))
-      _ => Label(PoolUnknown)
-    }
-  }),
-  @components.field(LeaseStorage, status => Storage(status.map(s => s.storage))),
-  @components.field(PoolConflict, status => {
-    if status is Some({ pool: Some({ declined, .. }), .. }) && declined > 0 {
-      Label(AddressConflicts)
-    } else {
-      Blank
-    }
-  }),
-  @components.field(PoolEmpty, status => {
-    if status is Some({ pool: Some({ available: 0, .. }), .. }) {
-      Label(PoolEmpty)
-    } else {
-      Blank
-    }
-  }),
-]
-
-///|
-pub let inputs : Array[(@ui.Message, (Int32) -> @ui.Element)] = [
-  (ReservationMac, i => ReservationMac(i)),
-  (ReservationIp, i => ReservationIp(i)),
-]
+type View = @components.View[@ui.Element]

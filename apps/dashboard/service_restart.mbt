@@ -110,7 +110,84 @@ fn service_poll(
 }
 
 ///|
-let service_snapshot : Ref[@service.RestartSnapshot?] = Ref(None)
+priv struct RestartOptions {
+  snapshot : @service.RestartSnapshot?
+  manager : @service.SupervisorRestartIntent?
+  network : @service.SupervisorRestartIntent?
+}
+
+///|
+priv enum RestartPhase {
+  Idle
+  Loading
+  Loaded(RestartOptions)
+  Submitting
+}
+
+///|
+priv struct RestartView {
+  ready : Bool
+  phase : RestartPhase
+}
+
+///|
+fn RestartView::can_refresh(self : RestartView) -> Bool {
+  self.ready && self.phase is (Idle | Loaded(_))
+}
+
+///|
+let restart_view : Ref[RestartView] = Ref({ ready: false, phase: Idle, })
+
+///|
+let restart_buttons : Array[@components.Field[@ui.Element, RestartView, Bool]] = restart_controls()
+
+///|
+let render_restart : (RestartView?) -> Unit = @components.bindings(
+  restart_buttons,
+  (id, enabled) => disabled(id, !enabled),
+)
+
+///|
+fn publish_restart(view : RestartView) -> Unit {
+  restart_view.val = view
+  render_restart(Some(view))
+}
+
+///|
+fn set_restart_phase(phase : RestartPhase) -> Unit {
+  publish_restart({ ..restart_view.val, phase, })
+}
+
+///|
+fn restart_controls() -> Array[
+  @components.Field[@ui.Element, RestartView, Bool],
+] {
+  [
+    @components.field(ServiceRestartRefresh, state => state.can_refresh()),
+    @components.field(ServiceRestartManager, state => {
+      state.ready && state.phase is Loaded({ manager: Some(_), .. })
+    }),
+    @components.field(ServiceRestartNetwork, state => {
+      state.ready && state.phase is Loaded({ network: Some(_), .. })
+    }),
+    @components.field(ServiceRestartHttps, state => {
+      state.ready &&
+      state.phase is Loaded({ snapshot: Some({ https: Some(_), .. }), .. })
+    }),
+    @components.field(ServiceRestartNtp, state => {
+      state.ready &&
+      state.phase is Loaded({ snapshot: Some({ ntp: Some(_), .. }), .. })
+    }),
+    @components.field(ServiceRestartDns, state => {
+      state.ready &&
+      state.phase is Loaded({ snapshot: Some({ lan_dns: Some(_), .. }), .. })
+    }),
+    @components.field(ServiceRestartDhcp, state => {
+      state.ready &&
+      state.phase is Loaded({ snapshot: Some({ lan_dhcp: Some(_), .. }), .. })
+    }),
+  ]
+}
 
 ///|
 priv enum ServiceReview {
@@ -122,24 +199,20 @@ priv enum ServiceReview {
 let service_review : Ref[ServiceReview?] = Ref(None)
 
 ///|
-let network_review : Ref[@service.SupervisorRestartIntent?] = Ref(None)
-
-///|
-let manager_review : Ref[@service.SupervisorRestartIntent?] = Ref(None)
-
-///|
 let service_ticket : Ref[Int32] = Ref(0)
 
 ///|
 fn close_service_review() -> Unit {
   service_review.val = None
-  attr(ServiceRestartReview, "data-state", "closed")
-  disabled(ServiceRestartConfirm, true)
+  attr(@panels.service_restart.id, "data-state", "closed")
+  disabled(@panels.service_restart.confirm.id, true)
 }
 
 ///|
 fn choose_service(target : @service.RestartTarget) -> Unit {
-  guard service_snapshot.val is Some(snapshot) else { return }
+  guard restart_view.val.phase is Loaded({ snapshot: Some(snapshot), .. }) else {
+    return
+  }
   let (epoch, label) : (UInt64?, @ui.Message) = match target {
     LanDns => (snapshot.lan_dns, ServiceRestartReviewDns)
     LanDhcp => (snapshot.lan_dhcp, ServiceRestartReviewDhcp)
@@ -163,20 +236,11 @@ fn service_operation() -> String {
 ///|
 fn open_service_review(review : ServiceReview, label : @ui.Message) -> Unit {
   service_review.val = Some(review)
-  set_label(ServiceRestartLabel, label)
-  attr(ServiceRestartReview, "data-state", "open")
-  disabled(ServiceRestartConfirm, false)
-  focus(@ui.Element::ServiceRestartCancel.id())
+  set_label(@panels.service_label, label)
+  attr(@panels.service_restart.id, "data-state", "open")
+  disabled(@panels.service_restart.confirm.id, false)
+  focus(@panels.service_restart.cancel.id)
 }
-
-///|
-let service_ready : Ref[Bool] = Ref(false)
-
-///|
-let service_loading : Ref[Bool] = Ref(false)
-
-///|
-let service_submitting : Ref[Bool] = Ref(false)
 
 ///|
 /// A lost feed invalidates a review, including a snapshot still in flight.
@@ -188,54 +252,28 @@ fn service_availability(sample : @model.Values?) -> Unit {
     net.wired_request is None &&
     !net.trial &&
     maintenance is (None | Some(Idle))
-  service_ready.val = ready
-  if !ready &&
-    (
-      service_loading.val ||
-      service_snapshot.val is Some(_) ||
-      network_review.val is Some(_) ||
-      manager_review.val is Some(_)
-    ) {
-    service_ticket.val += 1
-    service_loading.val = false
-    service_snapshot.val = None
-    manager_review.val = None
-    network_review.val = None
-    disabled(ServiceRestartManager, true)
-    disabled(ServiceRestartNetwork, true)
-    disabled(ServiceRestartHttps, true)
-    disabled(ServiceRestartNtp, true)
-    close_service_review()
-    disabled(ServiceRestartDns, true)
-    disabled(ServiceRestartDhcp, true)
-    set_label(ServiceRestartFeedback, ServiceRestartUnavailable)
+  let view = restart_view.val
+  if view.ready == ready {
+    return
   }
-  disabled(
-    ServiceRestartRefresh,
-    !ready || service_loading.val || service_submitting.val,
-  )
+  if !ready && view.phase is (Loading | Loaded(_)) {
+    service_ticket.val += 1
+    publish_restart({ ready, phase: Idle, })
+    close_service_review()
+    set_label(ServiceRestartFeedback, ServiceRestartUnavailable)
+  } else {
+    publish_restart({ ..view, ready, })
+  }
 }
 
 ///|
 fn bind_service_restart() -> Unit {
-  disabled(ServiceRestartRefresh, true)
+  render_restart(Some(restart_view.val))
   on_click(ServiceRestartRefresh, () => {
-    guard service_ready.val && !service_loading.val && !service_submitting.val else {
-      return
-    }
-    service_loading.val = true
+    guard restart_view.val.can_refresh() else { return }
+    set_restart_phase(Loading)
     service_ticket.val += 1
-    service_snapshot.val = None
-    manager_review.val = None
-    network_review.val = None
-    disabled(ServiceRestartManager, true)
-    disabled(ServiceRestartNetwork, true)
-    disabled(ServiceRestartHttps, true)
-    disabled(ServiceRestartNtp, true)
     close_service_review()
-    disabled(ServiceRestartRefresh, true)
-    disabled(ServiceRestartDns, true)
-    disabled(ServiceRestartDhcp, true)
     set_label(ServiceRestartFeedback, ServiceRestartLoading)
     service_snapshot_request(
       service_ticket.val,
@@ -243,21 +281,18 @@ fn bind_service_restart() -> Unit {
       @model.AdminAction::NetworkRestart.path(),
       (ticket, body, manager, network) => {
         guard ticket == service_ticket.val else { return }
-        service_loading.val = false
-        disabled(ServiceRestartRefresh, false)
         let snapshot = Some(@service.RestartSnapshot::decode(body)) catch {
           _ => None
         }
-        service_snapshot.val = snapshot
         let intent = Some(@service.SupervisorRestartIntent::decode(manager)) catch {
           _ => None
         }
-        manager_review.val = if intent is Some({ target: Manager, .. }) {
+        let manager = if intent is Some({ target: Manager, .. }) {
           intent
         } else {
           None
         }
-        network_review.val = try {
+        let network = try {
           let reviewed = @service.SupervisorRestartIntent::decode(network)
           if reviewed.target is Network {
             Some(reviewed)
@@ -267,22 +302,12 @@ fn bind_service_restart() -> Unit {
         } catch {
           _ => None
         }
-        let dns = snapshot is Some({ lan_dns: Some(_), .. })
-        let dhcp = snapshot is Some({ lan_dhcp: Some(_), .. })
-        let https = snapshot is Some({ https: Some(_), .. })
-        let ntp = snapshot is Some({ ntp: Some(_), .. })
-        disabled(ServiceRestartHttps, !https)
-        disabled(ServiceRestartNtp, !ntp)
-        disabled(ServiceRestartDns, !dns)
-        disabled(ServiceRestartDhcp, !dhcp)
-        disabled(ServiceRestartManager, manager_review.val is None)
-        disabled(ServiceRestartNetwork, network_review.val is None)
-        let unavailable = !dns &&
-          !dhcp &&
-          !https &&
-          !ntp &&
-          manager_review.val is None &&
-          network_review.val is None
+        let choices : RestartOptions = { snapshot, manager, network, }
+        set_restart_phase(Loaded(choices))
+        let view = restart_view.val
+        let unavailable = !restart_buttons.any(field => {
+          field.id != ServiceRestartRefresh && (field.select)(view)
+        })
         localized(ServiceRestartFeedback, () => {
           if unavailable {
             tr(ServiceRestartUnavailable)
@@ -294,12 +319,12 @@ fn bind_service_restart() -> Unit {
     )
   })
   on_click(ServiceRestartNetwork, () => {
-    if network_review.val is Some(intent) {
+    if restart_view.val.phase is Loaded({ network: Some(intent), .. }) {
       open_service_review(Supervised(intent), ServiceRestartReviewNetwork)
     }
   })
   on_click(ServiceRestartManager, () => {
-    if manager_review.val is Some(intent) {
+    if restart_view.val.phase is Loaded({ manager: Some(intent), .. }) {
       open_service_review(Supervised(intent), ServiceRestartReviewManager)
     }
   })
@@ -307,8 +332,8 @@ fn bind_service_restart() -> Unit {
   on_click(ServiceRestartNtp, () => choose_service(Ntp))
   on_click(ServiceRestartDns, () => choose_service(LanDns))
   on_click(ServiceRestartDhcp, () => choose_service(LanDhcp))
-  on_click(ServiceRestartCancel, () => close_service_review())
-  on_click(ServiceRestartConfirm, () => {
+  on_click(@panels.service_restart.cancel.id, () => close_service_review())
+  on_click(@panels.service_restart.confirm.id, () => {
     guard service_review.val is Some(intent) else { return }
     let (path, result_path, body) = try {
       match intent {
@@ -339,26 +364,15 @@ fn bind_service_restart() -> Unit {
       _ => return
     }
     close_service_review()
-    service_snapshot.val = None
-    manager_review.val = None
-    network_review.val = None
-    disabled(ServiceRestartManager, true)
-    disabled(ServiceRestartNetwork, true)
-    disabled(ServiceRestartHttps, true)
-    disabled(ServiceRestartNtp, true)
-    disabled(ServiceRestartDns, true)
-    disabled(ServiceRestartDhcp, true)
-    disabled(ServiceRestartRefresh, true)
+    set_restart_phase(Submitting)
     set_label(ServiceRestartFeedback, ServiceRestartSubmitting)
     service_ticket.val += 1
-    service_submitting.val = true
     service_submit(
       path,
       result_path,
       body,
       (ok, message) => {
-        service_submitting.val = false
-        disabled(ServiceRestartRefresh, !service_ready.val)
+        set_restart_phase(Idle)
         localized(ServiceRestartFeedback, () => {
           if message.is_empty() {
             tr(ServiceRestartUnknown)

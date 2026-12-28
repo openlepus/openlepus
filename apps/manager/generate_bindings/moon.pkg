@@ -1,0 +1,8 @@
+import {
+  "openlepus/ui/compiler",
+  "moonbitlang/core/async/fs",
+}
+
+pkgtype(kind: "executable")
+
+supported_targets = "+llvm"

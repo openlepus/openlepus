@@ -6,7 +6,7 @@ license = "Apache-2.0"
 
 preferred_target = "llvm"
 
-supported_targets = "llvm+wasm-gc"
+supported_targets = "llvm+wasm-gc+js"
 
 import {
   "Magic486/moonnetlink@0.2.0",

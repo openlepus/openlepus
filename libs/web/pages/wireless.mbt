@@ -1,5 +1,5 @@
 ///|
-fn wireless_card(lang : @ui.Locale, summary~ : Bool, editor~ : Bool) -> Html {
+fn wireless_card(lang : @ui.Locale, summary~ : Bool, editor~ : Bool) -> View {
   let form = @ui.wireless_trial
   let tools = []
   if summary {
@@ -13,34 +13,52 @@ fn wireless_card(lang : @ui.Locale, summary~ : Bool, editor~ : Bool) -> Html {
   } else {
     network_heading(lang.text(Wireless), "wifi")
   }
-  let content = [div("row", [heading, div("row radio-meta", tools)])]
+  let content = [
+    el(Div, attrs=[Class("ui-split-row"), Inline(@design.split_row)], [
+      heading,
+      el(
+        Div,
+        attrs=[
+          Class("ui-split-row"),
+          Inline(@design.split_row),
+          Class("radio-meta"),
+        ],
+        tools,
+      ),
+    ]),
+  ]
   if summary {
     content.append([
       el(Strong, attrs=[Id(WifiName), Dir("auto")], []),
       el(Span, attrs=[Id(WifiClients)], []),
-      el(Span, attrs=[Id(WifiWhen), Class("evidence")], []),
+      el(
+        Span,
+        attrs=[Id(WifiWhen), Class("ui-evidence"), Inline(evidence_style)],
+        [],
+      ),
     ])
   }
   if editor {
     content.push(
       trial_panel(lang, form, [
-        div("fields", [
-          el(Label, [
-            Text(lang.text(Ssid)),
-            Void(Input, [Type("text"), Id(WifiSsid)]),
-          ]),
-          el(Label, [
-            Text(lang.text(Password)),
-            Void(Input, [Type("password"), Id(WifiPassword)]),
-          ]),
+        form_grid([
+          text_input(WifiSsid, lang.text(Ssid)),
+          text_input(WifiPassword, lang.text(Password), password=true),
         ]),
-        el(Label, [
-          Void(Input, [Type("checkbox"), Id(WifiEnabled)]),
-          Text(lang.text(EnableWifi)),
-        ]),
-        el(Span, [Text(lang.text(WifiInfo))]),
+        checkbox(WifiEnabled, lang.text(EnableWifi)),
+        hint(lang.text(WifiInfo)),
       ]),
     )
   }
-  div("card settings wireless", content)
+  el(
+    Div,
+    attrs=[
+      Class("ui-card"),
+      Inline(@design.card),
+      Class("ui-settings-panel"),
+      Inline(@design.settings_panel),
+      Class("wireless"),
+    ],
+    content,
+  )
 }

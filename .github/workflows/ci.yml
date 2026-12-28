@@ -125,6 +125,8 @@ jobs:
           moon build apps/init/roles apps/network/{providers,providers_production,providers_development} --deny-warn --target-dir "$OPENLEPUS_BUILD_DIR"
           moon build apps/dashboard/diagnostics apps/dashboard/recovery --target wasm-gc --release --deny-warn --target-dir "$OPENLEPUS_BUILD_DIR"
           moon run tools/e2e.mbtx -- entry
+          moon run apps/manager/generate_bindings --target-dir "$OPENLEPUS_BUILD_DIR"
+          git diff --exit-code -- libs/model/ui/elements.mbt
           moon run apps/manager/build_pages --target-dir "$OPENLEPUS_BUILD_DIR"
       - name: Verify DNS forwarding between isolated loopback peers
         run: |
@@ -146,6 +148,16 @@ jobs:
           moon -C tests/e2e/host test firmware/upload_probe_test.mbt --deny-warn
           moon run tools/e2e.mbtx -- dashboard-feed
           moon run tools/e2e.mbtx -- rescue-subscription
+          moon run tools/e2e.mbtx -- browser
+      - name: Verify the JS dashboard against the same browser scenarios
+        env:
+          OPENLEPUS_JS_ONLY: "1"
+        run: |
+          export PATH="$PWD/tests/e2e/node_modules/.bin:$PATH"
+          moon build apps/dashboard --target js --release --deny-warn --target-dir "$OPENLEPUS_BUILD_DIR"
+          moon run apps/manager/build_pages --target-dir "$OPENLEPUS_BUILD_DIR" -- --js
+          if grep -lE "ui-wasm|web[.]wasm" "$OPENLEPUS_BUILD_DIR"/pages/*.{html,list}; then exit 1; fi
+          moon run tools/e2e.mbtx -- dashboard-feed
           moon run tools/e2e.mbtx -- browser
       - name: Publish line coverage to Coveralls
         id: coveralls

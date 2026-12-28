@@ -172,15 +172,6 @@ fn bind_activity() -> Unit {
 }
 
 ///|
-fn scrolled(id : String, reset : Bool) -> Bool {
-  let node = @browser.by_id(id)
-  if reset {
-    node.scroll_to(0)
-  }
-  node.scroll_top() > 0
-}
-
-///|
 fn step_text(row : @model.JournalEntry) -> String {
   let label = tr(ActivityStep(row.kind))
   if row.count == 1 {
@@ -191,9 +182,6 @@ fn step_text(row : @model.JournalEntry) -> String {
 }
 
 ///|
-fn row_state(list : String, index : Int32, state : String) -> Unit {
-  @browser.by_id(list).child(index).set_attr("data-state", state)
-}
 
 ///|
 fn event_state(kind : @model.EventKind) -> String {
@@ -227,7 +215,7 @@ fn render_history(reveal : Bool, translate~ : Bool = false) -> Unit {
     notes.push(tr(ActivityEmpty))
   }
   text(ActivityStatus, notes.join(" · "))
-  if scrolled(list, reveal || activity.shown is None) {
+  if @browser.scrolled(list, reset=reveal || activity.shown is None) {
     if translate {
       draw_history(timeline(activity.shown).filter(row => filter.includes(row)))
     }
@@ -266,16 +254,18 @@ fn draw_history(rows : Array[@model.JournalEntry]) -> Unit {
     } else {
       duration(row.first) + " – " + duration(row.last)
     }
-    write_row(
+    @browser.write_row(
       list,
       @ui.Element::ActivityRow.id(),
       i,
-      tr(ActivitySubject(row.subject)),
-      time,
-      step_text(row),
-      tr(ActivityLevel(row.kind.severity())),
+      [
+        tr(ActivitySubject(row.subject)),
+        time,
+        step_text(row),
+        tr(ActivityLevel(row.kind.severity())),
+      ],
+      state=event_state(row.kind),
     )
-    row_state(list, i, event_state(row.kind))
   }
-  trim_rows(list, rows.length())
+  @browser.trim_rows(list, rows.length())
 }

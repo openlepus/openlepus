@@ -1,8 +1,6 @@
 ///|
 fn bind_language(changed : () -> Unit) -> Unit {
-  let node = @browser.by_id("language")
-  listeners.keep(node.listen("mousedown", event => event.prevent()))
-  listeners.keep(node.listen("click", _ => changed()))
+  listeners.on_click("language", changed, preserve_focus=true)
 }
 
 ///|
@@ -15,15 +13,17 @@ fn swap_language(next : String) -> Bool {
 }
 
 ///|
-/// One presentation per field. A plain text write forgets the prior label.
-/// Retain only formatting inputs, never a device command or an input setter.
-let translations : Map[String, () -> String] = Map([])
+let controls : @browser.Mount[@ui.Element, @ui.Message] = listeners.mount(
+  identify=@ui.Element::id,
+  text=tr,
+)
+
+///|
+let labels : @browser.Labels = controls.labels
 
 ///|
 fn localized(id : @ui.Element, render : () -> String) -> Unit {
-  let key = id.id()
-  translations[key] = render
-  dom_text(key, render())
+  labels.localized(id.id(), render)
 }
 
 ///|
@@ -37,9 +37,7 @@ fn change_language() -> Unit {
     return
   }
   locale.set(@ui.negotiate(language()))
-  for id, render in translations {
-    dom_text(id, render())
-  }
+  labels.refresh()
   if has(Resources) {
     chart.render()
   }
@@ -52,9 +50,6 @@ fn change_language() -> Unit {
         text(TrafficWhen, tr(LastKnown))
       }
     }
-  }
-  for i in 0..<editor_rows.length() {
-    reservation_labels(i)
   }
   if last_leases.val is Some(view) {
     draw_leases(view)

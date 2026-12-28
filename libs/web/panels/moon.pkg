@@ -1,5 +1,10 @@
 import {
+  "mizchi/luna/x/css",
+  "openlepus/ui/design",
   "openlepus/model",
   "openlepus/model/ui",
+  "openlepus/model/rescue",
   "openlepus/ui/components",
 }
+
+supported_targets = "llvm+wasm-gc+js"

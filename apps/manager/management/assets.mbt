@@ -29,7 +29,12 @@ pub async fn load_assets(
     gateway: @fs.read_binary(root + "/gateway.webp"),
     mark: @fs.read_binary(root + @assets.MARK_PATH),
     icons: @fs.read_binary(root + "/icons.svg"),
-    wasm: @fs.read_binary(wasm),
+    // Use the entry declared by this page, even in a reused build directory.
+    wasm: if html.find(b"/web.wasm") is Some(_) {
+      @fs.read_binary(wasm)
+    } else {
+      b""
+    },
   }
 }
 
@@ -90,7 +95,8 @@ pub async fn page(
         "/style.css" => asset("text/css; charset=utf-8", assets.css)
         "/gateway.webp" => asset(@assets.WEBP, assets.gateway)
         "/icons.svg" => asset("image/svg+xml", assets.icons)
-        "/web.wasm" => asset("application/wasm", assets.wasm)
+        "/web.wasm" if !assets.wasm.is_empty() =>
+          asset("application/wasm", assets.wasm)
         _ => message(lang, 404, NotFound)
       }
   }

@@ -166,8 +166,7 @@ fn publish(sample : @model.Values?, interrupted~ : Bool) -> Unit {
     }
     if has_reading.val {
       if has(Link(Wan)) {
-        set_label(Link(Wan), LastKnown)
-        attr(Link(Wan), "data-state", "unknown")
+        write_reading(Link(Wan), Status("unknown", LastKnown))
       }
       if has(WifiState) {
         set_label(WifiState, LastKnown)
@@ -265,7 +264,7 @@ fn main {
   active.val = Some(@subscription.Client::new(apply))
   if has(Resources) {
     topics.retain(t => t != Memory)
-    on_toggle(@ui.Element::Resources.id(), open => {
+    listeners.on_toggle(@ui.Element::Resources.id(), open => {
       if open && !topics.contains(Memory) {
         topics.push(Memory)
         client().subscribe([Memory])
@@ -287,8 +286,10 @@ fn main {
       requests.clear()
       service_work.clear()
       service_ticket.val += 1
-      service_loading.val = false
-      service_submitting.val = false
+      if has(ServiceRestartRefresh) {
+        service_availability(None)
+        set_restart_phase(Idle)
+      }
       @transfer.suspend()
     },
     () => {

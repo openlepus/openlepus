@@ -91,9 +91,7 @@ pub async fn browser(
 ) -> Unit {
   service(
     fixture => {
-      let browser = @playwright.Engine::Chromium
-        .driver()
-        .launch(channel="chrome")
+      let browser = dashboard_browser()
       defer @async.protect_from_cancel(() => browser.close())
       run(fixture, browser)
     },
@@ -128,4 +126,19 @@ pub async fn check_width(
   if image {
     assert_true(size.first_image_width.unwrap_or(0) > 0)
   }
+}
+
+///|
+pub async fn dashboard_browser(pin~ : String = "") -> @playwright.Browser {
+  let args = []
+  if pin != "" {
+    args.push("--ignore-certificate-errors-spki-list=" + pin)
+  }
+  // Chrome disables WebAssembly in JIT-less mode.
+  if @env.get_env_var("OPENLEPUS_JS_ONLY") == Some("1") {
+    args.push("--js-flags=--jitless")
+  }
+  @playwright.driver()
+  .chromium()
+  .launch(channel="chrome", args=FixedArray::from_array(args))
 }

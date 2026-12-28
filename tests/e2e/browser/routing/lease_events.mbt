@@ -74,7 +74,7 @@ async fn lease_events(lab : Lab) -> Unit {
       assert_false(p.locator("#leases").inner_text().contains(mac))
       p
       .locator(
-        "#dhcp-pool:has-text('50 of 51 available'),#dhcp-pool:has-text('可用 50 / 51')",
+        "#dhcp-status > span:first-child:has-text('50 of 51 available'),#dhcp-status > span:first-child:has-text('可用 50 / 51')",
       )
       .wait_for()
     }

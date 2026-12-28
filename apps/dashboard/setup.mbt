@@ -15,11 +15,11 @@ fn bind_setup() -> Unit {
       } else {
         Address(Lan)
       }
-      focus(target.id())
+      @browser.focus(target.id())
     })
   }
   let interrupted = Ref(false)
-  ignore(
+  listeners.on_clear(
     readings.controls(
       actions => (actions.wired, readings.sample.get() is None),
       data => {

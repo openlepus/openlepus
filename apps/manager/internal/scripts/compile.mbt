@@ -18,7 +18,22 @@ pub fn optimize(bytes : Bytes) -> Bytes raise {
 }
 
 ///|
-pub async fn dashboard() -> String {
+pub async fn dashboard(wasm~ : Bool) -> String {
+  if !wasm {
+    let host = @artifacts.path("dashboard-host.js")
+    let scratch = if host.has_prefix("/") {
+      host
+    } else {
+      guard @env.current_dir() is Some(root) else {
+        fail("Cannot locate the UI build directory")
+      }
+      root + "/" + host
+    }
+    return @build.javascript(
+      @artifacts.path("js/release/build/openlepus/dashboard/dashboard.js"),
+      scratch~,
+    )
+  }
   let path = if @env.args().contains("--deployed") {
     @artifacts.path("pages/web.wasm")
   } else {

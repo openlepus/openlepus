@@ -1,4 +1,15 @@
 ///|
+#derive(Eq, Debug)
+pub(all) enum ProbeAction {
+  Echo
+  A
+  AAAA
+}
+
+///|
+pub let probe_actions : Array[ProbeAction] = [Echo, A, AAAA]
+
+///|
 /// Only the HTML serializer and the Wasm DOM adapter need to spell IDs.
 #derive(Eq, Debug)
 pub(all) enum Element {
@@ -55,9 +66,6 @@ pub(all) enum Element {
   DiagnosticAdvice
   ProbeTarget
   ProbeResolver
-  ProbeEcho
-  ProbeA
-  ProbeAAAA
   ProbeStatus
   ProbeOutput
   ListenerRefresh
@@ -99,18 +107,9 @@ pub(all) enum Element {
   LeaseToggle
   Pool
   DhcpStatus
-  LeaseStorage
-  DhcpPool
-  PoolConflict
-  PoolEmpty
   Reservations
   ReservationHint
   ReservationList
-  ReservationRow
-  ReservationMac(Int32)
-  ReservationIp(Int32)
-  RemoveReservation(Int32)
-  AddReservation
   Review(Editor)
   Remaining(Editor)
   Live
@@ -170,7 +169,6 @@ pub(all) enum Element {
   Theme
   ThemeIcon
   Total
-  DiskSample
   DiskResult
   UpdateHint
   Updated
@@ -191,6 +189,7 @@ pub(all) enum Element {
 ///|
 pub fn Element::id(self : Element) -> String {
   match self {
+    // Generated bindings
     Activity => "device-activity"
     ActivityStatus => "activity-status"
     ActivityRows => "activity-rows"
@@ -199,26 +198,17 @@ pub fn Element::id(self : Element) -> String {
     ActivitySystem => "activity-system"
     ActivityMore => "activity-more"
     ActivityRow => "activity-row"
-    Operation(editor) => editor.name() + "-steps"
-    Firmware(element) => element.id()
-    Toggle(editor) => editor.name() + "-toggle"
-    ToggleLabel(editor) => editor.name() + "-toggle-label"
-    EditorTitle(editor) => editor.name() + "-title"
-    Panel(editor) => editor.name() + "-editor"
-    Address(field) => "set-" + field.name()
-    Link(port) => port.name() + "-link"
+    Link(Wan) => "wan-link"
+    Link(Lan) => "lan-link"
     GatewayTarget => "gateway-target"
     WanSource => "wan-source"
     WanResolver => "wan-resolver"
     GatewayWhen => "gateway-when"
     Internet => "internet"
-    Ip(port) => port.name() + "-ip"
-    Flow(port) => port.name() + "-flow"
-    Rate(direction) => direction.name() + "-rate"
-    RateUnit(direction) => direction.name() + "-unit"
-    Trace(direction) => direction.name() + "-line"
-    Shade(direction) => direction.name() + "-area"
-    Wash(direction) => direction.name() + "-fill"
+    Ip(Wan) => "wan-ip"
+    Ip(Lan) => "lan-ip"
+    Flow(Wan) => "wan-flow"
+    Flow(Lan) => "lan-flow"
     TrafficPlot => "traffic-plot"
     TrafficScale => "traffic-scale"
     TrafficEmpty => "traffic-empty"
@@ -230,18 +220,9 @@ pub fn Element::id(self : Element) -> String {
     Diagnostics => "diagnostics"
     TablePrevious => "table-previous"
     TableNext => "table-next"
-    TableButton(table) =>
-      match table {
-        Links => "table-links"
-        Addresses => "table-addresses"
-        Routes => "table-routes"
-        Neighbors => "table-neighbors"
-      }
     TableStatus => "table-status"
     TableRows => "table-rows"
     DiagnosticAlert => "diagnostic-alert"
-    DiagnosticResult(check) => "check-" + check.label().code()
-    DiagnosticAge(check) => "age-" + check.label().code()
     ProcSource => "proc-source"
     ProcRead => "proc-read"
     ProcTail => "proc-tail"
@@ -250,9 +231,6 @@ pub fn Element::id(self : Element) -> String {
     DiagnosticAdvice => "diagnostic-advice"
     ProbeTarget => "probe-target"
     ProbeResolver => "probe-resolver"
-    ProbeEcho => "probe-echo"
-    ProbeA => "probe-a"
-    ProbeAAAA => "probe-aaaa"
     ProbeStatus => "probe-status"
     ProbeOutput => "probe-output"
     ListenerRefresh => "listener-refresh"
@@ -282,12 +260,6 @@ pub fn Element::id(self : Element) -> String {
     ServiceRestartCancel => "service-restart-cancel"
     ServiceRestartFeedback => "service-restart-feedback"
     Dns => "dns"
-    DnsPanel(Wired) => "dns-wired"
-    DnsPanel(Wireless) => "dns-wireless"
-    DnsLocal(kind) => Element::DnsPanel(kind).id() + "-local"
-    DnsUpstream(kind) => Element::DnsPanel(kind).id() + "-upstream"
-    DnsPeriod(kind) => Element::DnsPanel(kind).id() + "-period"
-    DnsCount(kind, metric) => Element::DnsPanel(kind).id() + "-" + metric.name()
     LeaseRow => "lease-row"
     LeaseCount => "lease-count"
     LeaseWhen => "lease-when"
@@ -295,25 +267,10 @@ pub fn Element::id(self : Element) -> String {
     LeaseToggle => "lease-toggle"
     Pool => "pool"
     DhcpStatus => "dhcp-status"
-    LeaseStorage => "lease-storage"
-    DhcpPool => "dhcp-pool"
-    PoolConflict => "pool-conflict"
-    PoolEmpty => "pool-empty"
     Reservations => "reservations"
     ReservationHint => "reservation-hint"
     ReservationList => "reservation-list"
-    ReservationRow => "reservation-row"
-    ReservationMac(i) => "reservation-mac-\{i}"
-    ReservationIp(i) => "reservation-ip-\{i}"
-    RemoveReservation(i) => "remove-reservation-\{i}"
-    AddReservation => "add-reservation"
-    Review(editor) => editor.name() + "-review"
-    Remaining(editor) => editor.name() + "-remaining"
     Live => "live"
-    Heading(name) => name + "-title"
-    Range(seconds) => "range" + seconds.to_string()
-    Tick(index) => "tick" + index.to_string()
-    At(index) => "at" + index.to_string()
     Accept => "accept"
     Apply => "apply"
     Area => "area"
@@ -366,7 +323,6 @@ pub fn Element::id(self : Element) -> String {
     Theme => "theme"
     ThemeIcon => "theme-icon"
     Total => "total"
-    DiskSample => "disk-sample"
     DiskResult => "disk-result"
     UpdateHint => "update-hint"
     Updated => "updated"
@@ -382,6 +338,40 @@ pub fn Element::id(self : Element) -> String {
     WifiSsid => "wifi-ssid"
     WifiState => "wifi-state"
     WifiWhen => "wifi-when"
+    // End bindings
+    Operation(editor) => editor.name() + "-steps"
+    Firmware(element) => element.id()
+    Toggle(editor) => editor.name() + "-toggle"
+    ToggleLabel(editor) => editor.name() + "-toggle-label"
+    EditorTitle(editor) => editor.name() + "-title"
+    Panel(editor) => editor.name() + "-editor"
+    Address(field) => "set-" + field.name()
+    Rate(direction) => direction.name() + "-rate"
+    RateUnit(direction) => direction.name() + "-unit"
+    Trace(direction) => direction.name() + "-line"
+    Shade(direction) => direction.name() + "-area"
+    Wash(direction) => direction.name() + "-fill"
+    TableButton(table) =>
+      match table {
+        Links => "table-links"
+        Addresses => "table-addresses"
+        Routes => "table-routes"
+        Neighbors => "table-neighbors"
+      }
+    DiagnosticResult(check) => "check-" + check.label().code()
+    DiagnosticAge(check) => "age-" + check.label().code()
+    DnsPanel(Wired) => "dns-wired"
+    DnsPanel(Wireless) => "dns-wireless"
+    DnsLocal(kind) => Element::DnsPanel(kind).id() + "-local"
+    DnsUpstream(kind) => Element::DnsPanel(kind).id() + "-upstream"
+    DnsPeriod(kind) => Element::DnsPanel(kind).id() + "-period"
+    DnsCount(kind, metric) => Element::DnsPanel(kind).id() + "-" + metric.name()
+    Review(editor) => editor.name() + "-review"
+    Remaining(editor) => editor.name() + "-remaining"
+    Heading(name) => name + "-title"
+    Range(seconds) => "range" + seconds.to_string()
+    Tick(index) => "tick" + index.to_string()
+    At(index) => "at" + index.to_string()
   }
 }
 
@@ -409,6 +399,7 @@ pub(all) enum FirmwareElement {
 ///|
 pub fn FirmwareElement::id(self : FirmwareElement) -> String {
   match self {
+    // Generated bindings
     Activity => "activity"
     InstallTemplate => "install-template"
     MediaNote => "media-note"
@@ -423,5 +414,6 @@ pub fn FirmwareElement::id(self : FirmwareElement) -> String {
     UpdateResult => "update-result"
     UploadProgress => "upload-progress"
     WriteProgress => "write-progress"
+    // End bindings
   }
 }

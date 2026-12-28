@@ -56,12 +56,7 @@ async fn main {
     })
   }
   let pin = @env.get_env_var("OPENLEPUS_PIN").unwrap_or("")
-  let args : FixedArray[String] = if pin == "" {
-    []
-  } else {
-    ["--ignore-certificate-errors-spki-list=" + pin]
-  }
-  let browser = @pw.driver().chromium().launch(channel="chrome", args~)
+  let browser = @runner.dashboard_browser(pin~)
   defer @async.protect_from_cancel(() => browser.close())
   let lab : Lab = { browser, origin: "https://127.0.0.1:" + port, readers: [], }
   @async.with_timeout(@string.parse_int(timeout), () => {

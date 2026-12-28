@@ -1,7 +1,7 @@
 ///|
 /// Static labels, scales, series and interaction targets are emitted once.
 /// Wasm updates only the sample-dependent text and path coordinates.
-fn traffic_section(lang : @ui.Locale) -> Html {
+fn traffic_section(lang : @ui.Locale) -> View {
   let pause = el(Button, attrs=[Id(TrafficPause), Type("button"), Disabled], [
     icon("pause"),
     el(Span, [Text(lang.text(PauseTraffic))]),
@@ -114,7 +114,7 @@ fn traffic_section(lang : @ui.Locale) -> Html {
                   StrokeLinecap("round"),
                   VectorEffect("non-scaling-stroke"),
                   ..if direction == Upload {
-                    [Attr::StrokeDasharray("5 4")]
+                    [Attribute::StrokeDasharray("5 4")]
                   } else {
                     []
                   },
@@ -129,9 +129,18 @@ fn traffic_section(lang : @ui.Locale) -> Html {
         el(Span, attrs=[Id(TrafficCursor), AriaHidden(true)], []),
       ],
     ),
-    el(Div, attrs=[Class("traffic-axis row"), Dir("ltr")], [
-      el(Span, attrs=[Id(TrafficSpan)], []),
-      el(Span, attrs=[Id(TrafficWhen)], []),
-    ]),
+    el(
+      Div,
+      attrs=[
+        Class("ui-split-row"),
+        Inline(@design.split_row),
+        Class("traffic-axis"),
+        Dir("ltr"),
+      ],
+      [
+        el(Span, attrs=[Id(TrafficSpan)], []),
+        el(Span, attrs=[Id(TrafficWhen)], []),
+      ],
+    ),
   ])
 }

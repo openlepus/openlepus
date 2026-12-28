@@ -65,8 +65,7 @@ fn display_gateway(view : GatewayView) -> Unit {
       Unverified => ("unknown", GatewayUnknown)
     }
   }
-  set_label(Link(Wan), label)
-  attr(Link(Wan), "data-state", state)
+  write_reading(Link(Wan), Status(state, label))
   set_label(WanSource, WanSource(view.state))
   text(WanResolver, view.resolver.unwrap_or("—"))
   text(GatewayTarget, view.target)

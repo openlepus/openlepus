@@ -87,7 +87,9 @@ async fn lan_scope(lab : Lab, shared : Bool) -> Unit {
   let actual = bindings(full).map(row => row.1)
   actual.sort()
   assert_eq(actual, all)
-  page.locator("#dhcp-pool", has_text="可用 1 / 6").wait_for(timeout=16000)
+  page
+  .locator("#dhcp-status > span:first-child", has_text="可用 1 / 6")
+  .wait_for(timeout=16000)
   act("reuse")
   if !shared {
     act("restart-radio")
