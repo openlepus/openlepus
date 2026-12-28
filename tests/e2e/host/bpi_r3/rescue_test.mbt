@@ -69,11 +69,18 @@ async fn Board::read_only(self : Board, standalone : Bool) -> Unit {
   }
   for path in ["/mark.webp", "/app.js"] {
     let asset = if path == "/app.js" {
-      @lab.load("rescue-app.js.gz")
+      // The HTTP client returns the decoded body. Check the firmware's
+      // encoded response budget independently of the script comparison.
+      let wire = @lab.load("rescue-app.js.gz")
+      assert_true(wire.length() > 2 && wire.length() <= 16000)
+      assert_true(wire[:2] == b"\x1f\x8b"[:])
+      @lab.load("rescue-diagnostics.js")
     } else {
-      @fs.read_binary(@lab.root + "/apps/dashboard/public" + path)
+      let logo = @fs.read_binary(@lab.root + "/apps/dashboard/public" + path)
+      assert_true(logo.length() <= 16000)
+      logo
     }
-    assert_true(asset.length() > 0 && asset.length() <= 16000)
+    assert_false(asset.is_empty())
     for suffix in ["", "?v=1", "/missing"] {
       let available = suffix != "/missing"
       let (head, data) = get(path + suffix, if available { 200 } else { 404 })
@@ -127,7 +134,7 @@ async fn Board::read_only(self : Board, standalone : Bool) -> Unit {
     }
     fail("missing Rescue event")
   })
-  assert_true(get("/app.js", 200).1[:2] == b"\x1f\x8b"[:])
+  assert_true(get("/app.js", 200).1 == @lab.load("rescue-diagnostics.js"))
   for path in ["/check", "/en/install", "/repair"] {
     denied(path)
   }
