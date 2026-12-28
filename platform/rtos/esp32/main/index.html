@@ -1,0 +1,21 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1"><title>Plug · OpenLepus</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#edf1ee;color:#143b36;font:16px system-ui}main{max-width:500px;margin:9vh auto;padding:24px}header,footer{display:flex;justify-content:space-between;font-size:14px}section{background:white;padding:28px;border-radius:24px;margin:20px 0}h1{font-size:21px;margin:0}button{width:100%;border:0;border-radius:12px;padding:15px;background:#e7eeec;font:bold 16px system-ui;color:inherit;cursor:pointer}button:disabled{opacity:.6}#toggle{display:block;background:#dde5e2;border-radius:50%;width:180px;height:180px;margin:36px auto;font-size:20px}#toggle.on{background:#b6f595}svg{display:block;margin:0 auto 12px}small{color:#486760}
+</style><main><header><b>OpenLepus</b><span id=link>Connecting…</span></header>
+<section><h1>Bench power</h1><small>Simulated relay · ESP32</small>
+<button disabled id=toggle><svg width=52 height=52 viewBox="0 0 48 48" fill=none stroke=currentColor stroke-width=4 stroke-linecap=round><path d="M24 4v20M13 10a18 18 0 1 0 22 0"/></svg><span id=state>Unknown</span></button>
+<button disabled id=cycle>Power cycle · 1 second</button></section>
+<footer><span>FreeRTOS lab</span><span id=runtime>Loading Wasm</span></footer></main>
+<script type=module>
+const el=id=>document.getElementById(id)
+const {instance:{exports:app}}=await WebAssembly.instantiateStreaming(fetch('/ui.wasm'),{ui:{
+ paint(s,c,b){el('state').textContent=c?(s?'On':'Off'):'Unknown';el('toggle').className=c&&s?'on':'';el('link').textContent=c?'Connected':'Reconnecting';el('cycle').disabled=el('toggle').disabled=!c||!!b},
+ async post(op){try{let r=await fetch(['/off','/on','/cycle'][op],{method:'POST'});if(!r.ok)throw Error();app.observe((await r.json()).on,1)}catch{app.observe(-1,1)}}
+}})
+el('runtime').textContent='MoonBit Wasm-GC'
+el('toggle').onclick=()=>app.command(0)
+el('cycle').onclick=()=>app.command(1)
+const feed=new EventSource('/events')
+feed.onmessage=e=>app.observe(JSON.parse(e.data).on,0)
+feed.onerror=()=>{app.observe(-1,0)}
+</script></html>

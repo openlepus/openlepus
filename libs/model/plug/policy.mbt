@@ -1,0 +1,33 @@
+///|
+/// Boot profile 0 is STA, 1 is setup, 2 is the isolated router fixture.
+/// Link 1 is the AP, 2 the uplink. Service numbers are local UDP ports,
+/// with 0 reserved for forwarding. Reject unknown inputs.
+pub fn permits(
+  profile : Int32,
+  guest : Bool,
+  link : Int32,
+  service : Int32,
+) -> Bool where {
+  proof_ensure: allowed => {
+    allowed ==
+    (
+      (
+        link == 1 &&
+        (service == 67 || service == 53) &&
+        (profile == 1 || (profile == 2 && guest))
+      ) ||
+      (link == 2 && service == 68 && (profile == 0 || (profile == 2 && guest))) ||
+      (service == 0 && (link == 1 || link == 2) && profile == 2 && guest)
+    )
+  },
+} {
+  let lab = profile == 2 && guest
+  if link == 1 {
+    ((profile == 1 || lab) && (service == 67 || service == 53)) ||
+    (lab && service == 0)
+  } else if link == 2 {
+    ((profile == 0 || lab) && service == 68) || (lab && service == 0)
+  } else {
+    false
+  }
+}

@@ -316,16 +316,6 @@ fn select(suite : String, options : ArrayView[String]) -> Plan raise {
         ],
       }
     }
-    "switch-web" => {
-      guard options is [_, ..] else { fail(usage) }
-      return {
-        moon: [
-          [
-            "-C", "../e2e/host", "test", "zephyr", "--target", "native", "--deny-warn",
-          ],
-        ],
-      }
-    }
     "freebsd-router" => {
       guard options is [root] && root.has_prefix("/") else { fail(usage) }
       return {
@@ -364,21 +354,6 @@ async fn main {
   guard args is [suite, .. options] else { fail(usage) }
 
   let extra_env : Map[String, String] = Map([])
-  if suite == "switch-web" {
-    guard options is [elf, .. rest] else { fail(usage) }
-    let mode = match rest {
-      [] => ""
-      [m] if m
-        is ("--serve" | "--network-only" | "--vlans-only" | "--dhcp-only") => m
-      _ => fail(usage)
-    }
-    extra_env["OPENLEPUS_SWITCH_ELF"] = if elf.has_prefix("/") {
-      elf
-    } else {
-      @env.current_dir().unwrap() + "/" + elf
-    }
-    extra_env["OPENLEPUS_SWITCH_MODE"] = mode
-  }
   if suite == "freebsd-router" {
     extra_env["OPENLEPUS_FREEBSD_LAB"] = @env.current_dir().unwrap()
   }

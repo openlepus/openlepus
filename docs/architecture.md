@@ -2,7 +2,9 @@
 
 OpenLepus shares MoonBit services across targets. The build selects the application entry points and platform adapters for each image. The [design FAQ](../README.md#design-faq) explains the service and compiler choices. The [platform table](platforms.md) lists which operations each image exposes.
 
-![The Web UI and optional commands use shared services. Services use portable rules and protocols. Platform adapters supply I/O on Linux, UEFI, U-Boot, FreeBSD and Zephyr.](diagrams/architecture-en.svg)
+![The Web UI and optional commands use shared services. Services use portable rules and protocols. Platform adapters supply I/O on Linux, UEFI, U-Boot, FreeBSD and ESP32-C2.](diagrams/architecture-en.svg)
+
+The [ESP32-C2 plug](../platform/rtos/) runs a smaller FreeRTOS profile. Its MoonBit Native loop owns the mock relay and polls bounded events. A Wasm-GC page observes the device over HTTP and SSE. Setup uses the portable DHCPv4 and DNS rules. Only the C3 guest lab can combine uplink and downstream roles.
 
 ## Presentation
 

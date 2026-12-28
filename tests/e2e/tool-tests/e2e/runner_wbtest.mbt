@@ -43,7 +43,6 @@ test "browser groups prepare the probe once and distinguish simulated and wired 
 
 ///|
 test "external labs keep their own working directories and unknown suites fail" {
-  assert_eq(select("switch-web", ["switch.elf"]).moon[0][1], "../e2e/host")
   assert_eq(
     select("freebsd-router", ["/repo"]).moon[0][1],
     "/repo/tests/e2e/host",

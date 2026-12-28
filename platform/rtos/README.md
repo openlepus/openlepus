@@ -1,14 +1,112 @@
-# Zephyr RTOS switch target
+# ESP32-C2 smart plug on FreeRTOS
 
-The Zephyr target builds a five-port software switch with VLAN and port
-management, configuration trials and rollback, and per-VLAN
-IPv4, DHCPv4 and local DNS services. Portable MoonBit owns forwarding and
-service decisions; the Zephyr adapter supplies packet I/O, time and emulated
-flash. The independent [lab and client tests](../../tests/zephyr/README.md)
-document the build, configuration, recovery and verification commands.
+This second hardware target is a cross-build and emulator experiment. The
+[Linux router](../../docs/platforms.md) remains the release target. The old
+five-port switch guest and its VLAN management and flash scenarios are retired.
+The [portable switching tests](../../libs/model/switching/) remain independent.
 
-This target has **only been run in QEMU**, using Zephyr 4.3.0 on
-`qemu_cortex_a53`. Physical boards, switch hardware, throughput, power-loss
-behavior and flash endurance have not been validated. The image is for an
-isolated lab: management uses plaintext HTTP without authentication, and
-QEMU supplies a test random source. Do not expose it to untrusted networks.
+**Do not install these images.** The SDK uses a disposable 4 MiB layout with
+its own bootloader and partition table. It does not preserve a plug's original
+firmware, calibration data or recovery partitions. The relay is a log entry.
+There is no authenticated management, credential enrollment or OTA recovery.
+
+## One profile per boot
+
+| Build | Network roles | Exclusions |
+| --- | --- | --- |
+| STA (default) | Station with ESP-IDF DHCP client. Connect only with a saved SSID. | No AP fallback, DHCP server, DNS server, packet fixture or forwarding. |
+| SETUP | AP only. OpenLepus leases 192.0.2.100–103 for 60 seconds and answers plug.test at 192.0.2.1. | No default gateway option, station, uplink or forwarding. |
+| ROUTER | C3 guest fixture only. Two virtual links, OpenLepus WAN DHCP client and a 16-entry lwIP NAPT table. | No Wi-Fi routing. Only test UDP traffic to a fixed peer while the test lease is valid. |
+
+The [device loop](esp32/main/device.mbt) owns the mock relay and its monotonic
+cycle timer. It checks the [proved policy](../../libs/model/plug/policy.mbt)
+before starting services. A mode change requires a fresh build and boot.
+The [C2 adapter](esp32/main/ap.c) requires an existing WPA2 AP configuration,
+disables the SDK DHCP server before creating the AP and binds both UDP sockets
+to that interface. Without AP credentials startup fails closed. The socket
+adapter and [guest fixture](esp32/main/router.mbt) share [lease and DNS
+decisions](esp32/main/lan.mbt). The proof assumes correct profile selection,
+interface identity and socket binding. It does not cover drivers or packet I/O.
+
+[HTTP](esp32/main/http.mbt) uses moonhttp with a 1536-byte input limit, one
+ordinary connection at a time, bodyless requests and one SSE subscriber. The
+browser runs the embedded [Wasm-GC client](esp32/main/ui.mbt). Disconnecting
+the browser does not stop a cycle. Use only an isolated lab.
+
+## Build from the repository root
+
+Use a private copy of the [pinned SDK](../../docs/development.md#moonbit-nightly)
+with MOON_HOME and MOON_TOOLCHAIN_ROOT pointing to that copy and its bin first
+on PATH. Resolve workspace dependencies including moonhttp 0.16.4. Activate
+ESP-IDF v5.5.2 with its RISC-V toolchain, Python environment and Espressif QEMU
+9.2.2. The device uses the Native C backend and compiles the selected portable
+packages directly. The workspace LLVM and JS targets are unchanged.
+
+```sh
+moon -C "$MOON_HOME/lib/core" bundle --target native,wasm-gc
+target=c3
+variant=SETUP
+b=.local/$target$variant
+defaults=sdkconfig.defaults
+if [ "$variant" = ROUTER ]; then defaults="$defaults;router.defaults"; fi
+cmake -S platform/rtos/esp32 -B "$b" -G Ninja -DIDF_TARGET=esp32$target \
+  -DSDKCONFIG="$PWD/$b/sdkconfig" -DSDKCONFIG_DEFAULTS="$defaults" \
+  -DVARIANT="$variant" -DPYTHON="$(which python)" -DPYTHON_DEPS_CHECKED=1
+ninja -C "$b" -j6
+python -m esp_idf_size --format csv "$b/plug.map"
+wc -c "$b/plug.bin"
+```
+
+Use distinct directories per variant. For C2 select c2 and stop after sizing.
+The application includes HTML and Wasm. Static D/IRAM includes IRAM code.
+These figures exclude runtime allocations and the application size excludes
+the bootloader and partitions.
+
+| Build | Application bytes | Static D/IRAM bytes | C3 free 8-bit heap at ready |
+| --- | ---: | ---: | ---: |
+| C2 STA | 648096 | 91780 | — |
+| C2 SETUP | 669856 | 91876 | — |
+| C3 STA | 341184 | — | 277912 |
+| C3 SETUP | 371376 | — | 273848 |
+| C3 ROUTER | 376720 | — | 273304 |
+
+## Run only the C3 guest
+
+OpenETH carries management and the test transport. Its DHCP client belongs to
+the emulator harness. The peer supplies tagged IPv4 packets over loopback TCP
+to represent AP and uplink ingress. No Wi-Fi association, real broadcast
+delivery, C2 dynamic memory or electrical behavior is tested.
+
+```sh
+(
+  cd "$b" || exit 1
+  python -m esptool --chip esp32c3 merge_bin -o virtual.bin --fill-flash-size 4MB @flash_args &&
+  qemu-system-riscv32 -machine esp32c3 -nographic \
+    -nic user,model=open_eth,restrict=on,hostfwd=tcp:127.0.0.1:18184-:80,hostfwd=tcp:127.0.0.1:19070-:9070 \
+    -drive file=virtual.bin,if=mtd,format=raw,snapshot=on
+)
+```
+
+After MEM ready, use another terminal at the repository root. Expect off,
+on, off and then on. Open http://127.0.0.1:18184/ in a Wasm-GC browser.
+
+```sh
+curl -fsS http://127.0.0.1:18184/state
+curl -fsS -X POST http://127.0.0.1:18184/on
+curl -fsS -X POST http://127.0.0.1:18184/cycle
+sleep 1.5
+curl -fsS http://127.0.0.1:18184/state
+```
+
+Run the [independent peer](../../tests/esp32/peer.c) once per fresh SETUP
+or ROUTER guest, passing the matching variant. Skip it for STA. Stop QEMU
+with Ctrl-A then X before changing profiles.
+
+```sh
+gcc -Wall -Wextra -Werror tests/esp32/peer.c -o .local/peer
+timeout 35 .local/peer SETUP
+```
+
+SETUP checks DHCP and DNS, wrong-link silence and absence of forwarding.
+ROUTER checks two clients using the same UDP source port, reversed replies,
+renewal, rebinding, expiry, offline DNS and stale mappings after reacquisition.
