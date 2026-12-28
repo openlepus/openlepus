@@ -21,12 +21,6 @@
 #include <time.h>
 #include <unistd.h>
 
-uint64_t bsd_nonce(void) {
-  uint64_t id;
-  arc4random_buf(&id, sizeof id);
-  return id;
-}
-
 #define STATE "/run/openlepus"
 int lan_saved(void) {
   if (mkdir(STATE, 0700) && errno != EEXIST)
@@ -57,9 +51,6 @@ int lan_commit(int n) {
   return rename(STATE "/next", STATE "/confirmed");
 }
 
-int bsd_name(char *buf) {
-  return gethostname(buf, 256) ? -1 : (int)strnlen(buf, 256);
-}
 uint64_t bsd_value(int i) {
   struct timespec t = {0};
   uint64_t bytes = 0;

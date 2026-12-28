@@ -100,7 +100,13 @@ fn monotonic_ms() -> Int64 {
 extern "C" fn sync_filesystems() -> Unit = "sync"
 
 ///|
-extern "C" fn power(reboot : Bool) -> Int32 = "openlepus_power"
+extern "C" fn reboot(command : Int32) -> Int32 = "reboot"
+
+///|
+const RB_AUTOBOOT = 0x01234567
+
+///|
+const RB_POWER_OFF = 0x4321fedc
 
 ///|
 extern "C" fn pause() -> Int32 = "pause"

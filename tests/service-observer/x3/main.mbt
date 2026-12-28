@@ -1,5 +1,30 @@
 ///|
-extern "C" fn watch() -> Int32 = "x3_watch"
+const IN_OPEN = 0x20
+
+///|
+const IN_MOVED_TO = 0x80
+
+///|
+extern "C" fn inotify_init(flags : Int32) -> Int32 = "inotify_init1"
+
+///|
+#borrow(path)
+extern "C" fn add_watch(fd : Int32, path : Bytes, mask : UInt32) -> Int32 = "inotify_add_watch"
+
+///|
+extern "C" fn close_fd(fd : Int32) -> Int32 = "close"
+
+///|
+fn watch() -> Int32 {
+  let fd = inotify_init(0x80000) // IN_CLOEXEC
+  guard fd >= 0 else { return -1 }
+  let mask = (IN_OPEN | IN_MOVED_TO).reinterpret_as_uint()
+  guard add_watch(fd, b"/run\x00", mask) >= 0 else {
+    ignore(close_fd(fd))
+    return -1
+  }
+  fd
+}
 
 ///|
 #borrow(path)
@@ -63,12 +88,12 @@ priv enum Event {
 ///|
 // Linux inotify_event on little-endian ARM64. len includes zero padding.
 fn event(mask : Int32, name : BytesView) -> Event {
-  let action = if (mask & 0x20) != 0 { "open" } else { "submit" }
+  let action = if (mask & IN_OPEN) != 0 { "open" } else { "submit" }
   if name.has_prefix(b"trial\x00") {
     Inbox("trial", action)
   } else if name.has_prefix(b"confirm\x00") {
     Inbox("confirm", action)
-  } else if name.has_prefix(b"active\x00") && (mask & 0x80) != 0 {
+  } else if name.has_prefix(b"active\x00") && (mask & IN_MOVED_TO) != 0 {
     Active
   } else {
     Skip
@@ -147,6 +172,7 @@ fn main {
   snapshot(1)
   let fd = watch()
   guard fd >= 0 else { die("inotify") }
+  defer ignore(close_fd(fd))
   println("X3 go \{@proc.now()}")
   consume(fd)
 }

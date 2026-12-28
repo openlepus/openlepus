@@ -8,12 +8,16 @@ extern "C" fn value(i : Int32) -> UInt64 = "bsd_value"
 
 ///|
 #borrow(dst)
-extern "C" fn hostname(dst : FixedArray[Byte]) -> Int32 = "bsd_name"
+extern "C" fn hostname(dst : FixedArray[Byte], size : UInt64) -> Int32 = "gethostname"
 
 ///|
 fn sample() -> @model.SystemStatus raise {
   let b = FixedArray::make(256, b'\x00')
-  let n = hostname(b)
+  guard hostname(b, b.length().to_uint64()) == 0 else { fail("sysctl") }
+  let mut n = 0
+  while n < b.length() && b[n] != 0 {
+    n += 1
+  }
   guard n > 0 && value(1) > 0UL else { fail("sysctl") }
   {
     hostname: @utf8.decode(Bytes::from_array(b[:n])),

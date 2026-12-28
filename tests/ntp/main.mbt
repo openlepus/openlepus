@@ -2,7 +2,10 @@
 extern "C" fn guest_start() -> Int32 = "ntp_guest_start"
 
 ///|
-extern "C" fn poweroff() -> Int32 = "ntp_guest_poweroff"
+extern "C" fn pid() -> Int32 = "getpid"
+
+///|
+extern "C" fn reboot(command : Int32) -> Int32 = "reboot"
 
 ///|
 #borrow(out)
@@ -228,5 +231,7 @@ async fn main {
   } catch {
     error => println("NTPTEST FAIL \{error}")
   }
-  ignore(poweroff())
+  if pid() == 1 {
+    ignore(reboot(0x4321fedc)) // RB_POWER_OFF
+  }
 }

@@ -379,10 +379,10 @@ fn supervise(
         rescue is Stopping(_, _, _) ||
         watch.draining => ()
       Shutdown(action) => {
-        let reboot = action is Reboot
-        println(if reboot { "init: reboot" } else { "init: poweroff" })
+        let restart = action is Reboot
+        println(if restart { "init: reboot" } else { "init: poweroff" })
         sync_filesystems()
-        ignore(power(reboot))
+        ignore(reboot(if restart { RB_AUTOBOOT } else { RB_POWER_OFF }))
         halt("power control failed")
       }
       Waiting(_, _) => service = service.start_due(program, now, owner=false)
@@ -447,7 +447,7 @@ fn supervise(
           println("init: unconfirmed trial expired")
         }
         sync_filesystems()
-        ignore(power(true))
+        ignore(reboot(RB_AUTOBOOT))
         halt("trial reboot failed")
       }
     }

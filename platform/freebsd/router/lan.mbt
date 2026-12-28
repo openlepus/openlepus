@@ -4,7 +4,15 @@ fn lan_read() -> Int32 {
 }
 
 ///|
-extern "C" fn nonce() -> UInt64 = "bsd_nonce"
+#borrow(dst)
+extern "C" fn random_bytes(dst : FixedArray[UInt64], size : UInt64) -> Unit = "arc4random_buf"
+
+///|
+fn nonce() -> UInt64 {
+  let word : FixedArray[UInt64] = [0UL]
+  random_bytes(word, 8UL)
+  word[0]
+}
 
 ///|
 extern "C" fn activate(subnet : Int32) -> Int32 = "lan_activate"

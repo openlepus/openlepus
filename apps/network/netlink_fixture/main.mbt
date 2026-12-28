@@ -1,9 +1,6 @@
 ///|
-extern "C" fn fixture_guard() -> Int32 = "openlepus_netlink_fixture_guard"
-
-///|
 async fn main {
-  guard fixture_guard() == 0 &&
+  guard @fixture.mount_proc() &&
     @fs.read_text("/proc/cmdline")
     .trim()
     .split(" ")

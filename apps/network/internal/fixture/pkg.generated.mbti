@@ -6,6 +6,8 @@ import {
 }
 
 // Values
+pub fn mount_proc() -> Bool
+
 pub async fn run(@roles.Spec) -> Unit
 
 // Errors

@@ -71,8 +71,6 @@ int web_register(const char *address) {
   return -1;
 }
 
-void web_unregister(int fd) { close(fd); }
-
 static int peer(int fd, int manager, char *address) {
   struct ucred id;
   socklen_t size = sizeof id;

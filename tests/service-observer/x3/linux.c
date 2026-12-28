@@ -1,19 +1,9 @@
 // Synchronous I/O for the disposable observer. No controller writes.
 #include <arpa/inet.h>
 #include <poll.h>
-#include <sys/inotify.h>
 #include <unistd.h>
 
 extern long boot_us(void);
-
-long x3_hz(void) { return sysconf(_SC_CLK_TCK); }
-
-int x3_watch(void) {
-  int fd = inotify_init1(IN_CLOEXEC);
-  if (fd < 0 || inotify_add_watch(fd, "/run", IN_OPEN | IN_MOVED_TO) >= 0) return fd;
-  close(fd);
-  return -1;
-}
 
 // Borrow both buffers for a single connected datagram. MSG_TRUNC reports
 // the full length even if an oversized response fills the receive buffer.

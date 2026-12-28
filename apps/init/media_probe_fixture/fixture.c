@@ -2,7 +2,6 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <sys/mount.h>
-#include <sys/reboot.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -16,9 +15,4 @@ int openlepus_probe_fixture_open(void) {
     nanosleep(&delay, 0);
   }
   return -1;
-}
-
-void openlepus_probe_fixture_poweroff(void) {
-  reboot(RB_POWER_OFF);
-  for (;;) pause();
 }

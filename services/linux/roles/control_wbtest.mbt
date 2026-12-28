@@ -1,13 +1,4 @@
 ///|
-#borrow(pair)
-extern "C" fn socket_pair(
-  domain : Int32,
-  kind : Int32,
-  protocol : Int32,
-  pair : FixedArray[Int32],
-) -> Int32 = "socketpair"
-
-///|
 extern "C" fn control_peer_is(fd : Int32, uid : Int32) -> Bool = "lepus_control_peer_is"
 
 ///|
@@ -16,10 +7,7 @@ extern "C" fn effective_uid() -> Int32 = "geteuid"
 ///|
 fn test_control_pair() -> (ControlPeer, ControlPeer) raise {
   let pair : FixedArray[Int32] = [-1, -1]
-  // Linux AF_UNIX, SOCK_SEQPACKET | SOCK_NONBLOCK | SOCK_CLOEXEC.
-  guard socket_pair(1, 5 | 0x800 | 0x80000, 0, pair) == 0 else {
-    fail("control socketpair unavailable")
-  }
+  guard packet_pair(pair) else { fail("control socketpair unavailable") }
   ({ fd: pair[0], }, { fd: pair[1], })
 }
 
@@ -107,10 +95,11 @@ test "control frames are bounded, atomic and nonblocking" {
   assert_eq(reader.receive(), ControlPacket(maximum))
   assert_false(writer.send(oversized))
   // A malicious peer can bypass the API but cannot submit a valid prefix.
-  assert_eq(control_write(writer.fd, oversized, 513UL), 513L)
+  assert_eq(control_write(writer.fd, oversized), 513L)
   assert_eq(reader.receive(), ControlInvalid)
   assert_eq(reader.receive(), ControlIdle)
   writer.close()
+  assert_false(reader.send(b"after disconnect"))
   assert_true(writer.root_process_id() is None)
   assert_eq(reader.receive(), ControlClosed)
 }

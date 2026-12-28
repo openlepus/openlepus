@@ -87,7 +87,6 @@ int web_register(const char *addr) {
     return -1;
   return record(locks[1], 1);
 }
-void web_unregister(int fd) { close(fd); }
 static int peer(int fd, int want) {
   struct xucred u = {0};
   socklen_t size = sizeof u;

@@ -74,7 +74,3 @@ void openlepus_shell_leave(void) {
     active = 0;
   }
 }
-
-int openlepus_shell_flush_input(void) {
-  return tcflush(0, TCIFLUSH) ? errno : 0;
-}

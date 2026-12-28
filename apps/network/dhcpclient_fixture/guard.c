@@ -1,16 +1,10 @@
 #include <net/if.h>
 #include <netinet/in.h>
 #include <sys/ioctl.h>
-#include <sys/mount.h>
 #include <sys/socket.h>
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
-
-int openlepus_dhcp_fixture_guard(void) {
-  if (getpid() != 1) return -1;
-  return mount("proc", "/proc", "proc", 0, 0);
-}
 
 /* Only called after the disposable guest's kernel marker is verified. */
 int openlepus_dhcp_fixture_jump(void) {

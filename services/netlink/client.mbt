@@ -1,5 +1,11 @@
 ///|
-extern "C" fn open_socket() -> Int32 = "openlepus_route_open"
+extern "C" fn socket(domain : Int32, kind : Int32, protocol : Int32) -> Int32 = "socket"
+
+///|
+fn open_socket() -> Int32 {
+  // Linux AF_NETLINK, SOCK_RAW | SOCK_NONBLOCK | SOCK_CLOEXEC, NETLINK_ROUTE.
+  socket(16, 3 | 0x800 | 0x80000, 0)
+}
 
 ///|
 #borrow(data)
