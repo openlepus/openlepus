@@ -91,9 +91,7 @@ pub async fn browser(
 ) -> Unit {
   service(
     fixture => {
-      let browser = @playwright.Engine::Chromium
-        .driver()
-        .launch(channel="chrome")
+      let browser = dashboard_browser()
       defer @async.protect_from_cancel(() => browser.close())
       run(fixture, browser)
     },
