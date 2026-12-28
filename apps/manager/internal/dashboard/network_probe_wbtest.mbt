@@ -1,5 +1,5 @@
 ///|
-async test "probe admission rejects bad origin, invalid input, oversize and contention before I/O" {
+fn echo_call() -> (@probe.Request, Bytes, @protocol.Call) raise {
   let request : @probe.Request = Echo("192.0.2.1")
   let payload = @utf8.encode(request.encode())
   let call : @protocol.Call = {
@@ -12,6 +12,12 @@ async test "probe admission rejects bad origin, invalid input, oversize and cont
     length: payload.length(),
     english: true,
   }
+  (request, payload, call)
+}
+
+///|
+async test "probe admission rejects bad origin, invalid input, oversize and contention before I/O" {
+  let (request, payload, call) = echo_call()
   let busy = Ref(false)
   let mut calls = 0
   async fn run(call : @protocol.Call, bytes : Bytes) -> ResultBody {
@@ -41,18 +47,7 @@ async test "probe admission rejects bad origin, invalid input, oversize and cont
 
 ///|
 async test "probe cancellation and execution errors release the shared gate" {
-  let request : @probe.Request = Echo("192.0.2.1")
-  let payload = @utf8.encode(request.encode())
-  let call : @protocol.Call = {
-    kind: Change,
-    target: @probe.PATH,
-    address: "192.0.2.120",
-    host: "device",
-    origin: "https://device",
-    mime: "application/json",
-    length: payload.length(),
-    english: true,
-  }
+  let (_, payload, call) = echo_call()
   let busy = Ref(false)
   let reader = @io.MemoryReader(writer => writer.write(payload))
   defer reader.close()
