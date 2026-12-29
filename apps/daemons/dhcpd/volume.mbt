@@ -39,6 +39,7 @@ async fn state_volume(owner : Authority) -> (Volume, Int32) {
   let writable = @linux.state_writable(
     @fs.read_text("/proc/self/fdinfo/\{fd}"),
     @fs.read_text("/proc/self/mountinfo"),
+    live=@fs.exists("/etc/live"),
   )
   let boot = boot_id(@fs.read_text("/proc/sys/kernel/random/boot_id"))
   ({ owner, root: "/proc/self/fd/\{fd}", boot, writable, }, fd)

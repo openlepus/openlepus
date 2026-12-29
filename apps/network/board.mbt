@@ -98,30 +98,38 @@ async fn prepare_bpi_r3() -> Unit {
     fail("BPI-R3 microSD device tree required")
   }
   let layout = @ports.r3_layout()
+  let live = @fs.exists("/etc/live")
   let state = BootMedia::BpiR3Sd.settings()
   let event = @linux.R3_STATE_SYS + "/uevent"
   let inventory = @async.with_timeout(10000, () => {
     for ;; {
-      if @fs.exists(state) &&
-        @fs.exists(event) &&
+      if (live || (@fs.exists(state) && @fs.exists(event))) &&
         @ports.r3_inventory(@fs.readdir("/sys/class/net")) is Some(found) {
         break found
       }
       @async.sleep(50)
     }
   })
-  guard @fs.kind(state, follow_symlink=false) is BlockDevice &&
-    @fs.read_text(@linux.R3_MEDIA_TYPE).trim() == "SD" &&
-    @linux.r3_state_partition(@fs.read_text(event)) else {
+  guard live ||
+    (
+      @fs.kind(state, follow_symlink=false) is BlockDevice &&
+      @fs.read_text(@linux.R3_MEDIA_TYPE).trim() == "SD" &&
+      @linux.r3_state_partition(@fs.read_text(event))
+    ) else {
     fail("BPI-R3 state partition required")
   }
-  if @fs.exists("/etc/tf-local") {
+  if live || @fs.exists("/etc/tf-local") {
     @netlink.check_bridge(layout)
     limit_tf_console("/proc/sys/kernel/printk")
-    @linux.FileSystem::Ext4(state, restricted=false).ensure(
-      "/state",
-      @fs.read_text("/proc/self/mounts"),
-    )
+    let volume : @linux.FileSystem = if live {
+      LiveState
+    } else {
+      Ext4(state, restricted=false)
+    }
+    volume.ensure("/state", @fs.read_text("/proc/self/mounts"))
+    if live && !@fs.exists("/run/device") && !@fs.exists("/state/identity") {
+      @identity.seed_live("/state")
+    }
     let identity = @identity.load_local(
       "/state",
       mdns=@env.get_env_var("OPENLEPUS_MDNS") == Some("router"),
@@ -137,7 +145,13 @@ async fn prepare_bpi_r3() -> Unit {
   @netlink.prepare_bridge(layout)
   @env.set_env_var("OPENLEPUS_WAN", layout.wan)
   @env.set_env_var("OPENLEPUS_LAN", layout.bridge)
-  println("BPI-R3 microSD state and switch ports ready")
+  println(
+    if live {
+      "BPI-R3 Live RAM state and switch ports ready"
+    } else {
+      "BPI-R3 microSD state and switch ports ready"
+    },
+  )
 }
 
 ///|
@@ -469,10 +483,13 @@ async fn finish_reset(root : String) -> Bool {
 /// Both owners must wait for reset recovery before reading their records.
 async fn load_wired(board : Board) -> Persistence[@model.Settings] {
   let media = board.media
-  @linux.FileSystem::Ext4(media.settings(), restricted=false).ensure(
-    "/state",
-    @fs.read_text("/proc/self/mounts"),
-  )
+  let volume : @linux.FileSystem = if media is BpiR3Sd &&
+    @fs.exists("/etc/live") {
+    LiveState
+  } else {
+    Ext4(media.settings(), restricted=false)
+  }
+  volume.ensure("/state", @fs.read_text("/proc/self/mounts"))
   // Complete interrupted resets before either controller reads a setting.
   if (media is (Efi | UBoot) || (media is BpiR3Sd && @router.direct_tf())) &&
     finish_reset("/state") {

@@ -1,10 +1,11 @@
 ///|
 /// The controller selects and mounts the device. Match the descriptor to
-/// the single ext4 root mounted at /state, independent of its source name.
+/// the single expected root at /state. Only Live permits a restricted tmpfs.
 pub fn state_writable(
   fdinfo : String,
   mounts : String,
   device? : (String, String),
+  live~ : Bool = false,
 ) -> Bool raise {
   let mut id = None
   for line in fdinfo.split("\n") {
@@ -21,8 +22,19 @@ pub fn state_writable(
     guard result is None &&
       id == Some(mount.to_owned()) &&
       root == "/" &&
-      right.split(" ").to_array() is ["ext4", source, options] &&
-      (device is None || device == Some((source.to_owned(), devno.to_owned()))) else {
+      right.split(" ").to_array() is [kind, source, options] &&
+      (if live {
+        device is None &&
+        kind == "tmpfs" &&
+        source == "openlepus-live" &&
+        live_flags(flags.split(",").to_array())
+      } else {
+        kind == "ext4" &&
+        (
+          device is None ||
+          device == Some((source.to_owned(), devno.to_owned()))
+        )
+      }) else {
       fail("unexpected state mount")
     }
     result = Some(

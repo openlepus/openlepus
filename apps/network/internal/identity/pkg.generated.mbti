@@ -4,6 +4,8 @@ package "openlepus/network/internal/identity"
 // Values
 pub async fn load_local(String, mdns? : Bool) -> Identity
 
+pub async fn seed_live(String) -> Unit
+
 // Errors
 
 // Types and methods

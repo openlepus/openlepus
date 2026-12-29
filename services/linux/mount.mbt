@@ -1,6 +1,7 @@
 ///|
 pub(all) enum FileSystem {
   Devtmpfs
+  LiveState
   Proc
   Sysfs
   SquashFS(String)
@@ -8,7 +9,7 @@ pub(all) enum FileSystem {
 }
 
 ///|
-// Linux LP64. Borrow the NUL-terminated names and pass NULL for mount data.
+// Linux LP64. Borrow the NUL-terminated names and keep optional mount data alive for the call.
 #borrow(source, target, kind, data)
 extern "C" fn mount_raw(
   source : Bytes,
@@ -44,6 +45,7 @@ const EROFS = 30
 /// Only ext4 may retry read-only. Preserve all restrictions on that attempt.
 fn FileSystem::mount(self : FileSystem, attempt : (UInt64) -> Int32) -> Int32 {
   let flags = match self {
+    LiveState => MS_NOSUID | MS_NODEV | MS_NOEXEC
     Devtmpfs | Proc | Sysfs => MS_NOSUID
     SquashFS(_) => MS_RDONLY | MS_NOSUID | MS_NODEV | MS_NOEXEC
     Ext4(_, restricted=false) => 0UL
@@ -61,6 +63,7 @@ fn FileSystem::mount(self : FileSystem, attempt : (UInt64) -> Int32) -> Int32 {
 fn FileSystem::names(self : FileSystem) -> (String, String) {
   match self {
     Devtmpfs => ("devtmpfs", "devtmpfs")
+    LiveState => ("openlepus-live", "tmpfs")
     Proc => ("proc", "proc")
     Sysfs => ("sysfs", "sysfs")
     SquashFS(source) => (source, "squashfs")
@@ -83,6 +86,7 @@ fn FileSystem::mounted(
     }
     let flags = opts.split(",").to_array()
     let allowed = match self {
+      LiveState => live_flags(flags)
       SquashFS(_) =>
         flags.contains("ro") &&
         flags.contains("nosuid") &&
@@ -123,12 +127,22 @@ pub fn FileSystem::ensure(
   let device = @utf8.encode(source + "\u0000")
   let path = @utf8.encode(target + "\u0000")
   let fs = @utf8.encode(kind + "\u0000")
+  let data = if self is LiveState {
+    Some(b"mode=0700,size=32m\x00")
+  } else {
+    None
+  }
   let err = self.mount(flags => {
-    if mount_raw(device, path, fs, flags, None) == 0 {
+    if mount_raw(device, path, fs, flags, data) == 0 {
       0
     } else {
       last_errno()
     }
   })
   guard err == 0 else { fail("mount \{target} errno=\{err}") }
+}
+
+///|
+fn live_flags(flags : Array[StringView]) -> Bool {
+  ["rw", "nosuid", "nodev", "noexec"].all(flag => flags.contains(flag[:]))
 }

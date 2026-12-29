@@ -157,3 +157,14 @@ pub async fn Identity::publish(self : Identity, root : String) -> Unit {
   }
   @fs.rename(tmp, dest, replace=false)
 }
+
+///|
+/// The network owner calls this only on a new Live tmpfs before publication.
+pub async fn seed_live(root : String) -> Unit {
+  @fs.write_binary(
+    root + "/identity",
+    fresh,
+    permission=0o600,
+    create_mode=CreateNew,
+  )
+}

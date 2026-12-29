@@ -238,7 +238,11 @@ fn Dashboard::help_dialog(self : Dashboard) -> View {
 }
 
 ///|
-fn Dashboard::view(self : Dashboard, content : View) -> View {
+fn Dashboard::view(
+  self : Dashboard,
+  content : View,
+  live~ : Bool = false,
+) -> View {
   let lang = self.lang
   el(Html, attrs=[Id(Page), Lang(lang.tag())], [
     el(Head, [
@@ -263,7 +267,19 @@ fn Dashboard::view(self : Dashboard, content : View) -> View {
     ]),
     el(Body, [
       header(lang, self.scope),
-      el(Main, attrs=[Class("wrap")], [self.status_bar(), content]),
+      el(
+        Main,
+        attrs=[Class("wrap")],
+        [
+          ..if live {
+            [el(P, attrs=[Role("status")], [Text(lang.text(LiveSession))])]
+          } else {
+            []
+          },
+          self.status_bar(),
+          content,
+        ],
+      ),
       self.help_dialog(),
     ]),
   ])
@@ -274,6 +290,7 @@ fn Profile::view(
   self : Profile,
   lang~ : @ui.Locale = ZhCN,
   cards? : Array[@ui.Card],
+  live~ : Bool = false,
 ) -> View {
   let periods = @ui.trend_windows_seconds()
   let router = cards is None && self is (Router | Tf | System)
@@ -293,17 +310,21 @@ fn Profile::view(
     periods,
     selected: periods[0],
   }
-  page.view(page.content())
+  page.view(page.content(), live~)
 }
 
 ///|
 /// Collect both locale trees once per profile. Resolve all references before
 /// serializing either asset so the same stylesheet serves every variant.
-pub fn dashboard_assets() -> (Array[(Profile, @ui.Locale, String)], String) {
+pub fn dashboard_assets(
+  live~ : Bool = false,
+) -> (Array[(Profile, @ui.Locale, String)], String) {
   let styles : StyleRegistry = { entries: [], }
   let trees = [Profile::Host, Guest, Router, System, Tf].map(profile => {
-    let zh = profile.view(lang=ZhCN).lower(styles)
-    let en = profile.view(lang=En).lower(styles)
+    let zh = profile
+      .view(lang=ZhCN, live=live && profile is Router)
+      .lower(styles)
+    let en = profile.view(lang=En, live=live && profile is Router).lower(styles)
     let zh_ids = try! zh.binding_ids(identify=@ui.Element::id)
     let en_ids = try! en.binding_ids(identify=@ui.Element::id)
     guard zh_ids == en_ids else { abort("Locale changed dashboard bindings") }
