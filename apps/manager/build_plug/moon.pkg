@@ -1,0 +1,9 @@
+import {
+  "openlepus/manager/internal/artifacts",
+  "openlepus/web/pages",
+  "moonbitlang/core/async/fs",
+}
+
+pkgtype(kind: "executable")
+
+supported_targets = "+llvm"

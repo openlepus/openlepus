@@ -180,15 +180,15 @@ fn display(h : Snapshot) -> Unit {
   } else {
     h.number("wan") == 1.0
   }
-  warn(
-    ".ui-port:has(#wan-ip) h2",
+  @widgets.panel_warning(
+    @widgets.WAN_HEADING,
     if !up && !setup {
       t("No WAN address", "WAN 未获取地址")
     } else {
       ""
     },
   )
-  warn(
+  @widgets.panel_warning(
     "#lease-details > summary",
     if row_count(h) == -1 {
       t("Lease table unavailable", "无法读取租约")
@@ -198,7 +198,7 @@ fn display(h : Snapshot) -> Unit {
       ""
     },
   )
-  warn(
+  @widgets.panel_warning(
     "details:has(#mdns) > summary",
     if h.number("mdns") == 3.0 {
       t("mDNS name conflict", "mDNS 名称冲突")
@@ -326,7 +326,7 @@ fn display(h : Snapshot) -> Unit {
     @browser.set_text("ap-auth", "WPA2-PSK")
     @browser.set_text("hotspot", h.label("hotspot"))
     let limit = h.number("nat_max")
-    warn(
+    @widgets.panel_warning(
       "summary:has(#nat-used)",
       if limit > 0.0 && h.number("nat_tcp") + h.number("nat_udp") >= limit {
         t("NAT table full", "NAT 连接表已满")
@@ -403,22 +403,7 @@ fn display(h : Snapshot) -> Unit {
 }
 
 ///|
-/// Attach a warning to the visible heading even if the details are closed.
-extern "js" fn warn(selector : String, reason : String) -> Unit =
-  #|(selector,reason)=>{
-  #| const node=document.querySelector(selector)
-  #| if(!node)return
-  #| if(reason){
-  #|   node.setAttribute('aria-description',reason)
-  #|   if(node.tagName==='H2')node.tabIndex=0
-  #| }else{
-  #|   node.removeAttribute('aria-description')
-  #|   if(node.tagName==='H2')node.removeAttribute('tabindex')
-  #| }
-  #|}
-
-///|
-enum Samples {
+priv enum Samples {
   Starting
   Receiving(Double)
   Interrupted(Double?)
@@ -470,7 +455,7 @@ fn feed_status() -> Unit {
       ""
     },
   )
-  warn(
+  @widgets.panel_warning(
     "#power-panel h2",
     if connected == 0 && !waiting {
       t("Relay state unavailable", "无法读取继电器状态")
@@ -497,10 +482,12 @@ fn poll() -> Unit {
     samples.val = samples.val.observe(None)
     for
       selector in [
-        ".ui-port:has(#wan-ip) h2", "#lease-details > summary", "details:has(#mdns) > summary",
+        @widgets.WAN_HEADING,
+        "#lease-details > summary",
+        "details:has(#mdns) > summary",
         "summary:has(#nat-used)",
       ] {
-      warn(selector, "")
+      @widgets.panel_warning(selector, "")
     }
     feed_status()
     clear_meter()

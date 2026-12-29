@@ -48,6 +48,9 @@ fn dashboard_stylesheet(styles : StyleRegistry) -> String {
     #|.heading{position:sticky;top:0px;background:var(--page);z-index:3;border-bottom:1px solid var(--border)}
     #|.heading>.ui-split-row{min-height:66px;flex-wrap:wrap;padding:7px 0px}
     #|.feed{color:var(--muted);gap:9px;font-size:13px;flex-wrap:wrap}
+    #|.dashboard :is(h2,summary)[aria-description]{position:relative}
+    #|.dashboard :is(h2,summary)[aria-description]::after{content:"!";display:grid;place-items:center;width:15px;height:15px;flex:none;border-radius:50%;background:var(--warn);color:var(--page);font:bold 11px/1 system-ui}
+    #|.dashboard :is(h2,summary)[aria-description]:is(:focus,:hover)::before{content:attr(aria-description);position:absolute;inset-inline-start:0;bottom:100%;z-index:2;padding:5px 9px;border-radius:6px;background:var(--text);color:var(--page);font:500 13px/1.4 system-ui;pointer-events:none}
     #|#live{color:var(--positive);gap:7px;font-weight:600}
     #|#live::before,.review::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
     #|#status:not([data-state="fresh"]) #live,#feedback:empty,.review,.reviews:not(:has([data-state="pending"])),#status:not([data-state="fresh"]) .reviews{display:none}

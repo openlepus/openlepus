@@ -55,7 +55,7 @@ add_custom_command(OUTPUT ${ui}
 set(repo "${src}/../../../..")
 set(pages "$ENV{OPENLEPUS_BUILD_DIR}/pages" CACHE PATH "Generated dashboard pages")
 if(NOT EXISTS "${pages}/plug-${VARIANT}.html")
-  message(FATAL_ERROR "Run apps/manager/build_pages first and set -Dpages=<build>/pages")
+  message(FATAL_ERROR "Run apps/manager/build_plug first and set -Dpages=<build>/pages")
 endif()
 function(embed name source)
   set(dest "${out}/${name}.gz")

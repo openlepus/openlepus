@@ -4,7 +4,9 @@ The local browser is the operator's console, including before Linux starts. On a
 
 ## Static UI compilation
 
-The [page builder](../apps/manager/build_pages/main.mbt) lowers the English and Simplified Chinese trees for every profile together. Keep the [HTML nodes](../libs/web/pages/html.mbt) and [typed styles](../libs/web/pages/style.mbt) intact until this pass. The renderer emits the HTML, a single stylesheet and the existing packaging lists. Host pages stay outside device manifests. Rescue embeds the selected stylesheet in its fixed response.
+The [Linux page builder](../apps/manager/build_pages/main.mbt) lowers the English and Simplified Chinese trees for Linux profiles together. Keep the [HTML nodes](../libs/web/pages/html.mbt) and [typed styles](../libs/web/pages/style.mbt) intact until this pass. The renderer emits the HTML, a single stylesheet and the existing packaging lists. Host pages stay outside device manifests. Rescue embeds the selected stylesheet in its fixed response.
+
+The [ESP page builder](../apps/manager/build_plug/main.mbt) composes its own [dashboard](../libs/web/pages/plug.mbt) with the same layout, traffic, port, lease and system information components. Add optional panels and styles at the consuming entry point. Keep their browser bindings, backend operations and hardware drivers in the corresponding target. For example, only the plug selects the [power panel](../libs/web/pages/power.mbt), its PIN dialog and relay controller. Verify both the selected output and the absence of those assets and operations on Linux.
 
 Use the [shared design primitives](../libs/web/pages/page.mbt) with bindings such as `Inline(@design.icon_control)`. Reuse one style object when other nodes or responsive selectors refer to it. The renderer lowers both locales through a shared style registry. Keep IDs, accessible relationships and public hooks stable.
 

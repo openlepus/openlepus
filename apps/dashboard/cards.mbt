@@ -208,7 +208,22 @@ fn write_reading(id : @ui.Element, reading : @panels.Reading) -> Unit {
     Blank => text(id, "")
     Status(state, label) => {
       attr(id, "data-state", state)
-      set_label(id, label)
+      if id is Link(Wan) {
+        localized(id, () => {
+          let reason = tr(label)
+          @widgets.panel_warning(
+            @widgets.WAN_HEADING,
+            if state == "down" {
+              reason
+            } else {
+              ""
+            },
+          )
+          reason
+        })
+      } else {
+        set_label(id, label)
+      }
     }
   }
 }

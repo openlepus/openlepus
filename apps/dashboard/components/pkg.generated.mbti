@@ -2,7 +2,11 @@
 package "openlepus/dashboard/components"
 
 // Values
+pub const WAN_HEADING : String = ".ui-port:has(#wan-ip) h2"
+
 pub fn lease_rows(Int32, (Int32) -> (String, String, String, String)) -> Unit
+
+pub fn panel_warning(String, String) -> Unit
 
 pub fn trace(Int32, (Int32) -> Double, (Int32) -> Double, Double, gap? : (Int32) -> Bool) -> (String, String)
 

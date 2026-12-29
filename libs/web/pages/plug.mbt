@@ -1,4 +1,84 @@
 ///|
+priv struct Plug {
+  lang : @ui.Locale
+  mode : PlugMode
+}
+
+///|
+pub(all) enum PlugMode {
+  Station
+  Setup
+  Lab
+  Dual
+}
+
+///|
+/// The plug uses the router view with a smaller catalogue. Keep unsupported
+/// editors and their forms out of the firmware.
+pub fn plug_assets(mode~ : PlugMode = Lab) -> (String, String) {
+  let styles : StyleRegistry = { entries: [], }
+  fn tree(lang : @ui.Locale) {
+    let plug : Plug = { lang, mode, }
+    let page : Dashboard = {
+      lang,
+      title: plug.label("Smart plug", "智能插座"),
+      description: plug.label(
+        "STA counts this device only. Check the relay type before switching.", "STA 仅统计本机收发。操作前请核对继电器类型。",
+      ),
+      rate_info: plug.label(
+        "Rates use successive byte counters. Pause to inspect up to 60 seconds of samples.",
+        "速率由相邻两次采样的字节差和时间差计算。暂停后可查看最近 60 秒内的样本。",
+      ),
+      router: true,
+      tf: false,
+      scope: "ESP32",
+      cards: match mode {
+        Station => [Throughput, Interface(Wan), Device, Memory]
+        Setup => [Throughput, Interface(Lan), Device, Memory, Dns]
+        Dual | Lab =>
+          [Throughput, Interface(Wan), Interface(Lan), Device, Memory, Dns]
+      },
+      periods: [],
+      selected: 0,
+    }
+    let network = [traffic_section(lang, show_volume=true)]
+    for card in page.cards {
+      if card is Interface(port) {
+        network.push(plug.interface_panel(port))
+      }
+    }
+    let controls = [
+      system_info(
+        lang,
+        identity=fields([(plug.label("Processor", "处理器"), "processor")]),
+        platform=fields([("Flash", "flash"), ("ESP-IDF", "idf")]),
+        memory_title=plug.label("Heap used", "堆内存已用"),
+        memory_details=fields([
+          (plug.label("Minimum since ready", "就绪后最低可用"), "low"),
+          (plug.label("Largest free block", "最大连续空闲块"), "largest"),
+        ]),
+      ),
+      plug.management_panel(),
+      power_panel(lang),
+    ]
+    let details = []
+    if page.cards.contains(Dns) {
+      details.push(plug.dns_panel())
+    }
+    if mode is Dual {
+      details.push(plug.nat_panel())
+    }
+    page.view(console_layout(network, controls, details)).lower(styles)
+  }
+  let en = tree(En)
+  let zh = tree(ZhCN)
+  (
+    en.to_html(zh, identify=@ui.Element::id),
+    dashboard_stylesheet(styles) + plug_styles() + power_styles(),
+  )
+}
+
+///|
 fn plug_panel(
   title : String,
   symbol : String,
@@ -17,7 +97,7 @@ fn plug_panel(
 }
 
 ///|
-fn Dashboard::label(self : Dashboard, en : String, cn : String) -> String {
+fn Plug::label(self : Plug, en : String, cn : String) -> String {
   if self.lang is ZhCN {
     cn
   } else {
@@ -26,16 +106,7 @@ fn Dashboard::label(self : Dashboard, en : String, cn : String) -> String {
 }
 
 ///|
-fn Dashboard::power_panel(self : Dashboard) -> View {
-  el(
-    Section,
-    attrs=[Class("ui-settings-panel"), Id(PlugField("power-panel"))],
-    [el(H2, [icon("activity"), Text(self.label("Power", "电源控制"))])],
-  )
-}
-
-///|
-fn Dashboard::management_panel(self : Dashboard) -> View {
+fn Plug::management_panel(self : Plug) -> View {
   plug_panel(
     self.label("Management access", "管理访问"),
     "monitor",
@@ -43,17 +114,17 @@ fn Dashboard::management_panel(self : Dashboard) -> View {
     [
       (self.label("Mode", "工作模式"), "profile"),
       (self.label("Interface", "接口"), "iface"),
-      ..if self.mode is Some(Dual) {
+      ..if self.mode is Dual {
         [(self.label("AP address", "AP 地址"), "ap-ip")]
       } else {
         []
       },
-      ..if self.mode is Some(Setup | Lab) {
+      ..if self.mode is (Setup | Lab) {
         [(self.label("Gateway", "网关"), "gateway")]
       } else {
         []
       },
-      ..if self.mode is Some(Station) {
+      ..if self.mode is Station {
         [("mDNS", "mdns")]
       } else {
         []
@@ -63,8 +134,8 @@ fn Dashboard::management_panel(self : Dashboard) -> View {
 }
 
 ///|
-fn Dashboard::plug_interface(self : Dashboard, port : @ui.Port) -> View {
-  let wireless = self.mode is Some(Dual | Setup)
+fn Plug::interface_panel(self : Plug, port : @ui.Port) -> View {
+  let wireless = self.mode is (Dual | Setup)
   let title = match port {
     Wan => self.label("DHCP client", "DHCP 客户端")
     Lan => self.label("DHCP server", "DHCP 服务器")
@@ -101,16 +172,16 @@ fn Dashboard::plug_interface(self : Dashboard, port : @ui.Port) -> View {
 }
 
 ///|
-fn Dashboard::port_readings(self : Dashboard, port : @ui.Port) -> View {
+fn Plug::port_readings(self : Plug, port : @ui.Port) -> View {
   let rows : Array[(String, String)] = match (port, self.mode) {
-    (Wan, Some(Station | Dual)) =>
+    (Wan, Station | Dual) =>
       [
         ("SSID", "ssid"),
         (self.label("Signal strength", "信号强度"), "signal"),
         (self.label("Default gateway", "默认网关"), "gateway"),
         (self.label("DNS server", "DNS 服务器"), "resolver"),
       ]
-    (Lan, Some(Dual)) =>
+    (Lan, Dual) =>
       [("SSID", "hotspot"), (self.label("Address pool", "地址池"), "pool")]
     (Lan, _) => [(self.label("Address pool", "地址池"), "pool")]
     _ => []
@@ -126,12 +197,12 @@ fn Dashboard::port_readings(self : Dashboard, port : @ui.Port) -> View {
 }
 
 ///|
-fn Dashboard::dhcp_client(self : Dashboard) -> View {
+fn Plug::dhcp_client(self : Plug) -> View {
   el(
     Dl,
     fields(
       [
-        ..if self.mode is Some(Station | Dual) {
+        ..if self.mode is (Station | Dual) {
           [
             (self.label("Channel", "信道"), "channel"),
             (self.label("Security", "安全性"), "auth"),
@@ -151,13 +222,13 @@ fn Dashboard::dhcp_client(self : Dashboard) -> View {
 }
 
 ///|
-fn Dashboard::dhcp_server(self : Dashboard) -> Array[View] {
+fn Plug::dhcp_server(self : Plug) -> Array[View] {
   [
     el(
       Dl,
       fields(
         [
-          ..if self.mode is Some(Dual) {
+          ..if self.mode is Dual {
             [(self.label("Security", "安全性"), "ap-auth")]
           } else {
             []
@@ -175,7 +246,7 @@ fn Dashboard::dhcp_server(self : Dashboard) -> Array[View] {
 }
 
 ///|
-fn Dashboard::dns_panel(self : Dashboard) -> View {
+fn Plug::dns_panel(self : Plug) -> View {
   plug_panel(self.label("DNS service", "DNS 服务"), "globe", "record", [
     (self.label("DNS responses", "DNS 应答数"), "answers"),
     ("mDNS", "mdns"),
@@ -185,7 +256,7 @@ fn Dashboard::dns_panel(self : Dashboard) -> View {
 ///|
 
 ///|
-fn Dashboard::nat_panel(self : Dashboard) -> View {
+fn Plug::nat_panel(self : Plug) -> View {
   plug_panel(
     self.label("NAT mappings", "NAT 连接表"),
     "activity",
@@ -201,9 +272,6 @@ fn Dashboard::nat_panel(self : Dashboard) -> View {
 ///|
 fn plug_styles() -> String {
   (
-    #|.console :is(h2,summary)[aria-description]{position:relative}
-    #|.console :is(h2,summary)[aria-description]::after{content:"!";display:grid;place-items:center;width:15px;height:15px;flex:none;border-radius:50%;background:var(--warn);color:var(--page);font:bold 11px/1 system-ui}
-    #|.console :is(h2,summary)[aria-description]:is(:focus,:hover)::before{content:attr(aria-description);position:absolute;inset-inline-start:0;bottom:100%;z-index:2;padding:5px 9px;border-radius:6px;background:var(--text);color:var(--page);font:500 13px/1.4 system-ui;pointer-events:none}
     #|#status:is([data-state=stale],[data-state=partial]) #feedback::before{content:"●";margin-inline-end:6px}
     #|.network>.ui-port{grid-row:span 5}
     #|.port-readings{font-size:14px;min-width:0}
@@ -226,34 +294,16 @@ fn plug_styles() -> String {
     #|#traffic-when{color:var(--accent);font-weight:600}
     #|#ssid{unicode-bidi:plaintext;white-space:pre-wrap}
     #|.network>.ui-port:only-of-type,.network>.ui-port:last-child:nth-child(2){grid-column:1/-1}
-    #|.controls:has(.relay)>.ui-settings-panel{padding:16px 0}
-    #|.controls:has(.relay)>.ui-settings-panel>dl{margin:12px 0 0}
-    #|.controls .relay{margin-top:12px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
-    #|.relay button{color:var(--accent);padding:0 12px}
-    #|.relay button[hidden]{display:none}
-    #|.relay small,#power-note{display:block;color:var(--muted);font-size:13px}
-    #|#relay-state[data-on="yes"]{color:var(--positive)}
-    #|#toggle{position:relative;padding:0;background:transparent}
-    #|#toggle::before,#toggle::after{content:"";border-radius:20px}
-    #|#toggle::before{width:36px;height:20px;background:var(--muted)}
-    #|#toggle::after{position:absolute;width:14px;height:14px;background:var(--page);transform:translateX(-8px)}
-    #|#toggle[aria-checked="true"]::before{background:var(--accent)}
-    #|#toggle[aria-checked="true"]::after{transform:translateX(8px)}
-    #|#toggle:enabled:hover::before{outline:3px solid var(--soft)}
-    #|@media (prefers-reduced-motion:no-preference){#toggle::after{transition:transform 150ms ease}}
-    #|#cancel-pin{color:var(--text);background:var(--soft);min-height:36px;min-width:72px;border-radius:8px}
-    #|#unlock{width:min(320px,94vw);padding:20px}
-    #|#unlock::backdrop{background:rgba(0,0,0,0.45)}
-    #|#pin-form p{color:var(--muted);margin:8px 0 16px}
-    #|#pin{display:grid;grid-template-columns:repeat(6,minmax(0,36px));justify-content:space-between;gap:6px}
-    #|#pin input{width:100%;min-width:0;height:40px;padding:0;border:1px solid var(--border);background:var(--page);color:var(--text);border-radius:7px;text-align:center;font-size:18px}
-    #|#pin input:focus{outline:2px solid var(--accent);outline-offset:0}
-    #|#access{font-size:13px;color:var(--warn);margin:8px 0}
-    #|.pin-actions{display:flex;align-items:center;justify-content:flex-end;gap:20px;margin-top:16px}
-    #|#meter dl{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 12px;margin:12px 0}
-    #|#meter dd{text-align:right;font-weight:600}
-    #|#meter svg{display:block;width:100%;height:90px;overflow:visible;color:var(--accent);border-bottom:1px solid var(--border);margin:10px 0 4px}
-    #|#meter .meter-axis{display:flex;align-items:center;justify-content:space-between;font-size:12px;color:var(--muted)}
-    #|#meter select{font:inherit;border:0;background:var(--page);color:var(--text);padding:5px 0}
   )
+}
+
+///|
+fn fields(rows : Array[(String, String)]) -> Array[View] {
+  let values = []
+  for item in rows {
+    let (label, id) = item
+    values.push(el(Dt, [Text(label)]))
+    values.push(el(Dd, attrs=[Id(PlugField(id))], [Text("—")]))
+  }
+  values
 }

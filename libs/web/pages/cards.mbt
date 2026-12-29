@@ -32,15 +32,8 @@ fn Profile::compose(
 ///|
 fn Dashboard::render_card(self : Dashboard, card : @ui.Card) -> View {
   let lang = self.lang
-  if self.mode is Some(_) {
-    match card {
-      Interface(port) => return self.plug_interface(port)
-      Dns => return self.dns_panel()
-      _ => ()
-    }
-  }
   match card {
-    Throughput => traffic_section(lang, plug=self.mode is Some(_))
+    Throughput => traffic_section(lang)
     Interface(port) => interface_card(lang, port, inline_probe=!self.router)
     Diagnostics =>
       diagnostics_card(
@@ -76,32 +69,29 @@ fn Dashboard::content(self : Dashboard) -> View {
       Throughput | Interface(Wan) => network.push(self.render_card(card))
       Interface(Lan) => {
         network.push(self.render_card(card))
-        if self.mode is None {
-          network.push(gateway_details(self.lang))
-        }
+        network.push(gateway_details(self.lang))
       }
       // The default summary and editor share a heading and disclosure.
       Settings(Wireless) => continue
       Radio | Settings(Wired | System) => controls.push(self.render_card(card))
-      Device => controls.push(system_info(self.lang, plug=self.mode is Some(_)))
+      Device => controls.push(router_system_info(self.lang))
       Memory | Trend => continue
     }
   }
-  if self.mode is Some(_) {
-    controls.push(self.management_panel())
-    controls.push(self.power_panel())
-    if self.mode is Some(Dual) {
-      details.push(self.nat_panel())
-    }
-  }
+  console_layout(network, controls, details, before=[setup_prompt(self.lang)])
+}
+
+///|
+fn console_layout(
+  network : Array[View],
+  controls : Array[View],
+  details : Array[View],
+  before~ : Array[View] = [],
+) -> View {
   div(
     "dashboard console",
     [
-      ..if self.mode is Some(_) {
-        []
-      } else {
-        [setup_prompt(self.lang)]
-      },
+      ..before,
       div("network", network),
       div("controls", controls),
       div("network-details", details),
@@ -148,7 +138,7 @@ fn Dashboard::status_bar(self : Dashboard) -> View {
     attrs=[Class("heading"), Id(Status), DataState("loading")],
     [
       el(Div, attrs=[Class("ui-split-row"), Inline(@design.split_row)], [
-        el(H1, [Text(self.overview_title())]),
+        el(H1, [Text(self.title)]),
         div("feed", [
           el(Span, attrs=[Id(Live)], [Text(lang.text(Live))]),
           el(Span, attrs=[Id(Updated)], []),
@@ -181,10 +171,21 @@ fn Dashboard::status_bar(self : Dashboard) -> View {
 }
 
 ///|
-fn Dashboard::overview_title(self : Dashboard) -> String {
-  if self.mode is Some(_) {
-    self.label("Smart plug", "智能插座")
-  } else {
-    self.lang.text(if self.router { NetworkOverview } else { Overview })
-  }
+fn router_system_info(lang : @ui.Locale) -> View {
+  system_info(
+    lang,
+    identity=[
+      el(Dt, [Text(lang.text(Hostname))]),
+      el(Dd, attrs=[Class("name")], [
+        el(Span, attrs=[Id(Hostname), Dir("auto")], [Text("—")]),
+        icon_button(
+          Invoke(Copy),
+          lang.text(Copy),
+          icon=page_symbol("copy"),
+          disabled=true,
+        ),
+      ]),
+    ],
+    memory_title=lang.text(Memory),
+  )
 }

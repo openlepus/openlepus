@@ -103,8 +103,8 @@ packages directly. The workspace LLVM and JS targets are unchanged.
 
 ```sh
 export OPENLEPUS_BUILD_DIR="$PWD/.local/build"
-moon build apps/dashboard apps/dashboard/plug --target js --release --deny-warn --target-dir "$OPENLEPUS_BUILD_DIR"
-moon run apps/manager/build_pages --target-dir "$OPENLEPUS_BUILD_DIR"
+moon build apps/dashboard/plug --target js --release --deny-warn --target-dir "$OPENLEPUS_BUILD_DIR"
+moon run apps/manager/build_plug --target-dir "$OPENLEPUS_BUILD_DIR"
 moon -C "$MOON_HOME/lib/core" bundle --target native,wasm-gc
 target=c3
 variant=SETUP

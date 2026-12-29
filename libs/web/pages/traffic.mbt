@@ -1,7 +1,7 @@
 ///|
 /// Static labels, scales, series and interaction targets are emitted once.
 /// The browser updates only the sample-dependent text and path coordinates.
-fn traffic_section(lang : @ui.Locale, plug~ : Bool) -> View {
+fn traffic_section(lang : @ui.Locale, show_volume~ : Bool = false) -> View {
   let pause = el(Button, attrs=[Id(TrafficPause), Type("button"), Disabled], [
     icon("pause"),
     el(Span, [Text(lang.text(PauseTraffic))]),
@@ -30,7 +30,7 @@ fn traffic_section(lang : @ui.Locale, plug~ : Bool) -> View {
               el(Strong, attrs=[Id(Rate(direction))], [Text("—")]),
               el(Span, attrs=[Id(RateUnit(direction))], []),
             ]),
-            ..if plug {
+            ..if show_volume {
               [
                 el(
                   Span,
