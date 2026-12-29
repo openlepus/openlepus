@@ -3,6 +3,8 @@ priv struct Point {
   ms : Double
   down : Double
   up : Double
+  rx : Double
+  tx : Double
   time : String
 }
 
@@ -16,12 +18,38 @@ let previous : Ref[Snapshot?] = Ref(None)
 let paused : Ref[Bool] = Ref(false)
 
 ///|
+let selected_sample : Ref[Int32] = Ref(0)
+
+///|
+extern "js" fn hundredths(n : Double) -> String =
+  #|n => n.toFixed(2)
+
+///|
+fn rate(kbps : Double) -> (String, String) {
+  if kbps >= 1000.0 {
+    (hundredths(kbps / 1000.0), "Mbps")
+  } else {
+    (decimal(kbps), "kbps")
+  }
+}
+
+///|
+fn amount(bytes : Double) -> String {
+  if bytes >= 1048576.0 {
+    hundredths(bytes / 1048576.0) + " MiB"
+  } else {
+    kib(bytes)
+  }
+}
+
+///|
 fn reset() -> Unit {
   previous.val = None
   history.clear()
   for key in ["download", "upload"] {
     @browser.set_text(key + "-rate", "—")
     @browser.set_text(key + "-unit", "")
+    @browser.set_text(key + "-volume", "")
     for part in ["-area", "-line"] {
       @browser.by_id(key + part).remove_attr("d")
     }
@@ -30,6 +58,7 @@ fn reset() -> Unit {
   @browser.set_text("traffic-empty", t("Waiting for samples", "等待采样"))
   @browser.set_text("traffic-scale", "")
   @browser.set_text("traffic-when", "")
+  @browser.set_text("traffic-span", "")
 }
 
 ///|
@@ -46,11 +75,48 @@ fn draw(i : Int32) -> Unit {
     "aria-valuetext",
     decimal(p.down) + " / " + decimal(p.up) + " kbps",
   )
-  @browser.set_text("traffic-when", p.time)
-  @browser.set_text("download-rate", decimal(p.down))
-  @browser.set_text("upload-rate", decimal(p.up))
-  @browser.set_text("download-unit", "kbps")
-  @browser.set_text("upload-unit", "kbps")
+  selected_sample.val = i
+  let first = history[0]
+  let last = history[history.length() - 1]
+  let span = last.ms - first.ms
+  @browser.set_attr(
+    "traffic-cursor",
+    "style",
+    "left:" + decimal(100.0 * (p.ms - first.ms) / span.max(1.0)) + "%",
+  )
+  @browser.set_text(
+    "traffic-when",
+    (if paused.val {
+      t("Paused · ", "已暂停 · ")
+    } else {
+      t("Live · ", "实时 · ")
+    }) +
+    p.time,
+  )
+  let window = ((span + 500.0) / 1000.0).to_int().to_string() + t(" s", " 秒")
+  @browser.set_text("traffic-span", t("Last ", "最近 ") + window)
+  for
+    (key, value, bytes) in [
+      ("download", p.down, last.rx - first.rx),
+      ("upload", p.up, last.tx - first.tx),
+    ] {
+    let (reading, unit) = rate(value)
+    @browser.set_text(key + "-rate", reading)
+    @browser.set_text(key + "-unit", unit)
+    @browser.set_text(
+      key + "-volume",
+      if span > 0.0 {
+        window + " · " + amount(bytes)
+      } else {
+        "—"
+      },
+    )
+  }
+  let (scale, unit) = rate(ceiling.val)
+  @browser.set_text(
+    "traffic-scale",
+    t("Axis max ", "纵轴上限 ") + scale + " " + unit,
+  )
 }
 
 ///|
@@ -85,7 +151,9 @@ fn bind_plot() -> Unit {
         "live"
       },
     )
-    if !paused.val {
+    if paused.val {
+      draw(history.length() - 1)
+    } else {
       reset()
     }
   }
@@ -96,6 +164,9 @@ fn bind_plot() -> Unit {
     draw(i)
   })
 }
+
+///|
+let ceiling : Ref[Double] = Ref(1.0)
 
 ///|
 fn sample(h : Snapshot, link : Int32) -> Unit {
@@ -118,24 +189,29 @@ fn sample(h : Snapshot, link : Int32) -> Unit {
   previous.val = Some(h)
   history.push({
     ms,
+    rx: h.counter("rx", link),
+    tx: h.counter("tx", link),
     down: rx * 8.0 / elapsed,
     up: tx * 8.0 / elapsed,
     time: local_time(),
   })
-  while history.length() > 61 || ms - history[0].ms > 60000.0 {
+  while history.length() > 31 || ms - history[0].ms > 30000.0 {
     ignore(history.remove(0))
   }
   let mut max = 1.0
   for p in history {
     max = max.max(p.up).max(p.down)
   }
-  max = max.to_int().to_double() + 1.0
-  @browser.set_text("traffic-scale", max.to_int().to_string() + " kbps")
+  let step = if max >= 1000.0 {
+    500.0
+  } else if max >= 100.0 {
+    50.0
+  } else {
+    10.0
+  }
+  max = ((max / step).to_int() + 1).to_double() * step
+  ceiling.val = max
   let span = ms - history[0].ms
-  @browser.set_text(
-    "traffic-span",
-    ((span + 500.0) / 1000.0).to_int().to_string() + " s",
-  )
   @browser.set_text("traffic-empty", "")
   @browser.set_attr("traffic-plot", "data-points", history.length().to_string())
   for key in ["download", "upload"] {

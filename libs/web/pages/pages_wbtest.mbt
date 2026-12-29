@@ -410,6 +410,7 @@ test "plug compositions include only supported interfaces and service panels" {
     for
       id in [
         "mdns", "processor", "power-panel", "bar", "traffic-plot", "management",
+        "download-volume", "upload-volume",
       ] {
       assert_true(has(id))
     }

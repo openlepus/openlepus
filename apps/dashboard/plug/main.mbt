@@ -89,6 +89,8 @@ fn change_language() -> Unit {
         "traffic-empty",
         t("Waiting for samples", "等待采样"),
       )
+    } else {
+      draw(selected_sample.val)
     }
   }
 }

@@ -80,7 +80,7 @@ static void read_ip(int side, int ms) {
          sum(ip + 20, len + 8, sum(ip + 12, 8, 17 + len + 8)) == 65535);
 }
 // One TCP handshake round trip on the same isolated virtual links.
-static unsigned syn(int side, unsigned client, unsigned mapped) {
+static void send_syn(int side, unsigned client, unsigned mapped) {
   byte *p = tx + 1;
   tx[0] = side;
   memset(p, 0, 40);
@@ -101,11 +101,16 @@ static unsigned syn(int side, unsigned client, unsigned mapped) {
   put16(p + 36, 65535 - sum(p + 20, 20, sum(p + 12, 8, 26)));
   uint16_t size = htons(41);
   assert(send(fd, &size, 2, 0) == 2 && send(fd, tx, 41, 0) == 41);
+}
+
+static unsigned syn(int side, unsigned client, unsigned mapped) {
+  send_syn(side, client, mapped);
+  uint16_t size;
   assert(pending(1200));
   assert(recv(fd, &size, 2, MSG_WAITALL) == 2 && ntohs(size) == 41);
   assert(recv(fd, rx, 41, MSG_WAITALL) == 41);
   assert(rx[0] == (side == LAN ? WAN : LAN) && ip[9] == 6 && ip[8] == 63);
-  assert(sum(ip, 20, 0) == 65535 && ip[33] == p[33]);
+  assert(sum(ip, 20, 0) == 65535 && ip[33] == (side == LAN ? 2 : 18));
   assert(sum(ip + 20, 20, sum(ip + 12, 8, 26)) == 65535);
   if (side == LAN) {
     assert(get32(ip + 12) == OUT && get32(ip + 16) == REMOTE &&
@@ -271,7 +276,9 @@ int main(int argc, char **argv) {
   reverse(pb, b);
   reverse(pa, a);
   puts("Reverse delivery OK");
-  syn(WAN, a, syn(LAN, a, 0));
+  unsigned live = syn(LAN, a, 0), half_open = syn(LAN, b, 0);
+  assert(live != half_open);
+  syn(WAN, a, live);
   puts("TCP SYN and reverse SYN-ACK checksums PASS");
   read_ip(WAN, 5500);
   assert(option(53) == 3 && get32(body + 12) == OUT && get32(ip + 16) == ISP);
@@ -279,6 +286,18 @@ int main(int argc, char **argv) {
   puts("WAN renewal ACK sent");
   read_ip(WAN, 5500);
   assert(option(53) == 3 && get32(ip + 16) == ISP);
+  // Two renewal intervals have passed. The first mapping saw a SYN-ACK,
+  // while the second never got a reply. A late SYN-ACK must stay on WAN.
+  syn(WAN, a, live);
+  send_syn(WAN, b, half_open);
+  if (pending(350)) {
+    uint16_t size;
+    assert(recv(fd, &size, 2, MSG_WAITALL) == 2 && ntohs(size) == 41);
+    assert(recv(fd, rx, 41, MSG_WAITALL) == 41);
+    assert(rx[0] == WAN && ip[9] == 6 && (ip[33] & 4) &&
+           get32(ip + 16) == REMOTE && get16(ip + 20) == half_open);
+  }
+  puts("Half-open TCP expired while answered mapping survived");
   read_ip(WAN, 4300);
   assert(option(53) == 3 && get32(ip + 16) == 0xffffffffu);
   read_ip(WAN, 2500);

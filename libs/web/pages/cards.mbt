@@ -41,7 +41,7 @@ fn Dashboard::render_card(self : Dashboard, card : @ui.Card) -> View {
     }
   }
   match card {
-    Throughput => traffic_section(lang)
+    Throughput => traffic_section(lang, plug=self.mode is Some(_))
     Interface(port) => interface_card(lang, port, inline_probe=!self.router)
     Diagnostics =>
       diagnostics_card(
