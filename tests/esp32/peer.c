@@ -258,8 +258,24 @@ int main(int argc, char **argv) {
   assert(send(fd, "\0\1\0", 3, 0) == 3);
   if (setup) {
     assert(!pending(350));
+    // Keep the HTTP parser waiting across DHCP and DNS, then complete
+    // that same request. A blocking read would stall both services.
+    int web = socket(AF_INET, SOCK_STREAM, 0);
+    endpoint.sin_port = htons(18184);
+    assert(web >= 0 && !connect(web, (void *)&endpoint, sizeof(endpoint)));
+    const char request[] = "GET /leases HTTP/1.1\r\nHost: localhost\r\n";
+    assert(send(web, request, sizeof(request) - 1, 0) == sizeof(request) - 1);
     unsigned addr = acquire(1);
     dns(addr);
+    assert(send(web, "\r\n", 2, 0) == 2);
+    char response[2048] = {0};
+    int n = recv(web, response, sizeof(response) - 1, MSG_WAITALL);
+    assert(n > 0 && !strncmp(response, "HTTP/1.1 200 ", 13));
+    char bound[48];
+    snprintf(bound, sizeof(bound), "\"ip\":\"192.0.2.%u\"", addr & 255);
+    assert(strstr(response, bound));
+    close(web);
+    puts("Fragmented HTTP request observed the new lease");
     send_ip(LAN, addr, REMOTE, 12000, 9000, (byte *)"ping", 4);
     assert(!pending(350));
     puts("Setup isolation OK: no uplink client, wrong-link replies, gateway or "

@@ -14,6 +14,6 @@ fn service_stats() -> (Int32, Int32, Int32) {
 }
 
 ///|
-fn lease_page() -> Int32 {
-  404
+fn lease_page() -> Bytes? {
+  None
 }

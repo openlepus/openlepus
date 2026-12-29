@@ -55,15 +55,11 @@ fn service_stats() -> (Int32, Int32, Int32) {
 }
 
 ///|
-#borrow(body)
-extern "C" fn store_leases(body : Bytes, size : Int32) -> Int32 = "store_leases"
-
-///|
 /// Only bound, unexpired leases are visible. Never publish client IDs.
 /// Four rows with at most 63 hostname octets each fit the HTTP slot.
-fn lease_page() -> Int32 {
+fn lease_page() -> Bytes? {
   let seconds = now().reinterpret_as_uint64() / 1000UL
-  guard engine.snapshot() is Some(state) else { return 503 }
+  guard engine.snapshot() is Some(state) else { return None }
   let out = @buffer.Buffer(capacity=1024)
   fn decimal(n : UInt32) {
     if n >= 10U {
@@ -126,6 +122,5 @@ fn lease_page() -> Int32 {
     out.write_bytesview(b"\"}")
   }
   out.write_bytesview(b"]}")
-  let body = out.to_bytes()
-  store_leases(body, body.length())
+  Some(out.to_bytes())
 }
