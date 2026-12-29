@@ -1,0 +1,3 @@
+file /etc/live platform/linux/board.layout 0444 0 0
+slink /etc/admin.crt /run/device/server.crt 0777 0 0
+slink /etc/admin.key /run/device/server.key 0777 0 0

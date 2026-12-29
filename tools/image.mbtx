@@ -732,8 +732,49 @@ async fn serial_files(
 }
 
 ///|
-/// Package a private wired root. Only the device image
-/// and its identity directory leave staging, never the extraction tree.
+/// The FIT is loaded at 0x58000000. Keep the kernel below 0x4c000000,
+/// the DTB below 0x50000000 and the initramfs below the transfer buffer.
+fn live_fit(build : String, work : String, image : String) -> Plan raise {
+  let tree = build + "/bpi-r3/kernel/out/arch/arm64/boot"
+  let dtb = tree + "/dts/mediatek/mt7986a-bananapi-bpi-r3-sd.dtb"
+  let stage = sh.at(work)
+  let mmc = "/soc/mmc@11230000"
+  let inputs = task("Prepare Live payloads", () => {
+    for (source, name) in [(tree + "/Image", "kernel"), (image, "boot.cpio")] {
+      let file = @fs.open(source, mode=ReadOnly)
+      defer file.close()
+      guard file.size() > 0 && file.size() <= 64L * 1048576L else {
+        fail("Live payload size out of range")
+      }
+      if name == "kernel" && file.at(56).read_exactly(4) != b"ARM\x64" {
+        fail("Expected ARM64 kernel")
+      }
+      let @sh.Cmd(zip) = sh <+ "gzip -nc -- \{source}"
+      zip.run(stdout=ToFile(work + "/" + name + ".gz")) |> ignore
+    }
+  })
+  let name = "openlepus-v0.0.1-bpi-r3-live.itb"
+  inputs +
+  (sh["Stage Live FIT"] <+
+    "cp -- platform/boards/bpi-r3/live.its \{work}/live.its") +
+  (sh["Copy BPI-R3 tree"] <+ "cp -- \{dtb} \{work}/sd.dtb") +
+  (stage["Disable Linux MMC access"] <+
+    "fdtput -t s sd.dtb \{mmc} status disabled") +
+  (stage["Build Live FIT"] <+
+    "env SOURCE_DATE_EPOCH=1700000000 mkimage -f live.its \{name}") +
+  task("Record Live transfer size and digest", () => {
+    let bytes = @fs.read_binary(work + "/" + name)
+    guard bytes.length() < 64 * 1048576 else {
+      fail("Live FIT exceeds transfer buffer")
+    }
+    let digest = @hex.encode(@sha256.sum256(bytes))
+    @fs.write_text(work + "/" + name + ".sha256", digest + "  " + name + "\n")
+    println("Live FIT \{bytes.length()} bytes SHA256 \{digest}")
+  })
+}
+
+///|
+/// Package a private wired root. Publish only the finished image directory.
 fn device_pipeline(
   build : String,
   work : String,
@@ -741,11 +782,15 @@ fn device_pipeline(
   gen~ : String = build + "/kernel/out/usr/gen_init_cpio",
   watchdog~ : Bool = false,
   local_tf~ : Bool = false,
+  live~ : Bool = false,
   tf_version~ : String = "dev",
   hardware~ : Bool = false,
   extracted~ : String? = None,
   native_shell~ : Bool = false,
 ) -> (Plan, Array[String]) raise {
+  guard !live || (hardware && !local_tf && !watchdog && !native_shell) else {
+    fail("Live requires a dedicated board image")
+  }
   guard !local_tf || hardware else {
     fail("local identity requires a dedicated TF image")
   }
@@ -763,7 +808,9 @@ fn device_pipeline(
   let wired = work + "/wired"
   let list = work + "/device.list"
   let image = wired + "/boot.cpio"
-  let name = if watchdog {
+  let name = if live {
+    "device-live"
+  } else if watchdog {
     "device-watchdog"
   } else {
     device_name(hardware, native_shell~, local_tf~)
@@ -784,7 +831,9 @@ fn device_pipeline(
     "network",
     "admin",
     "board",
-    if local_tf {
+    if live {
+      "live"
+    } else if local_tf {
       "tf-local"
     } else {
       "wired-identity"
@@ -796,7 +845,25 @@ fn device_pipeline(
   } else {
     @sh.seq([])
   }
-  let credentials = if local_tf {
+  let credentials = if live {
+    let renderer = sh.env({
+      "OPENLEPUS_LIVE_PAGES": work,
+      "OPENLEPUS_BUILD_DIR": build,
+    })
+    (renderer["Render Live dashboard"] <+
+      "moon run apps/manager/build_pages --target-dir \{build}") +
+    task("Stage RAM-only files", () => {
+      @fs.mkdir(wired, permission=0o700)
+      let source = work + "/pages/device.list"
+      @fs.write_text(
+        source,
+        @fs.read_text(source).replace_all(
+          old="${OPENLEPUS_BUILD_DIR}/pages/",
+          new="${WORK_DIR}/pages/",
+        ),
+      )
+    })
+  } else if local_tf {
     task("Identify TF application", () => {
       @fs.mkdir(wired, permission=0o700)
       // Identify the actual stripped executable, even for cached builds.
@@ -823,7 +890,8 @@ fn device_pipeline(
     task("List device files", () => {
       listing(
         list,
-        build + (if local_tf { "/pages/tf.list" } else { "/pages/device.list" }),
+        (if live { work } else { build }) +
+        (if local_tf { "/pages/tf.list" } else { "/pages/device.list" }),
         manifests,
         extra="file /sbin/init ${OPENLEPUS_BUILD_DIR}/aarch64/\{init} 0755 0 0 /init\n",
         native_shell~,
@@ -831,8 +899,12 @@ fn device_pipeline(
     })
   let pack = (unpack & files) +
     archive(build, work, list, image, gen~) +
-    (sh["Pack read-only root"] <+
-      "moon run tools/arm64/rootfs.mbtx -- \{wired}/root.sqfs \{image}")
+    (if live {
+      live_fit(build, wired, image)
+    } else {
+      sh["Pack read-only root"] <+
+        "moon run tools/arm64/rootfs.mbtx -- \{wired}/root.sqfs \{image}"
+    })
   let finish = task("Restrict device image", () => {
     @fs.chmod(image, 0o600)
     @fs.rename(wired, work + "/" + name)
@@ -1933,7 +2005,7 @@ fn release_pipeline(
 let usage : String =
   #|Usage: moon run tools/image.mbtx -- [--preview|--mermaid|--dot] [--jobs N] COMMAND
   #|  release [--profile FILE] [--tf-local [--version VERSION]|--hardware]
-  #|  lab | device [--tf-local [--native-shell] [--version VERSION]|--hardware [--native-shell]|--watchdog] | bpi-r3 [--tf-local [(--rescue|--native-shell) [--compact [DIR]]]|--hardware MAC_FILE [--native-shell]|--rescue|--uboot-rescue|--watchdog]
+  #|  lab | device [--live|--tf-local [--native-shell] [--version VERSION]|--hardware [--native-shell]|--watchdog] | bpi-r3 [--tf-local [(--rescue|--native-shell) [--compact [DIR]]]|--hardware MAC_FILE [--native-shell]|--rescue|--uboot-rescue|--watchdog]
   #|  factory --direct|--efi [--native-shell|--development-shell|--lab-reference]
   #|  update VERSION --direct|--efi [--pad-test|--maintenance-installation [--native-shell]|--development-installation [--development-shell]|--lab-reference [--pad-test]]
   #|  identity PATH "Direct EFI"|EFI|Lab|Wired | provision SOURCE OUTPUT
@@ -2165,11 +2237,12 @@ async fn main {
           | ["--tf-local", "--native-shell"]
           | ["--tf-local", "--native-shell", "--version", _]
           | ["--hardware"]
+          | ["--live"]
           | ["--hardware", "--native-shell"]
           | ["--watchdog"])
         ) else {
         fail(
-          "Expected lab or device [--tf-local [--native-shell] [--version VERSION]|--hardware [--native-shell]|--watchdog]",
+          "Expected lab or device [--live|--tf-local [--native-shell] [--version VERSION]|--hardware [--native-shell]|--watchdog]",
         )
       }
       let watchdog = options is ["--watchdog"]
@@ -2188,6 +2261,7 @@ async fn main {
             work,
             lines,
             gen~,
+            live=options is ["--live"],
             local_tf=options is ["--tf-local", ..],
             tf_version=match options {
               ["--tf-local", "--version", version]

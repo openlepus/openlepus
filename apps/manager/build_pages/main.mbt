@@ -2,7 +2,10 @@
 /// Run on the build host. Publish the file list last so packaging and the
 /// runtime use exactly the same names for every guest profile and locale.
 async fn main {
-  let root = @artifacts.path("pages/")
+  let live = @env.get_env_var("OPENLEPUS_LIVE_PAGES")
+  let root = live
+    .map(dir => dir + "/pages/")
+    .unwrap_or(@artifacts.path("pages/"))
   @fs.mkdir(root, recursive=true, allow_existing=true)
   let paths : Map[String, String] = Map([])
   for name in ["/icons.svg", "/gateway.webp", "/mark.webp"] {
@@ -58,7 +61,7 @@ async fn main {
       device.write_string(entry)
     }
   }
-  let (pages, css) = @pages.dashboard_assets()
+  let (pages, css) = @pages.dashboard_assets(live=live is Some(_))
   let sheet = link_assets(css)
   emit("style.css", sheet, true)
   paths["/style.css"] = @artifacts.versioned("/style.css", @utf8.encode(sheet))

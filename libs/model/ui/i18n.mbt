@@ -211,6 +211,7 @@ pub(all) enum Message {
   PageTitle
   Overview
   NetworkOverview
+  LiveSession
   NetworkInfo
   Live
   Resources
@@ -1048,6 +1049,14 @@ fn Message::entry(self : Message) -> (String, (String, String)) {
       (
         "page_title",
         ("系统概览 · OpenLepus Router", "Overview · OpenLepus Router"),
+      )
+    LiveSession =>
+      (
+        "live_session",
+        (
+          "Live 内存模式 · 重启后设备身份、密钥、设置和租约将丢失。",
+          "Live mode · Device identity, keys, settings and leases are lost on restart.",
+        ),
       )
     NetworkOverview =>
       ("network_overview", ("网络概览", "Network overview"))

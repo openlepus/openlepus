@@ -18,7 +18,7 @@ pub fn process_id() -> Int32
 
 pub fn r3_state_partition(String) -> Bool
 
-pub fn state_writable(String, String, device? : (String, String)) -> Bool raise
+pub fn state_writable(String, String, device? : (String, String), live? : Bool) -> Bool raise
 
 // Errors
 
@@ -33,6 +33,7 @@ pub fn Clock::nanoseconds(Self) -> Int64 raise
 
 pub(all) enum FileSystem {
   Devtmpfs
+  LiveState
   Proc
   Sysfs
   SquashFS(String)

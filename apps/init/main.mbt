@@ -609,6 +609,12 @@ fn run_native(layout : @profile.Layout, progress? : () -> Int64) -> Unit {
 ///|
 /// Direct device and emulated watchdog images use the board manifest.
 pub fn run_device(progress? : () -> Int64) -> Unit {
+  if proc_text(b"/etc/live\x00") == "board\n" {
+    @env.set_env_var("OPENLEPUS_ROLE", "router")
+    @env.set_env_var("OPENLEPUS_WAN", "wan")
+    @env.set_env_var("OPENLEPUS_LAN", "lan0")
+    @env.set_env_var("OPENLEPUS_MDNS", "router")
+  }
   run_native(Board, progress?)
 }
 

@@ -502,6 +502,7 @@ pub(all) enum Message {
   PageTitle
   Overview
   NetworkOverview
+  LiveSession
   NetworkInfo
   Live
   Resources

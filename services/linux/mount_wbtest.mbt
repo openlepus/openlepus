@@ -90,3 +90,21 @@ test "a writable state mount must match both the TF path and device number" {
     )
   }
 }
+
+///|
+test "Live state stays on the pinned restricted RAM mount" {
+  let info = "mnt_id:\t42\n"
+  let mount = "42 21 0:28 / /state rw,nosuid,nodev,noexec - tmpfs openlepus-live rw,size=32768k\n"
+  assert_true(state_writable(info, mount, live=true))
+  for
+    row in [
+      mount.replace(old="nodev,", new=""),
+      mount.replace(old="42 ", new="43 "),
+      mount.replace(old="tmpfs", new="ext4"),
+    ] {
+    assert_true(
+      (Some(state_writable(info, row, live=true)) catch { _ => None }) is None,
+    )
+  }
+  assert_true((Some(state_writable(info, mount)) catch { _ => None }) is None)
+}

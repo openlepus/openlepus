@@ -8,7 +8,7 @@ import {
 }
 
 // Values
-pub fn dashboard_assets() -> (Array[(@profiles.Profile, @ui.Locale, String)], String)
+pub fn dashboard_assets(live? : Bool) -> (Array[(@profiles.Profile, @ui.Locale, String)], String)
 
 pub fn plug_assets(mode? : PlugMode) -> (String, String)
 
