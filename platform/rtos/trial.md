@@ -41,7 +41,7 @@ main application is available. Confirmed boots have no automatic timeout.
 
 Use the [build prerequisites](README.md#build-from-the-repository-root)
 and fresh directories. Keep the ordinary single-app builds separate.
-The C2 export checks the table digest, slot size and app-only flash manifest.
+The C2 export checks the table digest, slot size, unencrypted app-only flash manifest and exact image length. It uses ESP-IDF’s esptool 4 to verify the chip, flash size, project, linked ELF digest, checksum and application digest. These checks cover the local build. They cannot identify the attached board or verify its recovery partition.
 Use only the generated app file for offline inspection. SDK intermediates
 include a bootloader and table for testing. The trial configuration blocks
 the usual IDF flashing targets.

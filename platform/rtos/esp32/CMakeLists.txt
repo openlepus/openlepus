@@ -49,9 +49,12 @@ if(CONFIG_PARTITION_TABLE_CUSTOM)
       add_dependencies(${t} virtual-media-only)
     endif()
   endforeach()
-  add_custom_target(app0-only
-    COMMAND ${CMAKE_COMMAND} -P "${CMAKE_CURRENT_SOURCE_DIR}/check-trial.cmake"
-    COMMAND ${CMAKE_COMMAND} -E make_directory export
-    COMMAND ${CMAKE_COMMAND} -E copy plug.bin export/app0.bin
-    DEPENDS app partition-table)
+  if(IDF_TARGET STREQUAL "esp32c2")
+    add_custom_target(app0-only
+      COMMAND ${CMAKE_COMMAND} -E rm -f export/app0.bin
+      COMMAND ${CMAKE_COMMAND} "-DPYTHON=${PYTHON}" -P "${CMAKE_CURRENT_SOURCE_DIR}/check-trial.cmake"
+      COMMAND ${CMAKE_COMMAND} -E make_directory export
+      COMMAND ${CMAKE_COMMAND} -E copy plug.bin export/app0.bin
+      DEPENDS app partition-table VERBATIM)
+  endif()
 endif()
