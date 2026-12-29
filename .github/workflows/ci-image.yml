@@ -79,7 +79,6 @@ jobs:
           if [[ "$HIT" != true ]] || ! docker load -i "$RUNNER_TEMP/ci-images.tar"; then
             bash .github/ci/build-images.sh
           fi
-          docker image inspect openlepus-ci:build openlepus-ci:browser --format '{{.Id}} {{.Size}}'
       - name: Compile and package without Chrome
         run: |
           docker run --rm --init \

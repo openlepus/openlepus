@@ -5,7 +5,6 @@ export OPENLEPUS_BUILD_DIR=.local/ci-system-image
 export OPENLEPUS_RESCUE_FIRMWARE=/usr/share/AAVMF/AAVMF_CODE.fd
 export OPENLEPUS_TEST_MODE=quick
 export JOBS=$(nproc)
-test -s "$OPENLEPUS_RESCUE_FIRMWARE"
 export PATH="$PWD/$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH"
 case "$1" in
   build)

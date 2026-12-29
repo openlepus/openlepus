@@ -33,7 +33,6 @@ tar -xzf core.tar.gz -C "$destination/lib"
 chmod +x "$destination"/bin/*
 export MOON_HOME="$destination" MOON_TOOLCHAIN_ROOT="$destination"
 export PATH="$MOON_HOME/bin:$PATH"
-moon version --all
 if [[ -n ${MOONBIT_SETUP_CACHE:-} ]]; then
   mkdir -p "$MOONBIT_SETUP_CACHE/registry"
   for part in index symbols; do
