@@ -6,3 +6,7 @@
 !platform/
 !platform/linux/
 !platform/linux/lab.packages
+!tests/
+!tests/e2e/
+!tests/e2e/package.json
+!tests/e2e/package-lock.json

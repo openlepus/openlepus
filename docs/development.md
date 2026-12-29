@@ -185,6 +185,12 @@ The [guest plan](../.github/ci/guest-plan.sh) selects suites for each change. Ke
 
 The [userspace cache](../.github/ci/userspace-inputs.sh) separates programs from Web assets. The [ARM64 input cache](../.github/actions/arm64-inputs/action.yml) shares verified Ubuntu sysroot files, EFI headers and Alpine packages. Guest identities and disks stay local.
 
+### Build and browser images
+
+The [CI image workflow](../.github/workflows/ci-image.yml) runs the dashboard and ARM64 checks in parallel. Each job compiles and packages in `openlepus-ci:build`, then mounts the same job-local workspace in `openlepus-ci:browser` for Chrome tests. The [build image](../.github/ci/Dockerfile) includes the standalone esbuild binary, LLVM, the ARM64 sysroot and QEMU. Only the browser image includes Chrome, Node.js and Playwright. The ARM64 browser tests also use QEMU to boot the generated device, EFI and BPI-R3 media.
+
+The [image builder](../.github/ci/build-images.sh) stages only public inputs. CI saves both tagged images together so their shared layers appear once. The exact cache key includes the runner architecture, the recipe and dependency files, and the UTC week. A run on `main` populates the default branch cache when those inputs change. A cache miss builds both images, and a verification job can rebuild after eviction. Source checkouts, credentials and generated guest media stay outside the archive.
+
 ### Following checks
 
 Review [Actions](https://github.com/openlepus/openlepus/actions) for the latest revision. Search for `e2e-ms` to compare fixture, routing and browser timings. Routing tests reuse the probe with separate browser sessions. Some tests overlap, so use job start and end times for runner totals.

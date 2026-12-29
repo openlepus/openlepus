@@ -15,6 +15,13 @@ COPY tools/install-moonbit.sh /tmp/moonbit/
 RUN bash /tmp/moonbit/install-moonbit.sh "$MOON_HOME" \
     && rm -rf /tmp/moonbit
 
+FROM ubuntu:26.04 AS web-tools
+RUN apt-get update -qq \
+    && apt-get install -y --no-install-recommends ca-certificates nodejs npm
+COPY tests/e2e/package.json tests/e2e/package-lock.json /opt/web/
+RUN npm ci --prefix /opt/web --ignore-scripts --no-audit --no-fund \
+    && cp /opt/web/node_modules/@esbuild/*/bin/esbuild /opt/web/esbuild
+
 FROM compile AS browser
 
 # Chrome stable's upstream apt repository supports the amd64 runner.
@@ -24,8 +31,13 @@ RUN curl -fsSL --retry 3 https://dl.google.com/linux/linux_signing_key.pub \
        'deb [arch=amd64 signed-by=/usr/share/keyrings/google-chrome.asc] https://dl.google.com/linux/chrome/deb/ stable main' \
        > /etc/apt/sources.list.d/google-chrome.list \
     && apt-get update -qq \
-    && apt-get install -y --no-install-recommends google-chrome-stable nodejs npm \
+    && apt-get install -y --no-install-recommends google-chrome-stable nodejs \
+       device-tree-compiler e2fsprogs fdisk gdisk libarchive-tools mtools qemu-efi-aarch64 \
+       qemu-system-arm squashfs-tools tcpdump u-boot-tools unzip \
     && rm -rf /var/lib/apt/lists/*
+
+COPY --from=web-tools /opt/web/node_modules /node_modules
+ENV PATH=/node_modules/.bin:$PATH
 
 FROM ubuntu:26.04 AS arm64-sysroot
 COPY tools/ubuntu-packages.sh /tmp/ubuntu-packages.sh
@@ -40,7 +52,9 @@ RUN mkdir -p /opt/openlepus-alpine/root /opt/openlepus-alpine/apk \
     && OPENLEPUS_APK_IN_CONTAINER=1 bash /tmp/alpine-packages.sh \
        /opt/openlepus-alpine/root /opt/openlepus-alpine/apk $(cat /tmp/lab.packages)
 
-FROM browser AS system
+# Device packaging and startup profiling require QEMU, but no browser.
+FROM compile AS build
+COPY --from=web-tools /opt/web/esbuild /usr/local/bin/esbuild
 COPY --from=arm64-sysroot /opt/openlepus-sysroot /opt/openlepus-sysroot
 COPY --from=arm64-sysroot /opt/openlepus-efi-headers /opt/openlepus-efi-headers
 COPY --from=arm64-packages /opt/openlepus-alpine /opt/openlepus-alpine

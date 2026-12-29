@@ -2,9 +2,12 @@ name: CI image
 
 on:
   pull_request:
-    paths:
+    paths: &inputs
       - '.github/ci/Dockerfile'
       - '.github/ci/Dockerfile.dockerignore'
+      - .github/ci/build-images.sh
+      - tests/e2e/package.json
+      - tests/e2e/package-lock.json
       - '.github/ci/image-check.sh'
       - '.github/ci/system-image-check.sh'
       - 'platform/linux/lab.packages'
@@ -13,53 +16,77 @@ on:
       - 'tools/build.mbtx'
       - '.github/workflows/ci-image.yml'
       - 'tools/install-moonbit.sh'
+  push:
+    branches: [main]
+    paths: *inputs
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  compile-browser:
+  images:
     runs-on: ubuntu-26.04
-    timeout-minutes: 90
+    timeout-minutes: 35
+    outputs:
+      key: ${{ steps.recipe.outputs.key }}
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - &checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - name: Stage public build inputs
-        run: |
-          mkdir -p "$RUNNER_TEMP/ci-image/tools" "$RUNNER_TEMP/ci-image/platform/linux"
-          cp .github/ci/Dockerfile "$RUNNER_TEMP/ci-image/"
-          cp tools/{install-moonbit,ubuntu-packages,alpine-packages}.sh "$RUNNER_TEMP/ci-image/tools/"
-          cp platform/linux/lab.packages "$RUNNER_TEMP/ci-image/platform/linux/"
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+      - id: recipe
+        run: echo "key=$(bash .github/ci/build-images.sh key)" >> "$GITHUB_OUTPUT"
+      - name: Look up the exact image pair
+        id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          context: ${{ runner.temp }}/ci-image
-          target: browser
-          tags: openlepus-ci:browser
-          load: true
-          cache-from: type=gha,scope=openlepus-ci-browser
-          cache-to: type=gha,scope=openlepus-ci-browser,mode=max
-      - name: Verify compilation and browser suites
+          path: ${{ runner.temp }}/ci-images.tar
+          key: ${{ steps.recipe.outputs.key }}
+          lookup-only: true
+      - name: Build once and export shared layers once
+        if: steps.cache.outputs.cache-hit != 'true'
         run: |
-          docker run --rm --init --shm-size 1g \
-            --volume "$GITHUB_WORKSPACE:/workspace" --workdir /workspace \
-            openlepus-ci:browser bash .github/ci/image-check.sh
+          bash .github/ci/build-images.sh
+          docker save -o "$RUNNER_TEMP/ci-images.tar" openlepus-ci:build openlepus-ci:browser
+      - name: Share only the tool images
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/ci-images.tar
+          key: ${{ steps.recipe.outputs.key }}
 
-      - name: Build the ARM64 system test image
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+  verify:
+    needs: images
+    runs-on: ubuntu-26.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [image-check, system-image-check]
+    steps:
+      - *checkout
+      - name: Restore this run's tool images
+        id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          context: ${{ runner.temp }}/ci-image
-          target: system
-          tags: openlepus-ci:system
-          load: true
-          cache-from: |
-            type=gha,scope=openlepus-ci-system
-            type=gha,scope=openlepus-ci-browser
-          cache-to: type=gha,scope=openlepus-ci-system,mode=max
-      - name: Verify ARM64 QEMU, EFI and BPI-R3
+          path: ${{ runner.temp }}/ci-images.tar
+          key: ${{ needs.images.outputs.key }}
+      - name: Load images or rebuild after cache eviction
+        env:
+          HIT: ${{ steps.cache.outputs.cache-hit }}
+        run: |
+          if [[ "$HIT" != true ]] || ! docker load -i "$RUNNER_TEMP/ci-images.tar"; then
+            bash .github/ci/build-images.sh
+          fi
+          docker image inspect openlepus-ci:build openlepus-ci:browser --format '{{.Id}} {{.Size}}'
+      - name: Compile and package without Chrome
+        run: |
+          docker run --rm --init \
+            --volume "$GITHUB_WORKSPACE:/workspace" --workdir /workspace \
+            openlepus-ci:build bash .github/ci/${{ matrix.suite }}.sh build
+      - name: Exercise the same workspace with Chrome
         run: |
           docker run --rm --init --shm-size 1g \
             --volume "$GITHUB_WORKSPACE:/workspace" --workdir /workspace \
-            openlepus-ci:system bash .github/ci/system-image-check.sh
+            openlepus-ci:browser bash .github/ci/${{ matrix.suite }}.sh browser
