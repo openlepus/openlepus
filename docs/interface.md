@@ -20,7 +20,7 @@ Use the existing views for basic readings and outcomes. Keep setup, trial confir
 
 1. **Network first.** Lead with the freshness of the management feed, WAN download and upload rates, gateway response and local management address. Label the observation precisely. A gateway reply says nothing about public internet access.
 2. **Show the evidence.** Keep the gateway target and observation age next to the reachability result. Show wireless readiness, source and age independently of the editor. Separate current associations from wired DHCP leases. A lease can outlast its connection. Pair a device name with its address and put the MAC and lease lifetime on the second line. Limit the initial list and provide an in-place disclosure for the rest.
-3. **Progressive disclosure.** Keep the current SSID, address pool and system version readable with editors closed. Open an editor on request or when the device needs confirmation. Put memory and its history under system resources. A read-only host with no network controller can lead with its own telemetry.
+3. **Progressive disclosure.** Keep the current SSID, address pool and system version readable with editors closed. Open an editor on request or when the device needs confirmation. Show hardware, kernel, uptime and current memory use together. Label Linux system memory and the ESP-IDF heap separately. Show a dash for unavailable readings. Keep memory history available to explicit monitoring views. A read-only host with no network controller can lead with its own telemetry.
 4. **Recovery.** Lead with the disk state and available action. Keep read-only diagnostics usable independently of the installer. Distinguish the browser's upload from bytes written by the device.
 
 ## Layout and visual language
