@@ -58,6 +58,23 @@ Linux 路由器用独立进程运行网络服务。Web Rescue 和 [ESP32-C2 智�
 
 > **纯粹为了好玩，我们把智能插座改成了 Wi-Fi 路由器。** [真机实测](platform/rtos/trial.md#comparing-intermediate-queue-limits)表现还不错。电脑连上插座的热点后，HTTPS 下载和上传速率的中位数分别达到 3.73 和 3.01 Mbit/s，计时包含建立连接的时间。
 
+<details>
+<summary>两台测试设备的芯片、硬件配置与固件</summary>
+
+| 项目 | [Banana Pi BPI-R3](https://docs.banana-pi.org/en/BPI-R3/BananaPi_BPI-R3) 路由器开发板 | HYDIZI HY-ZGCZ008 计量智能插座（第 27 批） |
+| --- | --- | --- |
+| 主控 | 联发科 MT7986（Filogic 830），四核 Arm Cortex-A53，最高 2 GHz | 乐鑫 [ESP32-C2](https://documentation.espressif.com/esp8684_datasheet_en.pdf) v2.0，单核 32 位 RISC-V，120 MHz，26 MHz 晶振 |
+| 内存 | 2 GB DDR4 | 272 KB SRAM，其中 16 KB 用作缓存 |
+| 存储 | 8 GB eMMC、128 MB SPI NAND、microSD 卡槽 | 4 MiB Flash，实机读出的 Flash ID 为 `1640C8` |
+| 网络与外设 | MT7531A 交换芯片、5 个千兆网口、2 个 2.5 GbE SFP 接口、双频 Wi-Fi 6 | 2.4 GHz Wi-Fi、继电器（GPIO6）、BL0942 电量计量芯片（UART1） |
+| OpenLepus 真机测试 | 从 TF 卡启动 Linux，使用 1 个有线 WAN 口和 4 个桥接 LAN 口 | ESP-IDF v5.5.5 / FreeRTOS，测试了接入 Wi-Fi、配网热点、热点与上行并用、电源控制和用电计量 |
+
+表中列出的是硬件规格。[BPI-R3 有线测试](docs/bpi-r3-hardware.md)未覆盖板载 Wi-Fi 和 SFP。
+
+这只插座出厂预装 Tasmota 15.5.0 中文定制版，后来刷入了修复 Flash 快速读取问题的 Tasmota 16.1.0 定制版。[OpenLepus 真机试验](platform/rtos/trial.md)保留了 832 KiB 的 Safeboot 恢复分区，在 2,880 KiB 的应用分区中运行，另有 320 KiB 的文件系统。试验结束后已恢复并核对备份。
+
+</details>
+
 Sans-I/O 协议处理报文、事件和时间，平台适配器负责 I/O。运行 FreeRTOS 的智能插座在配网模式下与路由器复用 DHCPv4 和 DNS 规则。
 
 [了解架构](docs/architecture.md) · [比较平台能力](docs/platforms.md)

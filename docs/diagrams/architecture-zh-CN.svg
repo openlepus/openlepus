@@ -140,7 +140,7 @@
   <use href="#icon-board" x="17" y="705" width="20" height="20" class="section-icon tone-neutral" aria-hidden="true"/>
   <text class="label" x="44" y="721">真机测试</text>
   <text x="44" y="745">Banana Pi BPI-R3 路由器开发板</text>
-  <text x="44" y="768">搭载乐鑫 ESP32-C2 的智能插座</text>
+  <text x="44" y="768">HYDIZI HY-ZGCZ008 计量智能插座</text>
   <rect class="base" x="438" y="690" width="426" height="96" rx="10"/>
   <use href="#icon-emulator" x="455" y="705" width="20" height="20" class="section-icon tone-neutral" aria-hidden="true"/>
   <text class="label" x="482" y="721">模拟环境</text>
