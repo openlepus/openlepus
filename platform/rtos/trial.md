@@ -423,11 +423,11 @@ the backups. The relay was off.
 
 ### Reducing memory pressure
 
-For the revised Internet trial, start with a fresh SDK configuration so
-previous defaults do not override [the new limits](esp32/internet.defaults).
-Dynamic Wi-Fi receive and transmit buffers and the TCP/IP receive mailbox
-are each capped at 12 instead of 32. The limits reduce peak allocations
-at the cost of less space to absorb bursts. They do not reserve heap.
+Start with a fresh SDK configuration so previous values do not override
+[the current limits](esp32/internet.defaults). The first tuning run capped
+dynamic Wi-Fi receive and transmit buffers and the TCP/IP receive mailbox
+at 12 each instead of 32. Smaller limits leave less room to absorb bursts.
+The current build uses 16 for all three.
 
 The 64-entry table now checks expiry every second. The lwIP disconnected
 TCP threshold is five seconds of inactivity for mappings with a reset,
@@ -456,3 +456,42 @@ These observations do not isolate the effects of individual settings.
 Without confirmation, vendor recovery was reachable 310 seconds after
 upload. After restoration the boot, factory and main application regions
 matched the backups and the relay was off.
+
+### Comparing intermediate queue limits
+
+Only the three limits changed from 12 to 16. The 64-entry NAT table and
+expiry rules stayed the same. Both C2 builds used 716,560 bytes of flash
+and 98,336 bytes of static D/IRAM. The 16-entry build had 75,660 of
+160,608 heap bytes free at readiness.
+
+| Limit | Median download | Median upload | Minimum free heap through benchmark |
+| ---: | ---: | ---: | ---: |
+| 12 | 3.20 Mbit/s | 2.82 Mbit/s | 22,488 bytes |
+| 16 | 3.73 Mbit/s | 3.01 Mbit/s | 14,296 bytes |
+
+Three HTTPS transfers per direction included connection setup, with
+2 MB per download and 1 MB per upload. Median download time to first
+byte was about 0.94 s in both runs. Median time to receive 2 MB fell
+from 4.99 s to 4.29 s. These timings describe the benchmark endpoint.
+They exclude DNS lookup and do not measure the first decoded video frame.
+
+For the first 79 seconds after the second lease, with no concurrent
+benchmark, AP transmission was 13.62 MB compared with 13.66 MB at 12.
+The laptop received only 0.10 MB. Median free heap rose slightly from
+54,956 to 56,072 bytes, but minimum free heap fell from 15,456 to 6,624
+bytes. Peak table occupancy was 61 of 64 with no forced evictions.
+The operator felt playback might have improved. Player timing was
+unavailable and the content was uncontrolled.
+
+After that window a separate client measured buffer fill through the AP
+using the same Cloudflare endpoint over HTTP/1.1. Five fresh connections
+per size took a median 1.93 s for 512 KiB (1.85–2.21 s) and 2.95 s for
+1 MiB (2.91–2.98 s). A separate sequence of eight 1 MiB downloads opened
+one TLS connection. The first took 2.83 s. The next seven reused it and
+took a median 2.03 s (1.91–2.15 s), averaging 4.16 Mbit/s in aggregate.
+All 18 responses returned HTTP 200 and the expected byte count. These
+extra tests ran only at 16. The 12-entry run has no equivalent series.
+
+The trial was left unconfirmed. Vendor recovery responded 307 seconds
+after upload. The restored boot, factory and main application regions
+matched their backups and the relay was off.
