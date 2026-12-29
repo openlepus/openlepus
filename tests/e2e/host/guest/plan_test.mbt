@@ -194,7 +194,67 @@ async test "clean build and first-request dispatch keep their narrower runner pl
 }
 
 ///|
+async fn selected_matrix(suites : Array[String]) -> Json {
+  let script =
+    #|set -eo pipefail
+    #|jq -r -f .github/ci/guest-matrix.jq <<< "$PLAN" | sed -n 's/^matrix=//p'
+  let result = @process.run(
+    "bash",
+    ["-c", script],
+    cwd=@lab.root,
+    inherit_env=false,
+    extra_env={
+      "PATH": @env.get_env_var("PATH").unwrap(),
+      "PLAN": expected(suites).stringify(),
+    },
+    stdout=Collect,
+    accepted_exit_code=c => c == 0,
+  )
+  @json.parse(result.stdout_text())
+}
+
+///|
+async test "selected EFI profiles run independently while clean builds stay serial" {
+  let efi = selected_matrix(["efi", "rescue"])
+  assert_true(
+    efi
+    is {
+      "include": [
+        { "name": "efi", "profile": "base", "efi": true, .. },
+        { "name": "efi-maintenance", "profile": "maintenance", "efi": true, .. },
+        { "name": "efi-development", "profile": "development", "efi": true, .. },
+      ],
+      ..
+    },
+  )
+  let clean = selected_matrix(["all", "rescue"])
+  assert_true(
+    clean
+    is {
+      "include": [
+        {
+          "suite": "all",
+          "media": "media",
+          "efi": true,
+          "boot": true,
+          "install": true,
+          ..
+        },
+      ],
+      ..
+    },
+  )
+  let smoke = selected_matrix(["smoke"])
+  assert_true(
+    smoke is { "include": [{ "suite": "smoke", "smoke": true, .. }], .. },
+  )
+}
+
+///|
 async fn commands(suite : String) -> Array[String] {
+  guard selected_matrix([suite]) is { "include": [row], .. } else {
+    fail("expected one LAN job")
+  }
   let script =
     #|moon() { echo "$OPENLEPUS_SERVICES moon $*"; }
     #|source .github/ci/lan.sh
@@ -203,7 +263,13 @@ async fn commands(suite : String) -> Array[String] {
     ["-c", script],
     cwd=@lab.root,
     inherit_env=false,
-    extra_env={ "OPENLEPUS_BUILD_DIR": ".", "MODE": "full", "SUITE": suite },
+    extra_env={
+      "OPENLEPUS_BUILD_DIR": ".",
+      "MODE": "full",
+      "SMOKE": (row is { "smoke": true, .. }).to_string(),
+      "NATIVE": (row is { "native": true, .. }).to_string(),
+      "SERVICES": (row is { "services": true, .. }).to_string(),
+    },
     stdout=Collect,
     accepted_exit_code=c => c == 0,
   )

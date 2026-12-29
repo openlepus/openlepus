@@ -9,7 +9,11 @@ Use the [pinned SDK](development.md#moonbit-sdk). Isolate guest networks, forwar
 | Does a client get service with the page closed? | [Wired guest](#standalone-wired-image), [client interoperability](../tests/compatibility/) and [service isolation](#service-isolation) |
 | Does a target boot and recover? | [Board emulator](#install-the-bpi-r3-emulator), [firmware](firmware.md) and [physical acceptance](first-release.md) |
 
-The [ARM64 workflow](../.github/workflows/guest.yml) and [suite selection](../.github/ci/guest-plan.sh) define the current regression groups. Run the affected cases locally for diagnosis. See the [ESP32 guide](../platform/rtos/) for separate C3 QEMU and C2 hardware checks.
+The [ARM64 workflow](../.github/workflows/guest.yml) and [suite selection](../.github/ci/guest-plan.sh) define the current regression groups. GitHub Actions runs each selected Linux suite and BPI-R3 profile as a separate matrix job. Keep the virtual and board kernel producers independent so a slow board build cannot block the Linux matrix. Both use [kernel setup](../.github/actions/guest-kernel/action.yml) and share [public programs and pages](../.github/actions/guest-userspace/action.yml) with their consumers.
+
+The [matrix definition](../.github/ci/guest-matrix.jq) expands the selected suites into GitHub Actions jobs. Each row selects named workflow steps after [root filesystem packaging](../.github/ci/guest-root.sh). The base, maintenance and development [EFI profiles](../.github/ci/installed.sh) use independent signed images and can run in parallel. [Direct boot](../.github/ci/guest-boot.sh) shares provisioning and a loader across its profiles. A clean `all` run keeps one serial workspace. Keep [standalone Rescue](../.github/ci/guest-rescue.sh) independent of Linux. The [board checks](../.github/ci/guest-board.sh) accept one phase at a time so the workflow controls the isolated browser lab timeout and peer kernel restore.
+
+Run the affected cases locally for diagnosis. See the [ESP32 guide](../platform/rtos/) for separate C3 QEMU and C2 hardware checks.
 
 ## Service isolation
 
@@ -43,14 +47,14 @@ moon run tools/e2e.mbtx -- --timeout-ms 30000 guest-plan
 
 The paths below use the [default build directory](development.md#build-directory) `_build/`. If you followed the SDK setup, read `_build/` as `$OPENLEPUS_BUILD_DIR/` and keep that variable set for both builds and tests.
 
-Install `qemu-system-arm`, Clang, LLD, the LLVM tools including `llvm-ar` and `llvm-strip`, GNU Make, binutils, GNU cpio, `libarchive-tools`, `squashfs-tools`, GNU tar, xz, patch, bc, bison, flex, OpenSSL, libelf and OpenSSL development headers, e2fsprogs and a browser test environment. The [system workflow](../.github/workflows/guest.yml) lists the Ubuntu packages for the lab and firmware builds. First builds download source archives and target packages.
+Install `qemu-system-arm`, Clang, LLD, the LLVM tools including `llvm-ar` and `llvm-strip`, GNU Make, binutils, GNU cpio, `libarchive-tools`, `squashfs-tools`, GNU tar, xz, patch, bc, bison, flex, OpenSSL, libelf and OpenSSL development headers, e2fsprogs and a browser test environment. The [host profiles](../tools/ubuntu-host.sh) list the Ubuntu packages for the lab and firmware builds. First builds download source archives and target packages.
 
 ```sh
 moon run tools/build.mbtx -- qemu
 JOBS=6 moon run tools/build.mbtx -- kernel
 moon run tools/build.mbtx -- arm64 guest
 moon run tools/image.mbtx -- lab
-npm ci --prefix tests/e2e --ignore-scripts --no-audit --no-fund
+bash tools/install-web.sh
 ```
 
 Rebuilding the lab replaces test identities. Stop guests first and rebuild dependent firmware afterward.
@@ -91,7 +95,7 @@ moon run tools/build.mbtx -- --jobs 6 kernel bpi-r3
 moon run tools/build.mbtx -- --jobs 5 arm64 device
 moon run tools/image.mbtx -- device
 moon run tools/image.mbtx -- bpi-r3
-npm ci --prefix tests/e2e --ignore-scripts --no-audit --no-fund
+bash tools/install-web.sh
 moon run tools/e2e.mbtx -- board
 ```
 

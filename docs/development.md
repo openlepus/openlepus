@@ -4,6 +4,29 @@ Use x86-64 Linux with a C compiler, OpenSSL, Git, curl and Bash. All commands st
 
 ## Toolchain
 
+### Environment setup
+
+Use the smallest setup for the task. Run the commands below from the repository root.
+
+| Task | Entry point | Scope |
+| --- | --- | --- |
+| Install the compiler | [install-moonbit.sh](../tools/install-moonbit.sh) | Pinned SDK and Core bundles |
+| Bundle pages or test in Chrome | [install-web.sh](../tools/install-web.sh) | Locked esbuild and Playwright packages in `tests/e2e` |
+| List Ubuntu host dependencies | [ubuntu-host.sh](../tools/ubuntu-host.sh) | Combine profiles and print a deduplicated list without installing packages |
+| Prepare ARM64 inputs | [ubuntu-packages.sh](../tools/ubuntu-packages.sh) and [alpine-packages.sh](../tools/alpine-packages.sh) | Linux sysroot, EFI headers and guest packages |
+| Build both CI images | [build-images.sh](../.github/ci/build-images.sh) | Pass pinned image contexts and the LLVM path to Docker BuildKit |
+
+For example, inspect the host packages for a fresh kernel build or an EFI guest job.
+
+```sh
+bash tools/ubuntu-host.sh toolchain kernel
+bash tools/ubuntu-host.sh guest-efi
+```
+
+Update Ubuntu, Alpine and LLVM in [versions.sh](../tools/versions.sh). Update each workflow’s runner label separately when changing the runner OS. Keep SDK checksums with the SDK installer and Web dependency versions in the [npm lockfile](../tests/e2e/package-lock.json).
+
+Add shared package groups to the host list. Select them in the relevant runner or image profile. The [host action](../.github/actions/host-packages/action.yml) owns APT caching. Jobs install the extra kernel group only on a cache miss or a clean build. [MoonBit](../.github/actions/setup-moonbit/action.yml) and [Web setup](../.github/actions/setup-web/action.yml) run independently.
+
 ### MoonBit SDK
 
 Use the stable-channel SDK pinned by [CI](../.github/actions/setup-moonbit/action.yml). Moon CLI `0.1.20261218` ships with `moonc` and Core `1.0.0-rc3+59b6157b9`. The host, ARM64 Linux and firmware builds use MoonBit Native to generate C. The dashboard, diagnostics and recovery pages use MoonBit JS.
@@ -48,7 +71,8 @@ The [CI runners](../.github/ci/host-packages.sh) and [build image](../.github/ci
 With the versioned packages `clang-21`, `lld-21` and `llvm-21` installed, select them in the build shell.
 
 ```bash
-export PATH="/usr/lib/llvm-21/bin:$PATH"
+source tools/versions.sh
+export PATH="$LLVM_BIN:$PATH"
 ```
 
 Use a fresh build directory and regenerate any custom `OPENLEPUS_ARM64_SYSROOT` and startup profile when changing toolchains.
@@ -58,7 +82,7 @@ Use a fresh build directory and regenerate any custom `OPENLEPUS_ARM64_SYSROOT` 
 After [selecting the pinned SDK](#moonbit-sdk), install the pinned esbuild with Node.js 22 or newer and npm. All builds that render browser assets need esbuild on PATH. Firmware also needs gzip to fit each minified script into a single response.
 
 ```sh
-npm ci --prefix tests/e2e --ignore-scripts --no-audit --no-fund
+bash tools/install-web.sh
 export PATH="$PWD/tests/e2e/node_modules/.bin:$PATH"
 moon run tools/run.mbtx -- demo
 ```
@@ -158,7 +182,7 @@ Install Node.js 22 or newer, npm and the stable Chrome channel, then run the com
 Use [Playwright](../tests/e2e/browser/moon.mod) for browser operations such as viewport and navigation measurements. When an assertion needs several DOM values from one instant, register a named function in a [MoonBit probe](../tests/e2e/browser/routing/probe/observations.mbt). Build the probe before the scenario, install it before navigation and pass data through `call_probe` or `wait_for_probe`. Keep inline JavaScript out of the tests.
 
 ```sh
-npm ci --prefix tests/e2e --ignore-scripts --no-audit --no-fund
+bash tools/install-web.sh
 build_dir=$(moon run tools/build.mbtx -- root)
 export PATH="$PWD/tests/e2e/node_modules/.bin:$PATH"
 moon build apps/dashboard apps/dashboard/diagnostics apps/dashboard/recovery --target js --release --target-dir "$build_dir"
@@ -184,6 +208,22 @@ The [rules for main](https://github.com/openlepus/openlepus/rules/29601417) requ
 The [guest plan](../.github/ci/guest-plan.sh) selects suites for each change. Keep the [selection tests](../tests/e2e/host/guest/plan_test.mbt) aligned with it.
 
 The [userspace cache](../.github/ci/userspace-inputs.sh) separates programs from Web assets. The [ARM64 input cache](../.github/actions/arm64-inputs/action.yml) shares verified Ubuntu sysroot files, EFI headers and Alpine packages. Guest identities and disks stay local.
+
+### Build and browser images
+
+The [CI image workflow](../.github/workflows/ci-image.yml) runs the dashboard and ARM64 checks in parallel. Each job compiles and packages in `openlepus-ci:build`, then mounts the same job-local workspace in `openlepus-ci:browser` for Chrome tests. The [build image](../.github/ci/Dockerfile) includes the standalone esbuild binary, LLVM, the ARM64 sysroot and QEMU. Only the browser image includes Chrome, Node.js and Playwright. The ARM64 browser tests also use QEMU to boot the generated device, EFI and BPI-R3 media.
+
+The [image builder](../.github/ci/build-images.sh) stages only public inputs. CI saves both tagged images together so their shared layers appear once. The exact cache key includes the runner architecture, the recipe and dependency files, and the UTC week. A run on `main` populates the default branch cache when those inputs change. A cache miss builds both images, and a verification job can rebuild after eviction. Source checkouts, credentials and generated guest media stay outside the archive.
+
+Use the builder to pass the pinned versions. Run the image checks in a disposable checkout because the containers write build outputs there.
+
+```sh
+bash .github/ci/build-images.sh check
+bash .github/ci/build-images.sh
+bash .github/ci/run-images.sh image-check
+```
+
+Use `system-image-check` for the ARM64 suite. Both suites use the [same two stages](../.github/ci/run-images.sh).
 
 ### Following checks
 

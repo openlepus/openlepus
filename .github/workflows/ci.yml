@@ -19,13 +19,13 @@ concurrency:
 jobs:
   changes:
     if: (github.event_name == 'pull_request' || github.event_name == 'merge_group')
-    runs-on: ubuntu-26.04
+    runs-on: &runner ubuntu-26.04
     timeout-minutes: 5
     outputs:
       system: ${{ steps.select.outputs.system }}
       plan: ${{ steps.select.outputs.plan }}
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           fetch-depth: ${{ github.event_name == 'merge_group' && '0' || '2' }}
       - name: Select ARM64 checks for the proposed merge
@@ -60,21 +60,18 @@ jobs:
     # Exercise a relocated host build in the existing tests.
     env:
       OPENLEPUS_BUILD_DIR: .local/ci-build
-    runs-on: ubuntu-26.04
+    runs-on: *runner
     # Main also runs the independent cvc5 pass after coverage upload.
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
       - uses: ./.github/actions/host-packages
         with:
           profile: toolchain
       - uses: ./.github/actions/setup-moonbit
+      - uses: ./.github/actions/setup-web
       - name: Check build scripts and local cache handling
         run: |
-          if ! command -v cpio >/dev/null; then
-            bash .github/ci/ubuntu-apt.sh update -qq
-            bash .github/ci/ubuntu-apt.sh install -y --no-install-recommends cpio
-          fi
           if git ls-files | grep -Ei "\.[cm]?js$" ; then
             echo "Use MoonBit instead of tracked JavaScript sources"
             exit 1
@@ -94,9 +91,8 @@ jobs:
             moon -C "$module" fmt --check
             moon -C "$module" check --deny-warn
           done
-          for tool in tools/*.mbtx; do
-            moon check "$tool" --deny-warn
-          done
+          # Other scripts run below or have their own test suites.
+          moon check tools/rootfs.mbtx --deny-warn
           for profile in production development maintenance; do
             moon run tools/command-registry.mbtx --target native --deny-warn -- check "$profile" "apps/network/command_catalog/$profile" apps services
           done
@@ -174,7 +170,7 @@ jobs:
     name: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && 'PR' || github.event_name }} checks
     needs: [changes, dashboard, system]
     if: always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group')
-    runs-on: ubuntu-26.04
+    runs-on: *runner
     timeout-minutes: 5
     steps:
       - name: Verify every selected suite passed

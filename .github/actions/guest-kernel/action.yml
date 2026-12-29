@@ -1,0 +1,34 @@
+name: Prepare guest kernel
+description: Restore or build the selected Linux kernel and check the boot artifacts
+inputs:
+  target:
+    description: virt or bpi-r3
+    required: true
+  key:
+    description: Exact kernel cache key
+    required: true
+  path:
+    description: Public files shared with the test jobs
+    required: true
+  clean:
+    description: Bypass the cache for a clean build
+    default: 'false'
+  seed:
+    description: Install MoonBit only on a cache miss in a standalone producer
+    default: 'false'
+runs:
+  using: composite
+  steps:
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      id: cache
+      if: inputs.clean != 'true'
+      with:
+        key: ${{ inputs.key }}
+        path: ${{ inputs.path }}
+    - uses: ./.github/actions/setup-moonbit
+      if: inputs.seed == 'true' && steps.cache.outputs.cache-hit != 'true'
+    - shell: bash
+      env:
+        TARGET: ${{ inputs.target }}
+        RESULT: ${{ inputs.clean == 'true' && 'bypass' || steps.cache.outputs.cache-hit == 'true' && 'hit' || 'miss' }}
+      run: bash .github/ci/guest-kernel.sh "$TARGET" "$RESULT"

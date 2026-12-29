@@ -1,0 +1,9 @@
+name: Set up Web tools
+description: Install the locked esbuild and Playwright packages
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        bash tools/install-web.sh
+        echo "$GITHUB_WORKSPACE/tests/e2e/node_modules/.bin" >> "$GITHUB_PATH"

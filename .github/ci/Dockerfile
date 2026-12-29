@@ -1,19 +1,24 @@
 # syntax=docker/dockerfile:1
-FROM ubuntu:26.04 AS compile
+# Pass the pinned base images and LLVM path via .github/ci/build-images.sh.
+FROM ubuntu AS host
+COPY tools/versions.sh tools/ubuntu-host.sh .github/ci/install-image-packages.sh /opt/
 
-ARG DEBIAN_FRONTEND=noninteractive
-RUN apt-get update -qq \
-    && apt-get install -y --no-install-recommends \
-       bash build-essential ca-certificates clang-21 cpio curl git jq \
-       lld-21 llvm-21 make openssl pkg-config python3 xz-utils \
-    && rm -rf /var/lib/apt/lists/*
-
+FROM host AS compile
+RUN bash /opt/install-image-packages.sh image-base
+ARG LLVM_BIN
 ENV MOON_HOME=/opt/moon \
-    PATH=/opt/moon/bin:/usr/lib/llvm-21/bin:$PATH
+    PATH=/opt/moon/bin:$LLVM_BIN:$PATH
 
 COPY tools/install-moonbit.sh /tmp/moonbit/
 RUN bash /tmp/moonbit/install-moonbit.sh "$MOON_HOME" \
     && rm -rf /tmp/moonbit
+
+FROM host AS web-tools
+RUN bash /opt/install-image-packages.sh image-web
+COPY tests/e2e/package.json tests/e2e/package-lock.json /opt/web/
+COPY tools/install-web.sh /tmp/install-web.sh
+RUN bash /tmp/install-web.sh /opt/web \
+    && cp /opt/web/node_modules/@esbuild/*/bin/esbuild /opt/web/esbuild
 
 FROM compile AS browser
 
@@ -23,33 +28,31 @@ RUN curl -fsSL --retry 3 https://dl.google.com/linux/linux_signing_key.pub \
     && printf '%s\n' \
        'deb [arch=amd64 signed-by=/usr/share/keyrings/google-chrome.asc] https://dl.google.com/linux/chrome/deb/ stable main' \
        > /etc/apt/sources.list.d/google-chrome.list \
-    && apt-get update -qq \
-    && apt-get install -y --no-install-recommends google-chrome-stable nodejs npm \
-    && rm -rf /var/lib/apt/lists/*
+    && bash /opt/install-image-packages.sh image-browser
 
-FROM ubuntu:26.04 AS arm64-sysroot
-COPY tools/ubuntu-packages.sh /tmp/ubuntu-packages.sh
+COPY --from=web-tools /opt/web/node_modules /node_modules
+ENV PATH=/node_modules/.bin:$PATH
+
+FROM ubuntu AS arm64-sysroot
+COPY tools/versions.sh tools/ubuntu-packages.sh /tmp/
 RUN OPENLEPUS_APT_IN_CONTAINER=1 bash /tmp/ubuntu-packages.sh sysroot /opt/openlepus-sysroot
 RUN OPENLEPUS_APT_IN_CONTAINER=1 bash /tmp/ubuntu-packages.sh efi /opt/openlepus-efi-headers
 
-FROM alpine:3.23 AS arm64-packages
+FROM alpine AS arm64-packages
 RUN apk add --no-cache bash
-COPY tools/alpine-packages.sh /tmp/alpine-packages.sh
+COPY tools/versions.sh tools/alpine-packages.sh /tmp/
 COPY platform/linux/lab.packages /tmp/lab.packages
 RUN mkdir -p /opt/openlepus-alpine/root /opt/openlepus-alpine/apk \
     && OPENLEPUS_APK_IN_CONTAINER=1 bash /tmp/alpine-packages.sh \
        /opt/openlepus-alpine/root /opt/openlepus-alpine/apk $(cat /tmp/lab.packages)
 
-FROM browser AS system
+# Device packaging and startup profiling require QEMU, but no browser.
+FROM compile AS build
+COPY --from=web-tools /opt/web/esbuild /usr/local/bin/esbuild
 COPY --from=arm64-sysroot /opt/openlepus-sysroot /opt/openlepus-sysroot
 COPY --from=arm64-sysroot /opt/openlepus-efi-headers /opt/openlepus-efi-headers
 COPY --from=arm64-packages /opt/openlepus-alpine /opt/openlepus-alpine
 ENV OPENLEPUS_ARM64_SYSROOT=/opt/openlepus-sysroot \
     OPENLEPUS_EFI_HEADERS=/opt/openlepus-efi-headers \
     OPENLEPUS_ALPINE_STORE=/opt/openlepus-alpine
-RUN apt-get update -qq \
-    && apt-get install -y --no-install-recommends \
-       bc bison device-tree-compiler e2fsprogs fdisk flex gdisk libarchive-tools \
-       libatomic1 libelf-dev libfdt1 libglib2.0-0t64 libslirp0 libssl-dev mtools qemu-efi-aarch64 qemu-system-arm tcpdump \
-       squashfs-tools u-boot-tools unzip \
-    && rm -rf /var/lib/apt/lists/*
+RUN bash /opt/install-image-packages.sh image-build

@@ -3,6 +3,25 @@
 set -euo pipefail
 export PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH"
 export OPENLEPUS_EFI="$OPENLEPUS_RESCUE_FIRMWARE"
+loader=$1
+
+installed_profile() {
+  local profile=$1 shell=--native-shell
+  echo "::group::Installed $profile ($loader)"
+  if [[ "$profile" == development ]]; then shell=--development-shell; fi
+  moon run tools/image.mbtx -- factory "$loader" "$shell"
+  moon run tools/image.mbtx -- update test-2 "$loader" "--$profile-installation"
+  moon run tools/image.mbtx -- update test-3 "$loader" "--$profile-installation" "$shell"
+  env "OPENLEPUS_INSTALLED_${profile^^}=1" moon run tools/e2e.mbtx -- installed-maintenance
+  echo "::endgroup::"
+}
+
+case "${2:-all}" in
+  maintenance|development) installed_profile "$2"; exit 0 ;;
+  base|all) ;;
+  *) exit 2 ;;
+esac
+
 case "$1" in
   --efi)
     moon run tools/firmware.mbtx -- http "$OPENLEPUS_EFI"
@@ -22,13 +41,7 @@ case "$1" in
 esac
 OPENLEPUS_UPDATE=1 OPENLEPUS_RECOVERY=1 moon run tools/e2e.mbtx -- installed
 
-for profile in maintenance development; do
-  echo "::group::Installed $profile ($1)"
-  shell=--native-shell
-  if [[ "$profile" == development ]]; then shell=--development-shell; fi
-  moon run tools/image.mbtx -- factory "$1" "$shell"
-  moon run tools/image.mbtx -- update test-2 "$1" "--$profile-installation"
-  moon run tools/image.mbtx -- update test-3 "$1" "--$profile-installation" "$shell"
-  env "OPENLEPUS_INSTALLED_${profile^^}=1" moon run tools/e2e.mbtx -- installed-maintenance
-  echo "::endgroup::"
-done
+if [[ ${2:-all} == all ]]; then
+  installed_profile maintenance
+  installed_profile development
+fi
