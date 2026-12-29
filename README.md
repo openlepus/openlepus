@@ -55,11 +55,11 @@ Both `.local` names resolve via mDNS on the wired LAN. Rescue assigns the client
 
 ## Architecture
 
-Each build selects the services it supports. Web Rescue runs only in UEFI or U-Boot recovery mode. Normal boot skips it.
+The Linux router runs network services in separate processes. Web Rescue and the [ESP32-C2 smart plug](platform/rtos/) each run their services in an event loop. Web Rescue runs only in UEFI or U-Boot recovery mode.
 
-![Router services and pre-boot Web Rescue share a portable MoonBit core above the platform adapters.](docs/diagrams/architecture-en.svg)
+![The router, Web Rescue and IoT smart plug run their own network services and share a portable MoonBit core.](docs/diagrams/architecture-en.svg)
 
-Sans-I/O protocols process packets, events and time. Platform adapters handle I/O. The [ESP32-C2 smart plug](platform/rtos/) runs FreeRTOS. In setup mode, it shares DHCPv4 and DNS rules with the Linux router.
+Sans-I/O protocols process packets, events and time. Platform adapters handle I/O. In setup mode, the FreeRTOS plug uses the same DHCPv4 and DNS rules as the router.
 
 [Explore the architecture](docs/architecture.md) · [Compare platform capabilities](docs/platforms.md)
 

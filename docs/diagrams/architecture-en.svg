@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 864 764" width="864" height="764" role="img" aria-labelledby="title desc" lang="en">
   <title id="title">OpenLepus architecture</title>
-  <desc id="desc">The dashboard and command line use router services during normal operation. Before boot, the recovery page uses Web Rescue for diagnostics and, on writable builds, installation and repair. Both use the portable MoonBit core. Platform adapters provide I/O for Linux, UEFI, U-Boot and the ESP32-C2 FreeRTOS plug.</desc>
+  <desc id="desc">The router, pre-boot Web Rescue and IoT smart plug run their own network services. They share portable MoonBit rules and use platform adapters for I/O.</desc>
   <style>
     text { font: 15px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, "Source Han Sans CN", "Noto Sans CJK SC", sans-serif; fill: #354963 }
     .heading { font-size: 18px; font-weight: 700; fill: #14243b }
@@ -43,7 +43,6 @@
   </style>
   <defs>
     <path id="exchange" class="link" d="M-5 5 0 0 5 5M0 0V16M-5 11 0 16 5 11"/>
-    <symbol id="icon-browser" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18m-14-2.5h.01m3 0h.01"/></symbol>
     <symbol id="icon-terminal" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 8 4 4-4 4m7 0h3"/></symbol>
     <symbol id="icon-rescue" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="m5.6 5.6 3.6 3.6m5.6 5.6 3.6 3.6m0-12.8-3.6 3.6m-5.6 5.6-3.6 3.6"/></symbol>
     <symbol id="icon-layers" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5 9-5Zm-9 9 9 5 9-5m-18 4 9 5 9-5"/></symbol>
@@ -51,56 +50,60 @@
     <symbol id="icon-board" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 9h4v6H7zm7 0h3m-3 3h3m-3 3h3"/></symbol>
     <symbol id="icon-emulator" viewBox="0 0 24 24"><rect x="5" y="4" width="16" height="13" rx="2"/><path d="M3 8v10a2 2 0 0 0 2 2h12m-7-10 3-3 3 3-3 3-3-3Z"/></symbol>
   </defs>
-  <rect class="client" x="0" y="0" width="564" height="76" rx="13"/>
-  <use href="#icon-browser" x="17" y="17" width="20" height="20" class="section-icon tone-client" aria-hidden="true"/>
-  <text class="heading" x="45" y="33">Presentation</text>
-  <text x="45" y="56">JS · Wasm-GC</text>
-  <path class="rule" d="M183 14V62M354 14V62"/>
-  <text class="center label" x="268" y="33">Dashboard</text>
-  <text class="center" x="268" y="56">HTTPS · SSE</text>
-  <text class="center label" x="459" y="33">Command line</text>
-  <text class="center" x="459" y="56">Optional</text>
-  <rect class="client" x="576" y="0" width="288" height="76" rx="13"/>
-  <text class="center label" x="720" y="33">Recovery page</text>
-  <text class="center" x="720" y="56">HTTP(S) · SSE</text>
-  <rect class="base" x="0" y="86" width="564" height="43" rx="8"/>
-  <rect class="base" x="576" y="86" width="288" height="43" rx="8"/>
-  <path class="link" d="M90 117V98m-6 6 6-6 6 6M372 98v19m-6-6 6 6 6-6M603 117V98m-6 6 6-6 6 6M738 98v19m-6-6 6 6 6-6"/>
-  <text class="label" x="108" y="113">Snapshots and events</text>
-  <text class="label" x="390" y="113">Requests</text>
-  <text class="label" x="621" y="113">Progress</text>
-  <text class="label" x="756" y="113">Requests</text>
-  <rect class="services" x="0" y="139" width="564" height="207" rx="13"/>
-  <use href="#icon-terminal" x="17" y="153" width="20" height="20" class="section-icon tone-services" aria-hidden="true"/>
-  <text class="heading" x="44" y="169">Router services</text>
-  <text class="meta" x="547" y="169">Normal operation</text>
-  <rect class="card" x="17" y="185" width="260" height="67" rx="8"/>
-  <text class="center label services-ink" x="147" y="212">manager</text>
-  <text class="center" x="147" y="235">Access and state delivery</text>
-  <rect class="card" x="287" y="185" width="260" height="67" rx="8"/>
-  <text class="center label services-ink" x="417" y="212">Network controller</text>
-  <text class="center" x="417" y="235">Trials and rollback</text>
-  <rect class="card" x="17" y="262" width="170" height="67" rx="8"/>
-  <text class="center label services-ink" x="102" y="289">dhcpd</text>
-  <text class="center" x="102" y="312">IPv4 leases</text>
-  <rect class="card" x="197" y="262" width="170" height="67" rx="8"/>
-  <text class="center label services-ink" x="282" y="289">dnsd</text>
-  <text class="center" x="282" y="312">DNS and mDNS</text>
-  <rect class="card" x="377" y="262" width="170" height="67" rx="8"/>
-  <text class="center label services-ink" x="462" y="289">httpd</text>
-  <text class="center" x="462" y="312">Web requests</text>
-  <rect class="services" x="576" y="139" width="288" height="207" rx="13"/>
-  <use href="#icon-rescue" x="593" y="153" width="20" height="20" class="section-icon tone-services" aria-hidden="true"/>
-  <text class="heading" x="620" y="169">Web Rescue</text>
-  <text class="meta" x="847" y="169">Pre-boot</text>
-  <rect class="card" x="593" y="185" width="254" height="67" rx="8"/>
-  <text class="center label services-ink" x="720" y="212">Rescue server</text>
-  <text class="center" x="720" y="235">Diagnostics · Progress events</text>
-  <rect class="card" x="593" y="262" width="254" height="67" rx="8"/>
-  <text class="center label services-ink" x="720" y="289">Install and repair</text>
-  <text class="center" x="720" y="312">Writable builds only</text>
-  <use href="#exchange" x="282" y="351"/>
-  <use href="#exchange" x="720" y="351"/>
+  <g transform="translate(0 0)">
+    <rect class="client" width="280" height="76" rx="13"/>
+    <text class="center label" x="140" y="32">Router dashboard</text>
+    <text class="center" x="140" y="56">HTTPS · SSE</text>
+    <use href="#exchange" x="140" y="81"/>
+    <rect class="services" y="102" width="280" height="244" rx="13"/>
+    <use href="#icon-terminal" x="15" y="116" width="20" height="20" class="section-icon tone-services" aria-hidden="true"/>
+    <text class="heading" x="42" y="132">Router</text>
+    <text class="meta" x="264" y="132">Normal operation</text>
+    <rect class="card" x="14" y="147" width="252" height="74" rx="8"/>
+    <text class="center label services-ink" x="140" y="177">Routing · NAT · LAN settings</text>
+    <text class="center" x="140" y="201">Network trials and rollback</text>
+    <rect class="card" x="14" y="231" width="252" height="100" rx="8"/>
+    <text class="center label services-ink" x="140" y="258">Separate processes</text>
+    <text class="center" x="140" y="284">httpd · dhcpd · dnsd</text>
+    <text class="center" x="140" y="309">dnsd can also serve mDNS</text>
+    <use href="#exchange" x="140" y="351"/>
+  </g>
+  <g transform="translate(292 0)">
+    <rect class="client" width="280" height="76" rx="13"/>
+    <text class="center label" x="140" y="32">Recovery page</text>
+    <text class="center" x="140" y="56">HTTP(S) · SSE</text>
+    <use href="#exchange" x="140" y="81"/>
+    <rect class="services" y="102" width="280" height="244" rx="13"/>
+    <use href="#icon-rescue" x="15" y="116" width="20" height="20" class="section-icon tone-services" aria-hidden="true"/>
+    <text class="heading" x="42" y="132">Web Rescue</text>
+    <text class="meta" x="264" y="132">Pre-boot</text>
+    <rect class="card" x="14" y="147" width="252" height="74" rx="8"/>
+    <text class="center label services-ink" x="140" y="177">Diagnostics · Progress events</text>
+    <text class="center" x="140" y="201">Install and repair (writable builds)</text>
+    <rect class="card" x="14" y="231" width="252" height="100" rx="8"/>
+    <text class="center label services-ink" x="140" y="258">Firmware event loop</text>
+    <text class="center" x="140" y="284">HTTP(S)</text>
+    <text class="center" x="140" y="309">Optional DHCPv4, DNS or mDNS</text>
+    <use href="#exchange" x="140" y="351"/>
+  </g>
+  <g transform="translate(584 0)">
+    <rect class="client" width="280" height="76" rx="13"/>
+    <text class="center label" x="140" y="32">Smart plug dashboard</text>
+    <text class="center" x="140" y="56">HTTP · SSE</text>
+    <use href="#exchange" x="140" y="81"/>
+    <rect class="services" y="102" width="280" height="244" rx="13"/>
+    <use href="#icon-plug" x="15" y="116" width="20" height="20" class="section-icon tone-services" aria-hidden="true"/>
+    <text class="heading" x="42" y="132">IoT</text>
+    <text class="meta" x="264" y="132">Smart plug</text>
+    <rect class="card" x="14" y="147" width="252" height="74" rx="8"/>
+    <text class="center label services-ink" x="140" y="177">Power control · Metering</text>
+    <text class="center" x="140" y="201">Wi-Fi setup and connectivity</text>
+    <rect class="card" x="14" y="231" width="252" height="100" rx="8"/>
+    <text class="center label services-ink" x="140" y="258">Device event loop</text>
+    <text class="center" x="140" y="284">HTTP · mDNS</text>
+    <text class="center" x="140" y="309">DHCPv4 and DNS on setup AP</text>
+    <use href="#exchange" x="140" y="351"/>
+  </g>
   <rect class="client" x="0" y="372" width="864" height="148" rx="13"/>
   <use href="#icon-layers" x="17" y="386" width="20" height="20" class="section-icon tone-client" aria-hidden="true"/>
   <text class="heading" x="44" y="402">Portable MoonBit core</text>
@@ -130,8 +133,8 @@
   <text class="center" x="537" y="623">Ethernet frames</text>
   <text class="center" x="537" y="650">Polling</text>
   <rect class="card" x="647" y="575" width="200" height="90" rx="8"/>
-  <text class="center label platform-ink" x="747" y="600">ESP32-C2</text>
-  <text class="center" x="747" y="623">FreeRTOS · Wi-Fi</text>
+  <text class="center label platform-ink" x="747" y="600">FreeRTOS</text>
+  <text class="center" x="747" y="623">ESP-IDF · Wi-Fi</text>
   <text class="center" x="747" y="650">MoonBit Native</text>
   <rect class="base" x="0" y="690" width="426" height="74" rx="10"/>
   <use href="#icon-board" x="17" y="705" width="20" height="20" class="section-icon tone-neutral" aria-hidden="true"/>

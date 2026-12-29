@@ -52,11 +52,11 @@ BPI-R3 QEMU 演示在 Linux 启动前进入 Web Rescue。验证镜像使用全�
 
 ## 分层架构
 
-构建时按目标平台选择启用的服务。Web Rescue 仅在 UEFI 或 U-Boot 救援模式下运行，正常启动无需 Web Rescue。
+Linux 路由器用独立进程运行网络服务。Web Rescue 和 [ESP32-C2 智能插座](platform/rtos/)则各自在事件循环中运行网络服务。Web Rescue 仅在 UEFI 或 U-Boot 救援模式下运行。
 
-![路由服务与启动前的 Web Rescue 复用平台适配层之上的 MoonBit 核心。](docs/diagrams/architecture-zh-CN.svg)
+![路由器、Web Rescue 和 IoT 智能插座各自运行网络服务，共用可移植的 MoonBit 核心。](docs/diagrams/architecture-zh-CN.svg)
 
-Sans-I/O 协议处理报文、事件和时间，平台适配器负责 I/O。[ESP32-C2 智能插座](platform/rtos/)运行 FreeRTOS，在配网模式下与 Linux 路由器复用 DHCPv4 和 DNS 规则。
+Sans-I/O 协议处理报文、事件和时间，平台适配器负责 I/O。运行 FreeRTOS 的智能插座在配网模式下与路由器复用 DHCPv4 和 DNS 规则。
 
 [了解架构](docs/architecture.md) · [比较平台能力](docs/platforms.md)
 

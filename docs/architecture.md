@@ -2,7 +2,7 @@
 
 OpenLepus shares MoonBit services across targets. The build selects the application entry points and platform adapters for each image. The [design FAQ](../README.md#design-faq) explains the service and compiler choices. The [platform table](platforms.md) lists which operations each image exposes.
 
-![Router services and pre-boot Web Rescue share a portable MoonBit core above the platform adapters.](diagrams/architecture-en.svg)
+![The router, Web Rescue and IoT smart plug run their own network services and share a portable MoonBit core.](diagrams/architecture-en.svg)
 
 The [ESP32-C2 plug](../platform/rtos/) runs a smaller FreeRTOS profile. Its MoonBit Native loop controls the relay (simulated by default) and polls bounded events. A Wasm-GC page observes the device over HTTP and SSE. Setup uses the portable DHCPv4 and DNS rules. The [guarded APSTA profile](../platform/rtos/trial.md#simultaneous-ap-and-station-trial) connects to an upstream Wi-Fi network while serving clients on a separate access point.
 
@@ -19,7 +19,7 @@ Views subscribe to snapshots and changes. Reconnecting refreshes the view withou
 | manager | Handle management requests and publish device state | [Management](../apps/manager/management/) |
 | Network controller | Apply network settings, observe connectivity and roll back unconfirmed changes | [Router](../services/router/) and [trial rules](../libs/model/service/trial.mbt) |
 | dhcpd | Assign and renew IPv4 leases | [DHCP worker](../apps/daemons/internal/dhcp_worker/) |
-| dnsd | Resolve local names and forward queries when configured | [DNS server](../apps/daemons/dnsd/server/) |
+| dnsd | Resolve local names, forward queries and optionally advertise the router over mDNS | [DNS server](../apps/daemons/dnsd/server/) |
 | httpd | Serve the dashboard and relay management requests | [HTTP exchange and proxy](../apps/daemons/httpd/) |
 
 ### Linux processes
@@ -30,7 +30,9 @@ The wired router and installed virtual device use hard links to one multi-call e
 
 ### Web Rescue
 
-[Web Rescue](../apps/rescue/server/) runs only in UEFI or U-Boot recovery mode. Normal startup and the router dashboard work independently of it. Both firmware targets build the same recovery application with its own HTTP server for diagnostics and progress events. Only [writable builds](firmware.md) include the [installer](../apps/rescue/installer/) for installation and repair. The optional UEFI DNS service reuses the portable DNS logic for local answers without upstream forwarding.
+[Web Rescue](../apps/rescue/server/) runs only in UEFI or U-Boot recovery mode. Normal startup and the router dashboard work independently of it. Both firmware targets build the same recovery application with its own HTTP server for diagnostics and progress events. Only [writable builds](firmware.md) include the [installer](../apps/rescue/installer/) for installation and repair.
+
+The [firmware event loop](../apps/rescue/server/pump.mbt) also handles optional network services. The [build profile](../tools/firmware.mbtx) can enable DHCPv4 alone or pair it with either local DNS or mDNS. Local DNS answers recovery queries without upstream forwarding.
 
 ## Portable core
 
