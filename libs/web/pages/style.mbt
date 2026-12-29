@@ -81,7 +81,17 @@ fn dashboard_stylesheet(styles : StyleRegistry) -> String {
     #|.system-info progress::-webkit-progress-value{background:var(--accent);border-radius:6px}
     #|.system-info progress::-moz-progress-bar{background:var(--accent)}
     #|.controls .relay{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
-    #|.relay button{color:var(--accent)}
+    #|.relay button{color:var(--accent);padding:0 12px}
+    #|.relay button[hidden]{display:none}
+    #|.relay small,#power-note{display:block;color:var(--muted);font-size:13px}
+    #|#relay-state[data-on="yes"]{color:var(--positive)}
+    #|#toggle,#submit-pin{background:var(--accent);color:var(--page);min-width:92px;border-radius:10px}
+    #|#unlock{width:min(360px,92vw);padding:22px}
+    #|#unlock::backdrop{background:rgba(0,0,0,0.45)}
+    #|#pin-form p{color:var(--muted);margin:8px 0 16px}
+    #|#pin{width:100%;padding:10px;border:1px solid var(--border);background:var(--page);color:var(--text);border-radius:8px;letter-spacing:8px;text-align:center;font-size:22px}
+    #|#access{font-size:13px;color:var(--warn);margin:8px 0}
+    #|.pin-actions{display:flex;justify-content:flex-end;gap:20px;margin-top:16px}
     #|.network-details>.ui-settings-panel{border-top:1px solid var(--border);padding:16px 0px}
     #|.ui-settings-panel>dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px;margin:12px 0px}
     #|.ui-settings-panel>dl dd{text-align:right;overflow-wrap:anywhere;font-weight:600}

@@ -8,7 +8,7 @@ extern "C" fn finish(route : Int32, state : Int32) -> Unit = "finish_event"
 extern "C" fn now() -> Int64 = "clock_ms"
 
 ///|
-extern "C" fn gpio(value : Int32) -> Unit = "mock_write"
+extern "C" fn gpio(value : Int32) -> Int32 = "relay_write"
 
 ///|
 extern "C" fn profile() -> Int32 = "profile"
@@ -34,33 +34,32 @@ pub fn run_device() -> Unit {
   let mut trial = prepare_trial()
   guard trial >= 2 else { return }
   start_services()
-  let mut relay = 0
+  let mut relay = gpio(0)
   let mut due = -1L
-  gpio(0)
   while true {
     let event = take()
     poll_network()
     let t = now()
     if due >= 0L && t >= due {
-      relay = 1
       due = -1L
-      gpio(relay)
+      relay = gpio(1)
     }
     if event != 0 {
-      let op = decode(event, trial)
+      let mut op = decode(event, trial)
       match op {
         14 => trial = 3
         5 | 6 => {
           due = -1L
-          relay = op - 5
-          gpio(relay)
+          relay = gpio(op - 5)
         }
         7 => {
-          relay = 0
-          gpio(0)
+          relay = gpio(0)
           due = now() + 1000L
         }
         _ => ()
+      }
+      if relay < 0 || (op == 6 && relay != 1) {
+        op = 503
       }
       respond(op, relay)
       finish(op, relay)

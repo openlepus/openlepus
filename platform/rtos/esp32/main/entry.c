@@ -1,3 +1,4 @@
+#include "power.h"
 #include "esp_chip_info.h"
 #include "esp_event.h"
 #include "esp_flash.h"
@@ -137,9 +138,23 @@ _Noreturn void moonbit_panic(void) { abort(); }
 int64_t clock_ms(void) { return esp_timer_get_time() / 1000; }
 static QueueHandle_t changes;
 static SemaphoreHandle_t stream_free;
-void mock_write(int state) {
+int guarded_power(void) {
+#ifdef POWER_TRIAL
+  return 1;
+#else
+  return 0;
+#endif
+}
+#ifndef POWER_TRIAL
+int check_power(int op, const unsigned char *value) { return 0; }
+#endif
+int relay_write(int state) {
+#ifdef POWER_TRIAL
+  state = power_write(state);
+#endif
   xQueueOverwrite(changes, &state);
   printf("GPIO %d at %ld\n", state, (long)clock_ms());
+  return state;
 }
 extern const char _binary_index_html_gz_start[], _binary_index_html_gz_end[];
 extern const char _binary_ui_wasm_gz_start[], _binary_ui_wasm_gz_end[];
@@ -165,11 +180,17 @@ static const char *payload(int op, int state) {
     return _binary_icons_svg_gz_start;
   case 12:
     return _binary_mark_webp_gz_start;
+#ifdef POWER_TRIAL
+  case 15:
+    return power_session();
+#endif
   case 8:
   case 13:
   case 14:
     return input;
   case 4:
+    if (state < 0)
+      return "retry: 1000\ndata: {\"on\":-1}\n\n";
     return state ? "retry: 1000\ndata: {\"on\":1}\n\n"
                  : "retry: 1000\ndata: {\"on\":0}\n\n";
   default:
@@ -320,6 +341,9 @@ void start_services(void) {
   stats("ready");
 }
 void app_main(void) {
+#ifdef POWER_TRIAL
+  power_init();
+#endif
 #if CONFIG_IDF_TARGET_ESP32C3
   check_budget();
 #endif
@@ -364,7 +388,7 @@ void snapshot_hardware(int leases, int answers, int wan_up) {
       input, sizeof(input),
       "{\"chip\":\"%s\",\"arch\":\"" CONFIG_IDF_TARGET_ARCH
       "\",\"guest\":%s,\"profile\":%d,"
-      "\"cores\":%u,\"cpu_hz\":%d,\"flash_bytes\":%u,"
+      "\"guarded\":%d,\"cores\":%u,\"cpu_hz\":%d,\"flash_bytes\":%u,"
       "\"heap_bytes\":%u,\"free_bytes\":%u,\"low_bytes\":%u,"
       "\"startup_low_bytes\":%u,\"ready_free_bytes\":%u,"
       "\"largest_bytes\":%u,\"uptime_s\":%u,"
@@ -373,7 +397,7 @@ void snapshot_hardware(int leases, int answers, int wan_up) {
       "\"ip\":\"" IPSTR "\",\"gateway\":\"" IPSTR "\","
       "\"rx\":[%s,%s,%s],\"tx\":[%s,%s,%s],"
       "\"leases\":%d,\"answers\":%d,\"wan\":%d}",
-      model, guest() ? "true" : "false", profile(), (unsigned)chip.cores,
+      model, guest() ? "true" : "false", profile(), guarded_power(), (unsigned)chip.cores,
       esp_clk_cpu_freq(), (unsigned)flash,
       (unsigned)heap_caps_get_total_size(MALLOC_CAP_8BIT),
       (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),
@@ -392,7 +416,7 @@ void snapshot_hardware(int leases, int answers, int wan_up) {
 #ifdef SAFEBOOT_TRIAL
 int trial_view(int nonce) {
   if (!nonce) {
-#ifdef TRIAL_SAVED_STA
+#if defined(TRIAL_SAVED_STA) || defined(POWER_TRIAL)
     strcpy(input, "<title>OpenLepus</title>Automatic return to recovery. "
                   "Confirmation disabled.");
 #else
