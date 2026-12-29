@@ -1,4 +1,5 @@
 import {
+  "openlepus/dashboard/components" @widgets,
   "openlepus/dashboard/transport",
   "openlepus/ui/reactive",
   "openlepus/ui/components",

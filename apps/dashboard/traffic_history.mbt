@@ -85,25 +85,11 @@ fn traffic_path(
   direction : @ui.Direction,
   scale : Double,
 ) -> (String, String) {
-  let line = StringBuilder()
-  let area = StringBuilder()
-  let mut left = 0.0
-  let height = @ui.PLOT_HEIGHT.to_double()
-  for i, point in points {
-    let x = traffic_x(points, i)
-    let y = (height * (1.0 - direction.rate(point.rate) / scale)).round()
-    let step = if i == 0 || point.gap {
-      left = x
-      // A zero-length segment with round caps marks an isolated sample.
-      "M\{x} \{y}h0"
-    } else {
-      "L\{x} \{y}"
-    }
-    line.write_string(step)
-    area.write_string(step)
-    if i + 1 == points.length() || points[i + 1].gap {
-      area.write_string("V\{@ui.PLOT_HEIGHT}H\{left}Z")
-    }
-  }
-  (line.to_string(), area.to_string())
+  @widgets.trace(
+    points.length(),
+    i => traffic_x(points, i),
+    i => direction.rate(points[i].rate),
+    scale,
+    gap=i => points[i].gap,
+  )
 }
