@@ -67,21 +67,5 @@ async test "BPI-R3 hardware GPT relocation preserves all nine partitions on a la
     println("GPT relocation requires hardware profile")
     return
   }
-  card("hardware", dir => {
-    let path = dir + "/sd.img"
-    let entries = gpt(path, 240L * 1048576L)
-    ignore(run("truncate", ["-s", "8G", path]))
-    ignore(run("sgdisk", ["--move-second-header", path]))
-    assert_true(gpt(path, 8589934592L) == entries)
-    ignore(
-      run("cmp", [
-        "-i",
-        "17408",
-        "-n",
-        ((262144 - 34) * 512).to_string(),
-        @lab.artifact("bpi-r3/hardware-disk/sd.img"),
-        path,
-      ]),
-    )
-  })
+  check_relocation("hardware", 8589934592L)
 }

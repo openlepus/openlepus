@@ -267,3 +267,10 @@ async test "unbooted TF rejects hidden data outside the application archive" {
     )
   })
 }
+
+///|
+async test "fresh TF images preserve all nine partitions on nominal 8 GB and 32 GB media" {
+  for bytes in [8000000000L, 32000000000L] {
+    check_relocation("tf-local", bytes)
+  }
+}
