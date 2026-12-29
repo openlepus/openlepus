@@ -9,4 +9,4 @@ import {
   "openlepus/services/diagnostics" @command7,
 }
 
-supported_targets = "llvm"
+supported_targets = "native"

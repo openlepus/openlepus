@@ -99,7 +99,7 @@ jobs:
           done
           moon run tools/command-registry.mbtx --target native --deny-warn -- check-shell services/shell/commands apps services
           moon run tools/command-registry.mbtx --target native --deny-warn -- check-shell-development services/shell/commands_development apps services
-          moon check --target llvm,js --deny-warn --target-dir "$OPENLEPUS_BUILD_DIR"
+          moon check --target native,js --deny-warn --target-dir "$OPENLEPUS_BUILD_DIR"
           moon run tools/e2e.mbtx -- model-imports
           git diff --exit-code -- '*.mbti'
           test -z "$(git ls-files --others --exclude-standard -- '*.mbti')"
@@ -107,7 +107,7 @@ jobs:
         run: |
           moon test tools/prove.mbtx --deny-warn
           moon run tools/prove.mbtx --target native --deny-warn -- z3
-      - name: Test LLVM and JS and summarize MoonBit coverage
+      - name: Test Native and JS and summarize MoonBit coverage
         run: |
           moon -C tests/service-observer test --deny-warn
           moon -C tests/e2e/rescue-fixture test --deny-warn
@@ -128,7 +128,7 @@ jobs:
           moon run apps/manager/build_pages --target-dir "$OPENLEPUS_BUILD_DIR"
       - name: Verify DNS forwarding between isolated loopback peers
         run: |
-          export OPENLEPUS_DNS_FIXTURE="$OPENLEPUS_BUILD_DIR/llvm/debug/build/openlepus/network/dnsfixture/dnsfixture.exe"
+          export OPENLEPUS_DNS_FIXTURE="$OPENLEPUS_BUILD_DIR/native/debug/build/openlepus/network/dnsfixture/dnsfixture.exe"
           moon run tools/e2e.mbtx -- dns-forwarder
       - name: Keep browser scenarios free of inline JavaScript
         run: |

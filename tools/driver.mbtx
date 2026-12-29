@@ -16,7 +16,7 @@ import {
 
 ///|
 /// Moon requires an executable for each compiler invocation.
-/// Install one native driver under each ABI name. Never re-enter the build
+/// Install the driver under the cross compiler name. Never re-enter the build
 /// tool while it is compiling a package or expanding a response file.
 async fn main {
   guard @env.args() is [path, .. tail] else { fail("Missing driver name") }
@@ -25,39 +25,26 @@ async fn main {
     .rev_split_once("/")
     .map(pair => pair.1.to_owned())
     .unwrap_or(path)
-  if name == "arm64-ordered-moonc" && args is ["relink", dir, guest, profile] {
+  if name == "aarch64-linux-musl-clang" &&
+    args is ["relink", dir, guest, profile] {
     relink(dir, guest, profile)
     return
   }
   let (program, flags) = match name {
-    "arm64-moonc" | "arm64-ordered-moonc" => {
-      let expanded = match args {
-        ["-rsp-file", file, ..] => @fs.read_lines(file)
-        _ => args
-      }
-      if expanded.get(0) == Some("link-core") {
-        let output = if name == "arm64-ordered-moonc" {
-          service_output(expanded)
-        } else {
-          None
-        }
-        args.append([
-          "-llvm-target", "aarch64-unknown-linux-musl", "-llvm-opt", "2",
-        ])
-        if output is Some(file) {
-          compile_services(args, file)
-          return
-        }
-      }
-      ("moonc", args)
-    }
     "aarch64-linux-musl-clang" => {
       guard @env.get_env_var("OPENLEPUS_SYSROOT") is Some(root) &&
         !root.is_empty() else {
         fail("Expected the ARM64 build sysroot")
       }
-      let compiler = @env.get_env_var("MOONC_OVERRIDE").unwrap_or("")
-      if compiler.has_suffix("/arm64-ordered-moonc") {
+      let ordered = @env.get_env_var("OPENLEPUS_ORDERED") == Some("1")
+      if service_output(args) is Some(output) {
+        args.push("-Os")
+        if ordered {
+          compile_services(musl(root, args, ordered=false), output)
+          return
+        }
+      }
+      if ordered {
         for arg in args {
           if arg.has_suffix("/providers_production.o") && !args.contains("-c") {
             guard args.all(a => !a.contains("\n")) else {
@@ -67,14 +54,13 @@ async fn main {
           }
         }
       }
-      (
-        "clang",
-        musl(root, args, ordered=compiler.has_suffix("/arm64-ordered-moonc")),
-      )
+      ("clang", musl(root, args, ordered~))
     }
     _ => {
       guard args is ["install", first, .. rest] && !path.has_suffix(".mbtx") else {
-        fail("Use moon run tools/driver.mbtx --target llvm -- install PATH ...")
+        fail(
+          "Use moon run tools/driver.mbtx --target native -- install PATH ...",
+        )
       }
       let sh = @sh.context()
       let copies : Array[@sh.Plan] = []
@@ -162,7 +148,8 @@ fn service_section(symbol : StringView) -> String {
 
 ///|
 fn service_output(args : Array[String]) -> String? raise {
-  guard args.contains("openlepus/network/providers_production") else {
+  guard args.contains("-c") &&
+    args.any(a => a.has_suffix("/providers_production.c")) else {
     return None
   }
   for i, arg in args {
@@ -176,7 +163,7 @@ fn service_output(args : Array[String]) -> String? raise {
 }
 
 ///|
-// llc emits one .text.<symbol> per function in definition order. Read
+// Clang emits one .text.<symbol> per function in definition order. Read
 // section headers rather than the symbol table, which lists locals first.
 fn service_order(headers : String, startup : Array[String]) -> String raise {
   let hot : Map[String, Bool] = Map([])
@@ -231,22 +218,14 @@ async fn compile_services(args : Array[String], output : String) -> Unit {
     guard !names.is_empty() else { fail("Empty startup profile") }
     names
   }
-  ignore(@process.run("moonc", [..args, "-emit-llvm-ir", "-S"]))
-  let ir = output + ".ll"
-  @fs.rename(output, ir)
-  defer @fs.remove(ir)
-  ignore(
-    @process.run("llc", [
-      "-O2", "--function-sections", "-filetype=obj", ir, "-o", output,
-    ]),
-  )
+  ignore(@process.run("clang", [..args, "-ffunction-sections"]))
   let headers = @process.run("llvm-readelf", ["-SW", output], stdout=Collect).stdout_text()
   @fs.write_text(output + ".order", service_order(headers, startup))
 }
 
 ///|
 test "only the production multi-call entry opts into service layout" {
-  let main = "openlepus/network/providers_production"
+  let main = "/tmp/with spaces/providers_production.c"
   let path = "/tmp/with spaces/providers_production.o"
   let flag = "--symbol-ordering-file=" + path + ".order"
   assert_true(musl("/sdk", [path], ordered=true).contains(flag))
@@ -255,17 +234,12 @@ test "only the production multi-call entry opts into service layout" {
   assert_false(
     musl("/sdk", ["/tmp/providers.o"], ordered=true).contains("-Xlinker"),
   )
+  assert_eq(service_output(["-c", main, "-o", path]), Some(path))
   assert_eq(
-    service_output(["link-core", "-main", main, "-o", path]),
-    Some(path),
-  )
-  assert_eq(
-    service_output([
-      "link-core", "-main", "openlepus/network/providers", "-o", path,
-    ]),
+    service_output(["-c", "openlepus/network/providers", "-o", path]),
     None,
   )
-  ignore(@test.expect_error(() => service_output(["link-core", "-main", main])))
+  ignore(@test.expect_error(() => service_output(["-c", main])))
 }
 
 ///|
@@ -511,8 +485,9 @@ async fn sample(
 async fn relink(dir : String, guest : String, profile : String) -> Unit {
   let root = dir + "/link"
   let stem = root +
-    "/ordered/llvm/release/build/openlepus/network/providers_production/providers_production"
-  let obj = stem + ".o"
+    "/ordered/native/release/build/openlepus/network/providers_production/providers_production"
+  let obj = root +
+    "/ordered/native/release/build/openlepus/network/providers_production/__moonbit_link_core__/providers_production.o"
   let exe = stem + ".exe"
   // Debug paths in the unstripped ELF vary with the private staging directory.
   let binary = dir + "/aarch64/lepus"

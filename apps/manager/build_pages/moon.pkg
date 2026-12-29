@@ -8,4 +8,4 @@ import {
 
 pkgtype(kind: "executable")
 
-supported_targets = "+llvm"
+supported_targets = "+native"

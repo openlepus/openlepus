@@ -112,7 +112,7 @@ fn signature(tf_local : Bool) -> String {
   let profile = if tf_local { "production tf-local" } else { "production" }
   "OpenLepus " +
   profile +
-  " ARM64 LLVM --release -O2 llvm-strip SquashFS zstd v2"
+  " ARM64 Native --release -Os llvm-strip SquashFS zstd v2"
 }
 
 ///|
@@ -160,7 +160,7 @@ async fn main {
   let bin = root + "/aarch64/"
   let lepus = bin + "lepus"
   let debug = bin +
-    "clang/llvm/release/build/openlepus/network/providers_production/providers_production.exe"
+    "clang/native/release/build/openlepus/network/providers_production/providers_production.exe"
   let archive = root + "/device-" + profile + "/boot.cpio"
   let metrics : Map[String, Int32] = Map([])
   for

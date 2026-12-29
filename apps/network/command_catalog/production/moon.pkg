@@ -7,4 +7,4 @@ import {
   "openlepus/manager/worker" @command5,
 }
 
-supported_targets = "llvm"
+supported_targets = "native"

@@ -539,7 +539,7 @@ async fn module_root(source : StringView) -> String {
 
 ///|
 /// full_summary includes fully covered files. The SDK has already merged the
-/// LLVM and JS hits for each shared source file.
+/// Native and JS hits for each shared source file.
 async fn summarize(report : String, lines : Points) -> String {
   let modules : Map[String, Points] = Map([])
   guard report.trim().rev_split_once("\n") is Some((files, last)) &&
@@ -586,7 +586,7 @@ async fn summarize(report : String, lines : Points) -> String {
   }
   rows.push("")
   rows.push(
-    "LLVM and JS unit tests combined. Shared branches count once. Chrome and ARM64 system tests run separately.",
+    "Native and JS unit tests combined. Shared branches count once. Chrome and ARM64 system tests run separately.",
   )
   rows.join("\n") + "\n"
 }
@@ -625,7 +625,7 @@ fn line_counts(report : Json) -> Points raise {
 /// ignored directories that can contain other instrumented worktrees.
 async fn report_inputs(build : String) -> Array[String] {
   let inputs = []
-  for target in ["llvm", "js"] {
+  for target in ["native", "js"] {
     let before = inputs.length()
     @fs.walk("\{build}/\{target}/debug/test", (dir, entries) => {
       for name in entries {
@@ -699,7 +699,7 @@ fn coverage(output : Coverage) -> Plan raise {
   let Step(clean) = sh.stage("Clean coverage data") <+
     "moon coverage --target-dir \{build} clean"
   let Step(tests) = sh.stage("Test with coverage") <+
-    "moon test --target-dir \{build} --target llvm,js --enable-coverage --deny-warn"
+    "moon test --target-dir \{build} --target native,js --enable-coverage --deny-warn"
   clean + tests + write
 }
 
@@ -968,7 +968,7 @@ async test "report inputs stay within the current coverage run" {
   let build = "\{root}/tests"
   @fs.write_text("\{root}/moonbit_coverage_other.txt", "")
   @fs.write_text("\{root}/other.trace.source", "")
-  for target in ["llvm", "js"] {
+  for target in ["native", "js"] {
     let dir = "\{build}/\{target}/debug/test/model"
     @fs.mkdir(dir, recursive=true)
     @fs.write_text("\{dir}/model.trace.source", "")
@@ -977,7 +977,7 @@ async test "report inputs stay within the current coverage run" {
   assert_true(missing is None)
   @fs.write_text("\{build}/moonbit_coverage_current.txt", "")
   assert_eq(report_inputs(build), [
-    "\{build}/llvm/debug/test/model/model.trace.source",
+    "\{build}/native/debug/test/model/model.trace.source",
     "\{build}/js/debug/test/model/model.trace.source",
     "--runtime-log",
     "\{build}/moonbit_coverage_current.txt",

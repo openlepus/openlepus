@@ -20,7 +20,7 @@ async fn drivers(dir : String, name : String) -> Unit {
         "run",
         "tools/driver.mbtx",
         "--target",
-        "llvm",
+        "native",
         "--",
         "install",
         dir + "/" + name,
@@ -286,33 +286,34 @@ async test "Web Rescue test flags reject invalid or incompatible profiles before
 }
 
 ///|
-async test "ARM64 compilation keeps its target when moonc uses a response file" {
+async test "only the ARM64 production service overrides release optimization" {
   let d = workspace()
   defer @fs.remove(d, recursive=true)
-  executable(d + "/moonc", echo_args)
-  drivers(d, "arm64-moonc")
-  let response = d + "/large invocation.rsp"
-  let target = ["-llvm-target", "aarch64-unknown-linux-musl", "-llvm-opt", "2"]
+  drivers(d, "aarch64-linux-musl-clang")
+  let env = path_env(d)
+  env["OPENLEPUS_SYSROOT"] = d
+  env["OPENLEPUS_ORDERED"] = "0"
   async fn compile(args : Array[String]) -> Run {
-    run(d + "/arm64-moonc", args, env=path_env(d), timeout=3000)
+    run(d + "/aarch64-linux-musl-clang", args, env~, timeout=3000)
   }
-  for command in ["link-core", "build-package"] {
-    let direct = [command, "-o", "object path"]
-    let contents = direct.join("\n") + "\n"
-    @fs.write_text(response, contents)
-    for args in [direct, ["-rsp-file", response]] {
-      let expected = if command == "link-core" {
-        [..args, ..target]
-      } else {
-        args
-      }
-      assert_eq(lines(compile(args).ok()), expected)
-      assert_eq(@fs.read_text(response), contents)
-    }
+  executable(d + "/clang", echo_args)
+  for name in ["providers_production", "providers", "device", "runtime"] {
+    let stem = d + "/with spaces/" + name
+    let args = ["-c", "-O2", "-o", stem + ".o", stem + ".c"]
+    let flags = lines(compile(args).ok())
+    assert_eq(flags.contains("-Os"), name == "providers_production")
+    assert_eq(
+      flags.last(),
+      Some(if name == "providers_production" { "-Os" } else { stem + ".c" }),
+    )
   }
+  let response = d + "/large invocation.rsp"
+  @fs.write_text(response, "-c\n")
+  assert_true(lines(compile(["@" + response]).ok()).contains("@" + response))
+  assert_eq(@fs.read_text(response), "-c\n")
   for (cmd, code) in [("exit 42", 42), ("kill -TERM $$", 143)] {
-    executable(d + "/moonc", cmd)
-    assert_eq(compile(["build-package"]).code, code)
+    executable(d + "/clang", cmd)
+    assert_eq(compile(["-c", "runtime.c"]).code, code)
   }
 }
 

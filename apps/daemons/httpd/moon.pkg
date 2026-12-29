@@ -9,4 +9,4 @@ import {
   "openlepus/daemons/internal/runtime",
 }
 
-supported_targets = "llvm"
+supported_targets = "native"

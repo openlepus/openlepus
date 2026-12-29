@@ -433,7 +433,7 @@ fn artifacts(
     pushes.join("\n") +
     "\n  result\n}\n"
   [
-    ("moon.pkg", imports + "\nsupported_targets = \"llvm\"\n"),
+    ("moon.pkg", imports + "\nsupported_targets = \"native\"\n"),
     ("dispatch.mbt", dispatch),
     ("hardlinks.list", archive_record(commands, profile)),
     ("help.tsv", help),
@@ -720,7 +720,7 @@ test "bare annotations and private handlers fail closed" {
     #|  seconds : Int
     #|}
   let conditional =
-    #|#cfg(target="llvm")
+    #|#cfg(target="native")
     #|#custom.command(name="uptime", dir="bin", kind="command", summary="Show uptime", profiles=["maintenance"])
     #|pub fn uptime() -> Unit { () }
   let bare_rejected = try {
@@ -911,7 +911,7 @@ async test "generated packages compile and enforce profile and service admission
     let dest = root + "/src/registry"
     emit(dest, artifacts(bindings, profile), check=false)
     let pkg = @fs.read_text(dest + "/moon.pkg")
-    assert_true(pkg.contains("supported_targets = \"llvm\""))
+    assert_true(pkg.contains("supported_targets = \"native\""))
     @fs.write_text(
       dest + "/moon.pkg",
       pkg + "\nimport { \"moonbitlang/core/async\" } for \"wbtest\"\n",
@@ -927,7 +927,7 @@ async test "generated packages compile and enforce profile and service admission
     )
     @process.run(
       "moon",
-      ["test", "src/registry", "--target", "llvm", "--deny-warn"],
+      ["test", "src/registry", "--target", "native", "--deny-warn"],
       cwd=root,
     )
     |> ignore

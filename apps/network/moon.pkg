@@ -36,4 +36,4 @@ import {
   "openlepus/services/diagnostics",
 } for "wbtest"
 
-supported_targets = "llvm"
+supported_targets = "native"

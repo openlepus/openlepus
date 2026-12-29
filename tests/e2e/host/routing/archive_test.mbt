@@ -72,9 +72,9 @@ async test "wired device archive excludes peer programs, radio tools and test id
         "lab",
         [
           "OPENLEPUS_TRIAL", "OPENLEPUS_FORWARDING", "OPENLEPUS_LAN_BRIDGE", "dhcp-status",
-          "stop-lan-dhcp", "stop-radio-dhcp", "owner: pids lan-dhcp=", "owner: lan-pss-kib ",
-          "52:54:00:00:01:01", "origin.test", "transfer.example.com", "wlan1", "relay ready",
-          "wpa_supplicant", "/run/wifi/ap.conf",
+          "stop-lan-dhcp", "stop-radio-dhcp", "dns-status", "/smaps_rollup", "52:54:00:00:01:01",
+          "origin.test", "transfer.example.com", "wlan1", "relay ready", "wpa_supplicant",
+          "/run/wifi/ap.conf",
         ],
       ),
     ] {
@@ -92,6 +92,16 @@ async test "wired device archive excludes peer programs, radio tools and test id
         contains_marker(device, marker),
         msg="unexpected fixture " + marker,
       )
+    }
+    // Clang can split interpolated log prefixes across instructions. The lab
+    // console checks both complete replies when it runs dhcp-status.
+    if dev == "network" {
+      for prefix in ["owner: pids lan-dhcp=", "owner: lan-pss-kib "] {
+        assert_false(
+          contains_marker(device, prefix),
+          msg="unexpected fixture " + prefix,
+        )
+      }
     }
   }
 }

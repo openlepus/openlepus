@@ -1905,7 +1905,7 @@ fn release_pipeline(
     } else {
       "Replay startup profile and relink"
     },
-    sh.command(dir + "/link/arm64-ordered-moonc", [
+    sh.command(dir + "/link/aarch64-linux-musl-clang", [
       "relink", dir, build, profile,
     ]),
   )

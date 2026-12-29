@@ -14,4 +14,4 @@ options(
   "native-stub": [ "terminal.c" ],
 )
 
-supported_targets = "llvm"
+supported_targets = "native"

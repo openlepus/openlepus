@@ -10,4 +10,4 @@ options(
   "native-stub": [ "fixture.c" ],
 )
 
-supported_targets = "llvm"
+supported_targets = "native"

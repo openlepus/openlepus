@@ -9,7 +9,7 @@ The EFI linker uses `/nodefaultlib` and links selected ARM64 COFF objects, the f
 | Component | Input | Application use | License selected and retained notices |
 | --- | --- | --- | --- |
 | OpenLepus | Current source revision | Platform adapters, model, diagnostics, installer and UI assets | Apache-2.0; root license |
-| MoonBit Core and native runtime | SDK `1.0.0-rc3+db98f2bb1-nightly`, installed by the pinned setup action | Required Core packages and `runtime.c`; both native and browser assets use Core | Apache-2.0 plus permissive upstream adaptations; `Apache-2.0.txt` and unmodified `MoonBit-Core.NOTICE` |
+| MoonBit Core and native runtime | SDK `1.0.0-rc3+59b6157b9`, installed by the pinned setup action | Required Core packages and `runtime.c`; both native and browser assets use Core | Apache-2.0 plus permissive upstream adaptations; `Apache-2.0.txt` and unmodified `MoonBit-Core.NOTICE` |
 | GNU EFI headers | Ubuntu 26.04 `gnu-efi:arm64` (`4.0.0-1` in the qualification run), acquired through apt | UEFI ABI declarations only | Permissive BSD-style/MIT header terms; select the Linaro alternative for AArch64 bindings; retain `GNU-EFI.copyright` |
 | lwIP | `77dcd25a72509eb83f72b033d219b1d40cd8eb95` | Ethernet, IPv4, ARP, TCP and timers; optional UDP services; absent from the offline fixture | BSD-3-Clause; `lwIP.COPYING`, compiled C files and public header notices in `lwIP-source-notices` |
 | justjavac/http_parser | `0.1.0` | Web profiles only | MIT for original changes and Apache-2.0 for adapted uWebSockets work; `HTTP-Parser.LICENSE`, `HTTP-Parser.LICENSE-APACHE` and unmodified `HTTP-Parser.NOTICE` |

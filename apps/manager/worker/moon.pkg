@@ -4,4 +4,4 @@ import {
   "openlepus/services/linux/roles",
 }
 
-supported_targets = "llvm"
+supported_targets = "native"

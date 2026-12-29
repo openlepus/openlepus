@@ -16,4 +16,4 @@ import {
   "openlepus/web/routes",
 }
 
-supported_targets = "llvm"
+supported_targets = "native"

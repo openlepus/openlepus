@@ -43,7 +43,10 @@ async fn portable(target : String) -> Unit {
       guard pkg is { "supported-targets": Array(targets), .. } else {
         fail(name)
       }
-      assert_true(targets.contains("LLVM") && targets.contains("Js"), msg=name)
+      assert_true(
+        targets.contains("Native") && targets.contains("Js"),
+        msg=name,
+      )
       decisions[name] = true
     }
   }
@@ -76,8 +79,8 @@ async fn portable(target : String) -> Unit {
 }
 
 ///|
-async test "llvm model decisions stay independent of adapters and presentation" {
-  portable("llvm")
+async test "native model decisions stay independent of adapters and presentation" {
+  portable("native")
 }
 
 ///|

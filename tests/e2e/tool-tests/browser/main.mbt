@@ -52,7 +52,7 @@ async fn Supervisor::manager(self : Supervisor, port : Int32) -> String {
   self.stop()
   let child = @process.spawn(
     self.group,
-    self.root + "/llvm/debug/build/openlepus/manager/manager.exe",
+    self.root + "/native/debug/build/openlepus/manager/manager.exe",
     [],
     extra_env={ "OPENLEPUS_PORT": port.to_string() },
     stdout=Collect,

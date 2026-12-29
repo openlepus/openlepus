@@ -3,6 +3,6 @@ import {
   "openlepus/services/metrics",
 }
 
-supported_targets = "llvm"
+supported_targets = "native"
 
 pkgtype(kind: "executable")

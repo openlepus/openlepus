@@ -102,32 +102,11 @@ OpenLepus 使用[多入口可执行文件（multi-call binary）](docs/architect
 
 每个服务只使用可执行文件中的一部分代码。Linux 按需映射代码页，但如果函数分布零散，即使启动路径很短，也可能触及大量页面。内核预读可以提前载入附近即将执行的代码，也可能读入用不到的页面。
 
-本地构建 ARM64 设备和虚拟机镜像时，使用 LLVM 和 LLD 按服务排列函数。[正式镜像构建](https://github.com/openlepus/openlepus/pull/527)还会在 QEMU 中采样启动过程，再用同一个目标文件重新链接，将各服务的启动代码集中排列。调度差异可能影响每次采样的结果。使用相同的构建输入和保存的 `startup.profile` 可以复现布局。
+[稳定通道的 MoonBit 工具链](docs/development.md#moonbit-sdk) 为 ARM64 Linux 生成 C 代码。Clang 用 `-Os` 编译生产服务代码，用 `-O2` 编译 PID 1。生产服务的每个函数都放在独立的代码段中，方便 LLD 按服务排列函数。
+
+[构建发布镜像](docs/development.md#choosing-a-build-tool) 时，先在 QEMU 中采样启动过程，再重新链接同一个目标文件，把各服务启动时用到的函数集中排列。代码、编译器或优化选项的变化都可能改变符号，因此构建输入变化后要重新采样。输入相同时，使用保存的 `startup.profile` 可以复现布局。
 
 开发、测试和发布用的 Linux 镜像都使用只读 SquashFS 根文件系统。Linux 按需加载可执行文件的代码页。在 [BPI-R3](docs/bpi-r3-hardware.md#compact-sd) 上，U-Boot 会先完整读取压缩后的根文件系统进行校验。代码布局可以减少 Linux 启动时的读取量，但固件仍需校验整份镜像中的根文件系统。
-
-### 为什么要更新启动采样数据？
-
-小幅改动也可能改变编译器生成的符号编号。我们重命名了一个函数，又加了一项异步启动诊断，旧清单的 1,416 个符号中就有 548 个无法匹配。在一次独立启动中，旧清单覆盖了实际观测到的启动函数的 61.0%，重新采样后覆盖率达到 99.9%。
-
-我们在 ARM64 QEMU 中用改动后的同一份目标文件[对比了不同布局](https://github.com/openlepus/openlepus/pull/511)。完整的 SquashFS 根文件系统使用 128 KiB 的 Zstd 压缩块，模拟 SD 卡保留 Linux 默认的 128 KiB 预读窗口。表中为每种布局冷启动 6 次的中位数，不含固件校验。
-
-| 指标 | 旧清单 | 重新采样 |
-| --- | ---: | ---: |
-| 启动时六个服务的合计 PSS | 8,009 KiB | 6,631 KiB |
-| 启动时 SD 卡读取量 | 3,430 KiB | 2,786 KiB |
-| 从开始挂载根文件系统到服务就绪 | 2,092 ms | 1,955 ms |
-| 首次打开 Web 到显示实时状态 | 723 ms | 845 ms |
-| 首次访问后 SD 卡累计读取量 | 3,548 KiB | 3,487 KiB |
-| 压缩后的根文件系统镜像 | 3,492 KiB | 3,496 KiB |
-
-启动时服务的合计 PSS 降低了 17%，内核估算的整机已用内存仅减少了 76 KiB。部分读取推迟到了首次访问 Web 时，显示实时状态多用了 122 ms。
-
-### 为什么选择 MoonBit 的 LLVM 后端？
-
-OpenLepus 用同一套 LLVM 工具构建 Linux 程序和固件。MoonBit 可以直接生成 LLVM 中间表示（IR），方便我们在生成机器码前分析和裁剪代码。例如，[UEFI 构建](tools/firmware.mbtx)只提取启动入口及其调用的函数。在 Linux 上，MoonBit 的 C 后端配合 Clang 和 LLD 也能按服务分组，并按启动顺序排列函数。
-
-在[另一组对照实验](https://github.com/openlepus/openlepus/pull/511)中，两个后端都按服务和启动阶段排列函数，并使用完整的 SquashFS 根文件系统。构建进程树的峰值 PSS 中位数为 LLVM 1,007 MiB、C 1,415 MiB。在 ARM64 QEMU 的 6 轮配对测试中，启动时六个服务的合计 PSS 中位数接近（LLVM 6,671 KiB，C 6,694 KiB）。C 版本首次打开 Web 时更早显示实时状态（C 682 ms，LLVM 808 ms），HTTPS 和 DNS 吞吐量也更高。这些结果仅反映模拟环境中的表现，仍需在 BPI-R3 真机上验证。
 
 ## 参与开发
 

@@ -8,7 +8,7 @@
 static const struct standalone_api *api;
 extern unsigned long rescue_call(uintptr_t callback, uintptr_t arg1, uintptr_t arg2);
 extern char __bss_start[], __bss_end[];
-extern int main(int, char **);
+extern void moonbit_init(void);
 extern int openlepus_main(void);
 extern void moonbit_allocator_init(void);
 
@@ -154,9 +154,8 @@ unsigned long rescue_start(int argc, char **argv) {
   api = table;
   blocks = (struct block *)arena;
   *blocks = (struct block){sizeof(arena) - sizeof(*blocks), NULL, 1};
-  int result = main(0, NULL);
-  if (!result)
-    result = openlepus_main();
+  moonbit_init();
+  int result = openlepus_main();
   CALL(net_close, 0, 0);
   return result;
 }

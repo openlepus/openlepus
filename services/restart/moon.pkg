@@ -10,4 +10,4 @@ import {
   "moonbitlang/core/env",
 } for "wbtest"
 
-supported_targets = "llvm"
+supported_targets = "native"

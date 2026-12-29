@@ -7,4 +7,4 @@ options(
   "native-stub": [ "linux.c" ],
 )
 
-supported_targets = "llvm"
+supported_targets = "native"

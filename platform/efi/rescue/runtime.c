@@ -10,9 +10,8 @@ void rescue_console(CHAR16 *text) { st->ConOut->OutputString(st->ConOut, text); 
 EFI_BOOT_SERVICES *boot_services(void) { return st->BootServices; }
 EFI_HANDLE application_handle(void) { return image_handle; }
 EFI_SIMPLE_TEXT_OUT_PROTOCOL *boot_console(void) { return st->ConOut; }
-// The pinned LLVM backend's main initializes managed values and the
-// layout table. Each firmware library exports its own explicit entry.
-extern int main(int, char **);
+// Native foreign libraries initialize the runtime and managed globals once.
+extern void moonbit_init(void);
 extern int openlepus_main(void);
 extern void moonbit_allocator_init(void);
 void moonbit_runtime_init(int ac, char **av) { moonbit_allocator_init(); }
@@ -104,8 +103,7 @@ EFI_STATUS efi_main(EFI_HANDLE h, EFI_SYSTEM_TABLE *t) {
 #else
   t->ConOut->OutputString(t->ConOut, L"PROBE START\r\n");
 #endif
-  if (main(0, 0))
-    moonbit_panic();
+  moonbit_init();
 #ifdef OPENLEPUS_DIRECT_BOOT
   extern int openlepus_boot(void);
   openlepus_boot();
@@ -164,3 +162,7 @@ void restart_board(void) {
   moonbit_panic();
 }
 #endif
+
+// Frame points into the firmware pump. Neither side retains the borrowed buffer.
+void *frame_in(moonbit_bytes_t dst, void *src, uint64_t n) { return memcpy(dst, src, n); }
+void *frame_out(void *dst, moonbit_bytes_t src, uint64_t n) { return memcpy(dst, src, n); }

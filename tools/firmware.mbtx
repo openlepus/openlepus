@@ -193,17 +193,19 @@ fn link(output : String, objects : Array[String]) -> Plan raise {
 ///|
 fn loader(build : String) -> Plan raise {
   let efi = build + "/efi"
-  let core = home + "/lib/core/_build/llvm/release/bundle"
+  let core = home + "/lib/core/_build/native/release/bundle"
   let cc = flags(efi)
   let entry = @sh.seq([
     sh["Compile boot routine"] <+
-      "moonc build-package platform/efi/loader/boot.mbt -pkg boot -target llvm -i \{core}/builtin/builtin.mi:moonbitlang/core/builtin -i \{core}/prelude/prelude.mi:prelude -o \{efi}/boot.core",
-    sh["Emit boot IR"] <+
-      "moonc link-core \{core}/builtin/builtin.core \{efi}/boot.core -main boot -exported_functions boot -target llvm -llvm-target aarch64-pc-windows-msvc -llvm-opt z -emit-llvm-ir -o \{efi}/boot.bc",
+      "moonc build-package platform/efi/loader/boot.mbt -pkg boot -target native -i \{core}/builtin/builtin.mi:moonbitlang/core/builtin -i \{core}/prelude/prelude.mi:prelude -o \{efi}/boot.core",
+    sh["Generate boot C"] <+
+      "moonc link-core \{core}/builtin/builtin.core \{efi}/boot.core -main boot -exported_functions boot -target native -o \{efi}/boot.c",
     // Only the freestanding entry and its callees can enter the heap-free loader.
-    sh["Extract entry"] <+
-      "llvm-extract --func=boot --recursive \{efi}/boot.bc -o \{efi}/entry.bc",
     sh["Compile entry"] <+
+      "clang \{cc} -Oz -emit-llvm -DMOONBIT_NATIVE_NO_SYS_HEADER -I\{home}/include -c \{efi}/boot.c -o \{efi}/boot.bc",
+    sh["Extract boot entry"] <+
+      "llvm-extract --func=boot --recursive \{efi}/boot.bc -o \{efi}/entry.bc",
+    sh["Compile boot object"] <+
       "llc -filetype=obj -O2 \{efi}/entry.bc -o \{efi}/boot.obj",
   ])
   let Step(adapter) = sh["Compile EFI adapter"] <+
@@ -282,11 +284,19 @@ fn library(
     sh["Build " + name] <+
       "moon -C \{out} build --target-dir \{target} \{pkg} --release --deny-warn",
   )
-  let object = "\{target}/llvm/release/build/openlepus/\{name}/\{name}.o"
-  if standalone {
-    steps.push(sh["Copy ARM64 ELF object"] <+ "cp -- \{object} \{dst}")
+  let src = "\{target}/native/release/build/openlepus/\{name}/\{name}.c"
+  let triple = if standalone {
+    "aarch64-none-elf"
   } else {
-    steps.push(task("Check ARM64 COFF object", coff(object, dst)))
+    "aarch64-windows-msvc"
+  }
+  let obj = if standalone { dst } else { src + ".obj" }
+  steps.push(
+    sh["Compile generated C"] <+
+      "clang -target \{triple} -ffreestanding -fno-stack-protector -ffunction-sections -fdata-sections -fwrapv -fno-strict-aliasing -ffp-contract=off -Oz -DMOONBIT_NATIVE_NO_SYS_HEADER -I\{home}/include -c \{src} -o \{obj}",
+  )
+  if !standalone {
+    steps.push(task("Check ARM64 COFF object", coff(obj, dst)))
   }
   @sh.seq(steps)
 }
