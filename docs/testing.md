@@ -9,7 +9,7 @@ Use the [pinned SDK](development.md#moonbit-nightly). Isolate guest networks, fo
 | Does a client get service with the page closed? | [Wired guest](#standalone-wired-image), [client interoperability](../tests/compatibility/) and [service isolation](#service-isolation) |
 | Does a target boot and recover? | [Board emulator](#install-the-bpi-r3-emulator), [firmware](firmware.md) and [physical acceptance](first-release.md) |
 
-The [ARM64 workflow](../.github/workflows/guest.yml) and [suite selection](../.github/ci/guest-plan.sh) define the current regression groups. Run the affected cases locally for diagnosis. Check [FreeBSD](../platform/freebsd/) and [Zephyr](../tests/zephyr/) independently.
+The [ARM64 workflow](../.github/workflows/guest.yml) and [suite selection](../.github/ci/guest-plan.sh) define the current regression groups. Run the affected cases locally for diagnosis. Check [FreeBSD](../platform/freebsd/) and [ESP32](../platform/rtos/) independently.
 
 ## Service isolation
 

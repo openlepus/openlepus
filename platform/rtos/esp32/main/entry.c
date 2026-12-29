@@ -1,0 +1,280 @@
+#include "esp_chip_info.h"
+#include "esp_event.h"
+#include "esp_flash.h"
+#include "esp_heap_caps.h"
+#include "esp_netif.h"
+#include "esp_private/esp_clk.h"
+#include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
+#include "freertos/task.h"
+#include "lwip/sockets.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#if CONFIG_IDF_TARGET_ESP32C3
+#include "budget.inc"
+#include "esp_eth.h"
+#include "esp_eth_mac_openeth.h"
+#else
+#include "esp_wifi.h"
+#include "nvs_flash.h"
+#endif
+
+static unsigned requests;
+static _Atomic unsigned server_free;
+static void stats(const char *phase) {
+  printf("MEM %s count=%u free=%u low=%u largest=%u stack_free=%u "
+         "server_free=%u\n",
+         phase, requests, (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),
+         (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_8BIT),
+         (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT),
+         (unsigned)uxTaskGetStackHighWaterMark(NULL), server_free);
+}
+static void network(void) {
+  ESP_ERROR_CHECK(esp_netif_init());
+  ESP_ERROR_CHECK(esp_event_loop_create_default());
+#if CONFIG_IDF_TARGET_ESP32C3
+  esp_netif_config_t cfg = ESP_NETIF_DEFAULT_ETH();
+  esp_netif_t *iface = esp_netif_new(&cfg);
+  eth_mac_config_t mc = ETH_MAC_DEFAULT_CONFIG();
+  eth_phy_config_t pc = ETH_PHY_DEFAULT_CONFIG();
+  pc.autonego_timeout_ms = 100;
+  esp_eth_mac_t *mac = esp_eth_mac_new_openeth(&mc);
+  esp_eth_phy_t *phy = esp_eth_phy_new_dp83848(&pc);
+  esp_eth_config_t ec = ETH_DEFAULT_CONFIG(mac, phy);
+  esp_eth_handle_t driver;
+  ESP_ERROR_CHECK(esp_eth_driver_install(&ec, &driver));
+  ESP_ERROR_CHECK(esp_netif_attach(iface, esp_eth_new_netif_glue(driver)));
+  ESP_ERROR_CHECK(esp_eth_start(driver));
+  esp_netif_ip_info_t ip = {0};
+  for (int i = 0; i < 150 && !ip.ip.addr; i++) {
+    vTaskDelay(pdMS_TO_TICKS(100));
+    ESP_ERROR_CHECK(esp_netif_get_ip_info(iface, &ip));
+  }
+  if (!ip.ip.addr)
+    abort();
+#else
+  ESP_ERROR_CHECK(nvs_flash_init());
+#ifdef LAB_SETUP
+  extern void ap_create(void);
+  ap_create();
+#else
+  esp_netif_create_default_wifi_sta();
+#endif
+  wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
+  ESP_ERROR_CHECK(esp_wifi_init(&cfg));
+  ESP_ERROR_CHECK(esp_wifi_set_storage(WIFI_STORAGE_RAM));
+#ifdef LAB_SETUP
+  extern void ap_start(void);
+  ap_start();
+#else
+  ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
+  ESP_ERROR_CHECK(esp_wifi_start());
+  wifi_config_t saved;
+  ESP_ERROR_CHECK(esp_wifi_get_config(WIFI_IF_STA, &saved));
+  if (saved.sta.ssid[0])
+    ESP_ERROR_CHECK(esp_wifi_connect());
+#endif
+#endif
+}
+
+extern void moonbit_init(void), moonbit_allocator_init(void);
+extern int32_t run_device(void);
+void moonbit_runtime_init(int argc, char **argv) { moonbit_allocator_init(); }
+void moonbit_eprintln(const void *message) { puts("MoonBit diagnostic"); }
+_Noreturn void moonbit_panic(void) { abort(); }
+int64_t clock_ms(void) { return esp_timer_get_time() / 1000; }
+static QueueHandle_t changes;
+static SemaphoreHandle_t stream_free;
+void mock_write(int state) {
+  xQueueOverwrite(changes, &state);
+  printf("GPIO %d at %ld\n", state, (long)clock_ms());
+}
+extern const char _binary_ui_wasm_start[], _binary_ui_wasm_end[],
+    _binary_index_html_start[], _binary_index_html_end[];
+static SemaphoreHandle_t ready, done;
+static int event, route;
+static _Atomic int relay;
+static char input[1536], header[256];
+static const char *payload(int op, int state) {
+  switch (op) {
+  case 1:
+    return _binary_index_html_start;
+  case 2:
+    return _binary_ui_wasm_start;
+  case 8:
+    return input;
+  case 4:
+    return state ? "retry: 1000\ndata: {\"on\":1}\n\n"
+                 : "retry: 1000\ndata: {\"on\":0}\n\n";
+  default:
+    return op >= 400 ? "{}" : state ? "{\"on\":1}" : "{\"on\":0}";
+  }
+}
+int payload_size(int op) {
+  if (op == 1)
+    return _binary_index_html_end - _binary_index_html_start;
+  if (op == 2)
+    return _binary_ui_wasm_end - _binary_ui_wasm_start;
+  return strlen(payload(op, 0));
+}
+// One server task owns the slot. The owner never waits for socket I/O.
+static int submit(int n) {
+  event = n;
+  server_free = uxTaskGetStackHighWaterMark(NULL);
+  xSemaphoreGive(ready);
+  if (xSemaphoreTake(done, pdMS_TO_TICKS(2000)) != pdTRUE)
+    abort();
+  return route;
+}
+int take_event(void) {
+  static int64_t report;
+  if (clock_ms() >= report) {
+    stats("sample");
+    report = clock_ms() + 2000;
+  }
+  return xSemaphoreTake(ready, 1) == pdTRUE ? event : 0;
+}
+void finish_event(int op, int state) {
+  route = op;
+  relay = state;
+  if (op != -1)
+    requests++;
+  xSemaphoreGive(done);
+}
+static int hlen;
+void copy_request(void *ptr) { memcpy(ptr, input, event); }
+void store_header(const void *ptr, int n) {
+  if (n < 0 || n > sizeof(header))
+    abort();
+  memcpy(header, ptr, n);
+  hlen = n;
+}
+static bool send_all(int fd, const char *data, int n) {
+  while (n) {
+    int k = send(fd, data, n, 0);
+    if (k <= 0)
+      return false;
+    data += k;
+    n -= k;
+  }
+  return true;
+}
+static void stream(void *arg);
+static void worker(void *arg) {
+  int s = socket(AF_INET, SOCK_STREAM, 0);
+  struct sockaddr_in addr = {.sin_family = AF_INET, .sin_port = htons(80)};
+  if (s < 0 || bind(s, (struct sockaddr *)&addr, sizeof(addr)) || listen(s, 3))
+    abort();
+  for (;;) {
+    int fd = accept(s, NULL, NULL);
+    if (fd < 0) {
+      vTaskDelay(1);
+      continue;
+    }
+    struct timeval timeout = {.tv_sec = 2};
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
+    setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout));
+    int n = 0;
+    int64_t deadline = clock_ms() + 2000;
+    while (n < sizeof(input) && clock_ms() < deadline) {
+      int got = recv(fd, input + n, sizeof(input) - n, 0);
+      if (got <= 0)
+        break;
+      n += got;
+      int op = submit(n);
+      if (op == -1)
+        continue;
+      if (send_all(fd, header, hlen)) {
+        if (op != 4)
+          send_all(fd, payload(op, relay), payload_size(op));
+        else if (xSemaphoreTake(stream_free, 0)) {
+          if (xTaskCreate(stream, "events", 4096, (void *)fd, 4, NULL) ==
+              pdPASS)
+            fd = -1;
+          else
+            xSemaphoreGive(stream_free);
+        }
+      }
+      break;
+    }
+    if (fd >= 0)
+      close(fd);
+  }
+}
+static void serve(void) {
+  if (xTaskCreate(worker, "http", 6144, NULL, 5, NULL) != pdPASS)
+    abort();
+}
+#include "stream.inc"
+int profile(void) {
+#if defined(LAB_STA)
+  return 0;
+#elif defined(LAB_SETUP)
+  return 1;
+#else
+  return 2;
+#endif
+}
+int guest(void) {
+#if CONFIG_IDF_TARGET_ESP32C3
+  return 1;
+#else
+  return 0;
+#endif
+}
+void start_services(void) {
+  network();
+  stats("network");
+  changes = xQueueCreate(1, sizeof(int));
+  stream_free = xSemaphoreCreateBinary();
+  if (!changes || !stream_free)
+    abort();
+  xSemaphoreGive(stream_free);
+  ready = xSemaphoreCreateBinary();
+  done = xSemaphoreCreateBinary();
+  if (!ready || !done)
+    abort();
+#if defined(LAB_ROUTER) || (defined(LAB_SETUP) && CONFIG_IDF_TARGET_ESP32C3)
+  extern void links_start(void);
+  links_start();
+#endif
+  serve();
+  vTaskDelay(pdMS_TO_TICKS(200));
+  ESP_ERROR_CHECK(heap_caps_monitor_local_minimum_free_size_start());
+  stats("ready");
+}
+void app_main(void) {
+#if CONFIG_IDF_TARGET_ESP32C3
+  check_budget();
+#endif
+  stats("boot");
+  moonbit_init();
+  run_device();
+}
+
+// The HTTP worker has handed the slot to the owner. Once parsing completes,
+// reuse the request buffer for one immutable response until the send finishes.
+void snapshot_hardware(void) {
+  esp_chip_info_t chip;
+  esp_chip_info(&chip);
+  uint32_t flash = 0;
+  if (esp_flash_get_size(NULL, &flash) != ESP_OK)
+    flash = 0;
+  int n = snprintf(input, sizeof(input),
+                   "{\"chip\":\"" CONFIG_IDF_TARGET
+                   "\",\"guest\":%s,\"profile\":%d,"
+                   "\"cores\":%u,\"cpu_hz\":%d,\"flash_bytes\":%u,"
+                   "\"heap_bytes\":%u,\"free_bytes\":%u,\"low_bytes\":%u,"
+                   "\"largest_bytes\":%u,\"uptime_s\":%u}",
+                   guest() ? "true" : "false", profile(), (unsigned)chip.cores,
+                   esp_clk_cpu_freq(), (unsigned)flash,
+                   (unsigned)heap_caps_get_total_size(MALLOC_CAP_8BIT),
+                   (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),
+                   (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_8BIT),
+                   (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT),
+                   (unsigned)(clock_ms() / 1000));
+  if (n < 0 || n >= sizeof(input))
+    strcpy(input, "{}");
+}

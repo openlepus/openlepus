@@ -14,9 +14,9 @@ async fn main {
     "platform/efi/rescue/boot.mbt:#export_name(\"openlepus_boot\")": 1,
     "platform/efi/rescue/runtime.c:openlepus_boot": 2,
     "platform/efi/rescue/runtime.c:openlepus_main": 2,
-    "platform/rtos/zephyr/CMakeLists.txt:-exported_functions switch_run": 1,
-    "platform/rtos/zephyr/main.c:probe_init": 2,
-    "platform/rtos/zephyr/main.c:switch_run": 2,
+    "platform/rtos/esp32/main/CMakeLists.txt:-exported_functions run_device": 1,
+    "platform/rtos/esp32/main/CMakeLists.txt:-exported_functions observe,command": 1,
+    "platform/rtos/esp32/main/entry.c:run_device": 2,
     "platform/uboot/runtime.c:openlepus_main": 2,
     "tests/dns-probe/main.mbt:#export_name(\"openlepus_main\")": 1,
     "tests/http-probe/main.mbt:#export_name(\"openlepus_main\")": 1,
@@ -35,8 +35,8 @@ async fn main {
   let refs = @process.run(
     "git",
     [
-      "grep", "-oE", "\\b(openlepus_main|openlepus_boot|switch_run|probe_init|poll_event|dns_start|dns_stop|dns_tcp_length|dns_tcp_poll|dns_answer|dhcp_start|dhcp_tick|dhcp_arp|dhcp_poll|dhcp_receive|dhcp_stop|probe_receive|probe_tick|probe_stop|probe_reset|probe_selfcheck)\\b|\\bboot[[:space:]]*\\(",
-      "--", "*.c", "*.h",
+      "grep", "-oE", "\\b(openlepus_main|openlepus_boot|run_device|switch_run|probe_init|poll_event|dns_start|dns_stop|dns_tcp_length|dns_tcp_poll|dns_answer|dhcp_start|dhcp_tick|dhcp_arp|dhcp_poll|dhcp_receive|dhcp_stop|probe_receive|probe_tick|probe_stop|probe_reset|probe_selfcheck)\\b|\\bboot[[:space:]]*\\(",
+      "--", "*.c", "*.h", "*.inc",
     ],
     stdout=Collect,
   ).stdout_text()
