@@ -3,15 +3,19 @@ fn interface_card(
   lang : @ui.Locale,
   port : @ui.Port,
   inline_probe~ : Bool,
+  extra~ : Array[View] = [],
+  wlan~ : Bool = false,
 ) -> View {
   @panels.port_card(
     lang,
     port,
-    heading=(title, symbol) => network_heading(title, symbol),
+    heading=(title, symbol) => {
+      network_heading(title, if wlan { "wifi" } else { symbol })
+    },
     details=if port == Wan && inline_probe {
-      [gateway_details(lang)]
+      [gateway_details(lang), ..extra]
     } else {
-      []
+      extra
     },
   )
 }
@@ -195,26 +199,7 @@ fn clients_card(lang : @ui.Locale) -> View {
         ],
         [el(Span, [Text(t(LeaseInfo))]), el(Span, attrs=[Id(LeaseWhen)], [])],
       ),
-      el(Span, attrs=[Id(LeaseEmpty)], [Text(t(Reading))]),
-      el(Ul, attrs=[Id(Leases)], []),
-      el(
-        Button,
-        attrs=[
-          Id(LeaseToggle),
-          Type("button"),
-          AriaControls(Leases),
-          AriaExpanded(false),
-        ],
-        [Text(t(ShowAll))],
-      ),
-      el(Template, attrs=[Id(LeaseRow)], [
-        el(Li, [
-          el(Strong, attrs=[Dir("auto")], []),
-          el(Span, attrs=[Dir("ltr")], []),
-          el(Span, attrs=[Dir("ltr")], []),
-          el(Span, []),
-        ]),
-      ]),
+      ..lease_rows(lang, expandable=true),
     ],
   )
 }
@@ -302,4 +287,39 @@ fn settings_heading(
     network_heading(title, symbol, editor~),
     editor_toggle(lang, editor, toggle),
   ])
+}
+
+///|
+/// Both service adapters populate the same four text cells. Only the
+/// router paginates. The AP has at most four rows.
+fn lease_rows(lang : @ui.Locale, expandable~ : Bool) -> Array[View] {
+  let t = key => lang.text(key)
+  [
+    el(Span, attrs=[Id(LeaseEmpty)], [Text(t(Reading))]),
+    el(Ul, attrs=[Id(Leases)], []),
+    ..if expandable {
+      [
+        el(
+          Button,
+          attrs=[
+            Id(LeaseToggle),
+            Type("button"),
+            AriaControls(Leases),
+            AriaExpanded(false),
+          ],
+          [Text(t(ShowAll))],
+        ),
+      ]
+    } else {
+      []
+    },
+    el(Template, attrs=[Id(LeaseRow)], [
+      el(Li, [
+        el(Strong, attrs=[Dir("auto")], []),
+        el(Span, attrs=[Dir("ltr")], []),
+        el(Span, attrs=[Dir("ltr")], []),
+        el(Span, []),
+      ]),
+    ]),
+  ]
 }

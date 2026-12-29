@@ -1,3 +1,6 @@
 import {
+  "openlepus/ui/browser",
   "openlepus/model/ui",
 }
+
+supported_targets = "+js"

@@ -10,6 +10,12 @@ pub(all) enum ProbeAction {
 pub let probe_actions : Array[ProbeAction] = [Echo, A, AAAA]
 
 ///|
+pub const LEASE_LIST_ID = "leases"
+
+///|
+pub const LEASE_ROW_ID = "lease-row"
+
+///|
 /// Only the HTML serializer and the JS DOM adapter need to spell IDs.
 #derive(Eq, Debug)
 pub(all) enum Element {

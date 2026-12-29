@@ -109,6 +109,32 @@ async fn online(
 }
 
 ///|
+/// Own the loopback port before QEMU or the capture mirror allocates sockets.
+/// Each cold boot gets a new connection, independent of the previous guest.
+#callsite(autofill(loc))
+async fn lease_boot(
+  loc~ : SourceLoc,
+  dir : String,
+  action : async (Board, @network.Link) -> Unit,
+  upstream~ : Bool = false,
+  seq~ : Int32 = 0,
+) -> Unit {
+  let listener = @socket.TcpServer(@socket.Addr::parse("127.0.0.1:0"))
+  defer listener.close()
+  boot(
+    dir,
+    b => {
+      let l = link(b, seq~, listener~)
+      defer l.socket.close()
+      action(b, l)
+    },
+    loc~,
+    upstream~,
+    lan_listener=listener,
+  )
+}
+
+///|
 async test "LAN leases survive WAN loss, NAT reconnection and confirmed pool changes across cold boots" {
   let target = @env.get_env_var("OPENLEPUS_BPI_R3_TARGET").unwrap_or("")
   let hardware = target == "hardware"
@@ -148,11 +174,9 @@ async test "LAN leases survive WAN loss, NAT reconnection and confirmed pool cha
         )
       }
       let mut ip = b""
-      boot(
+      lease_boot(
         dir,
-        b => {
-          let l = link(b)
-          defer l.socket.close()
+        (b, l) => {
           ip = l.bind(10, "Desk")
           l.lookup(10, ip, "desk", Some(ip))
           online(b, l, ip, "first")
@@ -175,9 +199,7 @@ async test "LAN leases survive WAN loss, NAT reconnection and confirmed pool cha
         },
         upstream=true,
       )
-      boot(dir, b => {
-        let l = link(b, seq=100)
-        defer l.socket.close()
+      lease_boot(dir, seq=100, (_, l) => {
         l.resolve(10, ip)
         l.lookup(10, ip, "desk", Some(ip))
         ignore(l.request(10, "", 3, Some(ip)))

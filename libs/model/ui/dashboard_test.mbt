@@ -122,3 +122,9 @@ test "DNS checks age independently of the controller and forwarding" {
     )
   }
 }
+
+///|
+test "compact lease panel IDs match the generated dashboard bindings" {
+  assert_eq(@ui.Element::Leases.id(), @ui.LEASE_LIST_ID)
+  assert_eq(@ui.Element::LeaseRow.id(), @ui.LEASE_ROW_ID)
+}

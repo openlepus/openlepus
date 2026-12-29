@@ -15,8 +15,8 @@ digest() {
 # Dashboard is JS-only. Rescue firmware is outside the Linux workspace.
 # A manifest edit still invalidates both keys.
 native=$(digest apps libs services \
-  ':!apps/dashboard' ':!apps/rescue' ':!apps/manager/build_pages' ':!apps/manager/rescue_pages')
+  ':!apps/dashboard' ':!apps/rescue' ':!apps/manager/build_pages' ':!apps/manager/build_plug' ':!apps/manager/rescue_pages')
 web=$(digest tests/e2e/package-lock.json apps/manager/internal/scripts apps/dashboard apps/manager/build_pages apps/manager/internal/artifacts \
-  libs assets platform/linux/initramfs.list)
+  libs assets platform/linux/initramfs.list ':!apps/dashboard/plug')
 echo "native=arm64-$native"
 echo "web=web-$web"

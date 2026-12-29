@@ -26,12 +26,30 @@ extern "js" fn Snapshot::guest(self : Snapshot) -> Bool =
 
 ///|
 extern "js" fn read_snapshot(
+  initial : Bool,
   ok : (Snapshot) -> Unit,
   failed : () -> Unit,
 ) -> Unit =
-  #|(ok,failed) => fetch('/hardware',{signal:AbortSignal.timeout(4000)})
+  #|(initial,ok,failed) => fetch('/hardware',{cache:'no-store',signal:AbortSignal.timeout(4000)})
   #| .then(r => r.ok ? r.json() : Promise.reject())
-  #| .then(ok,failed)
+  #| .then(async h => {
+  #|   if(!Number.isSafeInteger(h?.ms)||!Array.isArray(h.rx)||!Array.isArray(h.tx))throw Error()
+  #|   const details=document.getElementById('lease-details')
+  #|   if(details && (initial || details.open)) {
+  #|     h.pool=null
+  #|     try {
+  #|       const r=await fetch('/leases',{signal:AbortSignal.timeout(2000)})
+  #|       const pool=r.ok ? await r.json() : null
+  #|       const rows=pool?.rows
+  #|       if([pool?.first,pool?.last,pool?.mask,pool?.gateway,pool?.dns].every(v=>typeof v==="string") &&
+  #|         Number.isInteger(pool.lease_s) && Array.isArray(rows) && rows.length<=4 && rows.every(l=>
+  #|         typeof l?.ip==='string' && typeof l.mac==='string' &&
+  #|         typeof l.name_hex==='string' && Number.isInteger(l.left_s) && l.left_s>0))
+  #|         h.pool=pool
+  #|     } catch {}
+  #|   }
+  #|   return h
+  #| }).then(ok).catch(failed)
 
 ///|
 extern "js" fn decimal(value : Double) -> String =
@@ -162,6 +180,32 @@ fn display(h : Snapshot) -> Unit {
   } else {
     h.number("wan") == 1.0
   }
+  @widgets.panel_warning(
+    @widgets.WAN_HEADING,
+    if !up && !setup {
+      t("No WAN address", "WAN 未获取地址")
+    } else {
+      ""
+    },
+  )
+  @widgets.panel_warning(
+    "#lease-details > summary",
+    if row_count(h) == -1 {
+      t("Lease table unavailable", "无法读取租约")
+    } else if h.number("leases") >= 4.0 {
+      t("Address pool full", "地址池已满")
+    } else {
+      ""
+    },
+  )
+  @widgets.panel_warning(
+    "details:has(#mdns) > summary",
+    if h.number("mdns") == 3.0 {
+      t("mDNS name conflict", "mDNS 名称冲突")
+    } else {
+      ""
+    },
+  )
   let off = t("Off", "已关闭")
   let total = h.number("heap_bytes")
   let used = total - h.number("free_bytes")
@@ -233,15 +277,8 @@ fn display(h : Snapshot) -> Unit {
       t("Router lab", "实验路由")
     },
   )
-  @browser.set_text("management", h.label("ip"))
-  @browser.set_text(
-    "gateway",
-    if h.label("gateway") == "0.0.0.0" {
-      "—"
-    } else {
-      h.label("gateway")
-    },
-  )
+  @browser.set_text("management", station_value(h, "ip"))
+  @browser.set_text("gateway", station_value(h, "gateway"))
   fn flow(i : Int32) {
     t("RX ", "接收 ") +
     kib(h.counter("rx", i)) +
@@ -249,8 +286,16 @@ fn display(h : Snapshot) -> Unit {
     kib(h.counter("tx", i))
   }
   if setup {
-    @browser.set_text("ap-ip", "192.0.2.1")
-    @browser.set_text("ap-flow", flow(if h.guest() { 1 } else { 0 }))
+    @browser.set_text(
+      "lan-link",
+      if h.guest() {
+        t("Virtual", "虚拟接口")
+      } else {
+        "WLAN AP"
+      },
+    )
+    @browser.set_text("lan-ip", "192.0.2.1")
+    @browser.set_text("lan-flow", flow(if h.guest() { 1 } else { 0 }))
   } else {
     @browser.set_text(
       "wan-link",
@@ -267,26 +312,28 @@ fn display(h : Snapshot) -> Unit {
       } else if sta || dual {
         h.label("ip")
       } else {
-        "198.51.100.10"
+        station_value(h, "wan_ip")
       },
     )
     @browser.set_text("wan-flow", flow(if lab { 2 } else { 0 }))
     if sta || dual {
-      display_station(h, up)
-    } else {
-      @browser.set_text(
-        "client",
-        if up {
-          t("Bound", "已获取地址")
-        } else {
-          t("Waiting", "等待租约")
-        },
-      )
+      display_station(h)
     }
+    display_client(h, up)
   }
   if dual {
+    @browser.set_text("ap-ip", "192.0.2.1")
+    @browser.set_text("ap-auth", "WPA2-PSK")
     @browser.set_text("hotspot", h.label("hotspot"))
     let limit = h.number("nat_max")
+    @widgets.panel_warning(
+      "summary:has(#nat-used)",
+      if limit > 0.0 && h.number("nat_tcp") + h.number("nat_udp") >= limit {
+        t("NAT table full", "NAT 连接表已满")
+      } else {
+        ""
+      },
+    )
     if limit > 0.0 {
       let tcp = h.number("nat_tcp").to_int()
       let udp = h.number("nat_udp").to_int()
@@ -310,7 +357,7 @@ fn display(h : Snapshot) -> Unit {
     @browser.set_text(
       "lan-link",
       if dual {
-        "Wi-Fi AP"
+        "WLAN AP"
       } else {
         t("Virtual", "虚拟链路")
       },
@@ -332,11 +379,7 @@ fn display(h : Snapshot) -> Unit {
   )
 
   if !sta {
-    @browser.set_text("pool", "192.0.2.100 – 192.0.2.103")
-    @browser.set_text(
-      "leases",
-      h.number("leases").to_int().to_string() + " / 4",
-    )
+    display_leases(h)
     @browser.set_text("record", "openlepus.plug → 192.0.2.1")
     @browser.set_text("answers", h.number("answers").to_int().to_string())
   }
@@ -360,15 +403,106 @@ fn display(h : Snapshot) -> Unit {
 }
 
 ///|
+priv enum Samples {
+  Starting
+  Receiving(Double)
+  Interrupted(Double?)
+}
+
+///|
+fn Samples::last_ms(self : Samples) -> Double? {
+  match self {
+    Starting => None
+    Receiving(ms) => Some(ms)
+    Interrupted(ms) => ms
+  }
+}
+
+///|
+fn Samples::observe(self : Samples, ms : Double?) -> Samples {
+  match ms {
+    Some(now) if now >= 0.0 && ms != self.last_ms() => Receiving(now)
+    _ => Interrupted(self.last_ms())
+  }
+}
+
+///|
+fn Samples::status(self : Samples, relay : Bool) -> String {
+  match self {
+    Starting => "loading"
+    Interrupted(_) => "stale"
+    Receiving(_) => if relay { "fresh" } else { "partial" }
+  }
+}
+
+///|
+let samples : Ref[Samples] = Ref(Starting)
+
+///|
+fn feed_status() -> Unit {
+  let (_, connected, _) = current.val
+  let waiting = samples.val is Starting
+  @browser.set_attr("status", "data-state", samples.val.status(connected == 1))
+  @browser.set_text(
+    "feedback",
+    if waiting {
+      t("Connecting", "连接中")
+    } else if samples.val is Interrupted(_) {
+      t("Reconnecting", "重新连接中")
+    } else if connected == 0 {
+      t("Partial data", "数据不完整")
+    } else {
+      ""
+    },
+  )
+  @widgets.panel_warning(
+    "#power-panel h2",
+    if connected == 0 && !waiting {
+      t("Relay state unavailable", "无法读取继电器状态")
+    } else if latest.val is Some(h) &&
+      h.number("meter") == 1.0 &&
+      h.number("fresh") != 1.0 {
+      t("Meter data stale", "计量数据已过期")
+    } else {
+      ""
+    },
+  )
+}
+
+///|
 fn poll() -> Unit {
   fn next() {
     ignore(@browser.timer(1000, poll))
   }
+  fn failed() {
+    if latest.val is Some(h) && h.number("profile") != 0.0 {
+      clear_leases()
+    }
+    latest.val = None
+    samples.val = samples.val.observe(None)
+    for
+      selector in [
+        @widgets.WAN_HEADING,
+        "#lease-details > summary",
+        "details:has(#mdns) > summary",
+        "summary:has(#nat-used)",
+      ] {
+      @widgets.panel_warning(selector, "")
+    }
+    feed_status()
+    clear_meter()
+    reset_chart()
+    reset()
+    next()
+  }
   read_snapshot(
+    latest.val is None,
     h => {
-      latest.val = Some(h)
+      let observed = samples.val.observe(Some(h.number("ms")))
+      if observed is Interrupted(_) {
+        return failed()
+      }
       display(h)
-      @browser.set_text("updated", local_time())
       sample(
         h,
         if h.number("profile") == 0.0 || !h.guest() {
@@ -380,19 +514,13 @@ fn poll() -> Unit {
         },
       )
       update_meter(h)
+      latest.val = Some(h)
+      samples.val = observed
+      @browser.set_text("updated", local_time())
+      feed_status()
       next()
     },
-    () => {
-      @browser.set_text(
-        "updated",
-        t("Last sample stale · retrying", "数据已过期，重试中"),
-      )
-      latest.val = None
-      clear_meter()
-      reset_chart()
-      reset()
-      next()
-    },
+    failed,
   )
 }
 
@@ -424,23 +552,7 @@ fn paint_relay(s : Int32, c : Int32, b : Int32) -> Unit {
       t("Off", "已关闭")
     },
   )
-  @browser.set_text(
-    "feedback",
-    if c == 1 {
-      ""
-    } else {
-      t("Reconnecting", "重新连接中")
-    },
-  )
-  @browser.set_attr(
-    "status",
-    "data-state",
-    if c == 1 {
-      "fresh"
-    } else {
-      "stale"
-    },
-  )
+  feed_status()
   @browser.set_attr(
     "toggle",
     "aria-checked",

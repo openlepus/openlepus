@@ -60,12 +60,19 @@ async fn boot(
   manual~ : Bool = false,
   standalone~ : Bool = false,
   reboot~ : Bool = false,
+  lan_listener? : @socket.TcpServer,
   spare~ : Bool = false,
   qmp~ : String = "",
 ) -> Unit {
   expand_card(dir)
-  let port = @lab.free_port()
-  let lan = if !web {
+  let port = match lan_listener {
+    Some(server) => server.local_addr().port.to_string()
+    None => @lab.free_port()
+  }
+  let lan = if lan_listener is Some(_) {
+    "stream,id=lan,server=off,addr.type=inet,addr.host=127.0.0.1,addr.port=" +
+    port
+  } else if !web {
     "stream,id=lan,server=on,addr.type=inet,addr.host=127.0.0.1,addr.port=" +
     port
   } else if rescue {

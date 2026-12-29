@@ -19,11 +19,11 @@ let mac = b"\x02\x00\x00\x00\x00\x02"
 ///|
 priv struct Uplink {
   mut machine : @dhcp.ClientMachine?
-  mut address : UInt32?
+  mut grant : @dhcp.ClientGrant?
 }
 
 ///|
-let uplink : Uplink = { machine: None, address: None, }
+let uplink : Uplink = { machine: None, grant: None, }
 
 ///|
 let frame : FixedArray[Byte] = FixedArray::make(1501, 0)
@@ -97,13 +97,13 @@ fn client_action(
         g.reply.server_id == 0xc6336401U &&
         configure_wan(g.address) == 1
       if ok {
-        uplink.address = Some(g.address)
+        uplink.grant = Some(g)
       }
       client_action(m, m.applied(ok, t), t)
     }
     ClientWithdraw => {
       ignore(configure_wan(0U))
-      uplink.address = None
+      uplink.grant = None
       start_wan(t)
     }
     ClientIdle => ()
@@ -129,10 +129,10 @@ fn poll_network(_output : Int32) -> Unit {
   let src = ip_at(p, 12)
   let dst = ip_at(p, 16)
   let permitted = @plug.permits(profile(), true, port, 0) &&
-    uplink.address is Some(wan) &&
+    uplink.grant is Some(grant) &&
     (
       (port == 1 && src >= pool.first && src <= pool.last && dst == 0xc6336402U) ||
-      (port == 2 && src == 0xc6336402U && dst == wan)
+      (port == 2 && src == 0xc6336402U && dst == grant.address)
     )
   if p[9] == 6 {
     // Only bare SYN and SYN-ACK frames in the isolated wire test.
@@ -165,7 +165,8 @@ fn poll_network(_output : Int32) -> Unit {
     sport == 67 &&
     dport == 68 {
     guard uplink.machine is Some(m) &&
-      @dhcp.parse_client_ipv4(p[:], current=uplink.address) is Some(r) else {
+      @dhcp.parse_client_ipv4(p[:], current=uplink.grant.map(g => g.address))
+      is Some(r) else {
       return
     }
     client_action(m, m.receive(r, t), t)
@@ -182,10 +183,38 @@ fn poll_network(_output : Int32) -> Unit {
 }
 
 ///|
+extern "C" fn virtual_lease(
+  ip : UInt32,
+  server : UInt32,
+  duration : UInt32,
+  remaining : UInt32,
+  state : Int32,
+) -> Unit = "virtual_lease"
+
+///|
+/// The guest applies an address and mask only. OpenETH's management
+/// gateway and DNS do not describe this independent virtual WAN.
 fn wan_status() -> Int32 {
-  if uplink.address is Some(_) {
-    1
-  } else {
-    0
+  guard profile() == 2 && uplink.machine is Some(m) && uplink.grant is Some(g) else {
+    return 0
   }
+  let t = now().reinterpret_as_uint64()
+  guard !g.deadlines.expired(t) else { return 0 }
+  let phase = match m.outbound() {
+    ClientSend(_, ClientRenew(_), _) => 2
+    ClientSend(_, ClientRebind(_), _) => 3
+    _ => 1
+  }
+  let remaining = match g.deadlines.expires_at {
+    Some(end) => ((end - t + 999UL) / 1000UL).to_uint()
+    None => 0xffffffffU
+  }
+  virtual_lease(
+    g.address,
+    g.reply.server_id,
+    g.reply.lease_seconds.unwrap_or(0U),
+    remaining,
+    phase,
+  )
+  1
 }

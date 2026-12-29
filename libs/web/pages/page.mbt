@@ -4,7 +4,9 @@ using @profiles {type Profile}
 ///|
 priv struct Dashboard {
   cards : Array[@ui.Card]
-  mode : PlugMode?
+  title : String
+  description : String
+  rate_info : String
   router : Bool
   tf : Bool
   lang : @ui.Locale
@@ -218,36 +220,9 @@ fn Dashboard::help_dialog(self : Dashboard) -> View {
         icon_button(Close(Help), lang.text(Close), icon=page_symbol("x")),
       ]),
       el(H3, [Text(self.scope)]),
-      el(P, [
-        Text(
-          if self.mode is Some(_) {
-            if lang is ZhCN {
-              "STA 仅统计本机收发。操作前请核对继电器类型。"
-            } else {
-              "STA counts this device only. Check the relay type before switching."
-            }
-          } else {
-            lang.text(if self.router { NetworkInfo } else { HostInfo })
-          },
-        ),
-      ]),
+      el(P, [Text(self.description)]),
       ..if self.cards.contains(Throughput) {
-        [
-          el(H3, [Text(lang.text(RateTitle))]),
-          el(P, [
-            Text(
-              if self.mode is Some(_) {
-                if lang is ZhCN {
-                  "速率由相邻两次采样的字节差和时间差计算。暂停后可查看最近 60 秒内的样本。"
-                } else {
-                  "Rates use successive byte counters. Pause to inspect up to 60 seconds of samples."
-                }
-              } else {
-                lang.text(RateInfo)
-              },
-            ),
-          ]),
-        ]
+        [el(H3, [Text(lang.text(RateTitle))]), el(P, [Text(self.rate_info)])]
       } else {
         []
       },
@@ -263,7 +238,7 @@ fn Dashboard::help_dialog(self : Dashboard) -> View {
 }
 
 ///|
-fn Dashboard::view(self : Dashboard) -> View {
+fn Dashboard::view(self : Dashboard, content : View) -> View {
   let lang = self.lang
   el(Html, attrs=[Id(Page), Lang(lang.tag())], [
     el(Head, [
@@ -276,7 +251,7 @@ fn Dashboard::view(self : Dashboard) -> View {
       el(Title, [
         Text(
           if self.router {
-            self.overview_title() + " · OpenLepus Router"
+            self.title + " · OpenLepus Router"
           } else {
             lang.text(PageTitle)
           },
@@ -288,7 +263,7 @@ fn Dashboard::view(self : Dashboard) -> View {
     ]),
     el(Body, [
       header(lang, self.scope),
-      el(Main, attrs=[Class("wrap")], [self.status_bar(), self.content()]),
+      el(Main, attrs=[Class("wrap")], [self.status_bar(), content]),
       self.help_dialog(),
     ]),
   ])
@@ -301,12 +276,15 @@ fn Profile::view(
   cards? : Array[@ui.Card],
 ) -> View {
   let periods = @ui.trend_windows_seconds()
+  let router = cards is None && self is (Router | Tf | System)
   let page : Dashboard = {
     lang,
     cards: self.compose(cards.unwrap_or(@ui.card_library())),
-    mode: None,
+    title: lang.text(if router { NetworkOverview } else { Overview }),
+    description: lang.text(if router { NetworkInfo } else { HostInfo }),
+    rate_info: lang.text(RateInfo),
     tf: self is Tf,
-    router: cards is None && self is (Router | Tf | System),
+    router,
     scope: match self {
       Router | Tf | System => lang.text(Admin)
       Guest => lang.text(Guest)
@@ -315,7 +293,7 @@ fn Profile::view(
     periods,
     selected: periods[0],
   }
-  page.view()
+  page.view(page.content())
 }
 
 ///|
@@ -339,62 +317,4 @@ pub fn dashboard_assets() -> (Array[(Profile, @ui.Locale, String)], String) {
     pages.push((profile, @ui.En, en.to_html(zh, identify=@ui.Element::id)))
   }
   (pages, sheet)
-}
-
-///|
-pub(all) enum PlugMode {
-  Station
-  Setup
-  Lab
-  Dual
-}
-
-///|
-/// The plug uses the router view with a smaller catalogue. Keep unsupported
-/// editors and their forms out of the firmware.
-pub fn plug_assets(mode~ : PlugMode = Lab) -> (String, String) {
-  let styles : StyleRegistry = { entries: [], }
-  fn tree(lang : @ui.Locale) {
-    let page : Dashboard = {
-      lang,
-      mode: Some(mode),
-      router: true,
-      tf: false,
-      scope: "ESP32",
-      cards: match mode {
-        Station => [Throughput, Interface(Wan), Device, Memory, Dns, Clients]
-        Setup => [Throughput, Device, Memory, Diagnostics, Dns, Clients]
-        Dual =>
-          [
-            Throughput,
-            Interface(Wan),
-            Interface(Lan),
-            Device,
-            Memory,
-            Dns,
-            Clients,
-          ]
-        Lab =>
-          [
-            Throughput,
-            Interface(Wan),
-            Interface(Lan),
-            Device,
-            Memory,
-            Diagnostics,
-            Dns,
-            Clients,
-          ]
-      },
-      periods: [],
-      selected: 0,
-    }
-    page.view().lower(styles)
-  }
-  let en = tree(En)
-  let zh = tree(ZhCN)
-  (
-    en.to_html(zh, identify=@ui.Element::id),
-    dashboard_stylesheet(styles) + plug_styles(),
-  )
 }

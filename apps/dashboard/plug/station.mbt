@@ -36,7 +36,7 @@ fn lease_duration(seconds : Double) -> String {
 }
 
 ///|
-fn display_station(h : Snapshot, up : Bool) -> Unit {
+fn display_station(h : Snapshot) -> Unit {
   @browser.set_text("ssid", station_ssid(h))
   let channel = h.number("channel")
   @browser.set_text(
@@ -64,14 +64,25 @@ fn display_station(h : Snapshot, up : Bool) -> Unit {
       auth
     },
   )
-  @browser.set_text("server", station_value(h, "server"))
   @browser.set_text("resolver", station_value(h, "resolver"))
-  let lease = h.number("lease_s")
+}
+
+///|
+fn display_client(h : Snapshot, up : Bool) -> Unit {
+  @browser.set_text(
+    "server",
+    if up {
+      station_value(h, "server")
+    } else {
+      "—"
+    },
+  )
+  let lease = if up { h.number("lease_s") } else { 0.0 }
   @browser.set_text("lease-time", lease_duration(lease))
   @browser.set_text(
     "lease-left",
     lease_duration(
-      if lease == 4294967295.0 {
+      if !up || lease == 4294967295.0 {
         lease
       } else {
         h.number("left_s")

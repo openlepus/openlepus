@@ -190,6 +190,16 @@ static SemaphoreHandle_t ready, done;
 static int event, route;
 static _Atomic int relay;
 static char input[1536], header[256];
+// Reuse the server-owned response slot. The bytes are borrowed only for
+// this call, after request decoding and before the task resumes.
+int store_leases(const void *bytes, int size) {
+  if (size < 0 || (size_t)size >= sizeof(input))
+    return 503;
+  memcpy(input, bytes, size);
+  input[size] = 0;
+  return 16;
+}
+
 static const char *payload(int op, int state) {
   switch (op) {
   case 1:
@@ -211,6 +221,7 @@ static const char *payload(int op, int state) {
   case 8:
   case 13:
   case 14:
+  case 16:
     return input;
   case 4:
     if (state < 0)
@@ -405,10 +416,28 @@ void meter_publish(int enabled, int fresh, int mv, int ma, int mw, int mwh,
 #if defined(LAB_STA) || defined(LAB_APSTA)
 extern const char *station_json(esp_netif_t *iface, uint32_t ip);
 #endif
+#if CONFIG_IDF_TARGET_ESP32C3
+static char virtual_json[160];
+void virtual_lease(uint32_t ip, uint32_t server, uint32_t duration,
+                   uint32_t remaining, int state) {
+  const esp_ip4_addr_t address = {.addr = htonl(ip)};
+  const esp_ip4_addr_t source = {.addr = htonl(server)};
+  snprintf(virtual_json, sizeof virtual_json,
+           "\"wan_ip\":\"" IPSTR "\",\"server\":\"" IPSTR "\","
+           "\"lease_s\":%u,\"left_s\":%u,\"dhcp_state\":%d,",
+           IP2STR(&address), IP2STR(&source), (unsigned)duration,
+           (unsigned)remaining, state);
+}
+#endif
+
 void snapshot_hardware(int leases, int answers, int wan_up) {
   esp_netif_ip_info_t ip = {0};
   esp_netif_get_ip_info(iface, &ip);
   const char *station = "";
+#ifdef LAB_ROUTER
+  if (wan_up)
+    station = virtual_json;
+#endif
 #if defined(LAB_STA) || defined(LAB_APSTA)
   station = station_json(iface, ip.ip.addr);
 #ifdef LAB_APSTA

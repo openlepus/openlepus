@@ -30,6 +30,7 @@ check apps/dashboard/locale.mbt web
 check tests/e2e/package-lock.json web
 check apps/manager/internal/scripts/compile.mbt both
 check apps/manager/build_pages/main.mbt web
+check apps/dashboard/components/warning.mbt web
 check platform/linux/initramfs.list web
 check services/linux/roles/roles.c native
 check apps/network/main.mbt native

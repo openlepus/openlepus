@@ -208,7 +208,22 @@ fn write_reading(id : @ui.Element, reading : @panels.Reading) -> Unit {
     Blank => text(id, "")
     Status(state, label) => {
       attr(id, "data-state", state)
-      set_label(id, label)
+      if id is Link(Wan) {
+        localized(id, () => {
+          let reason = tr(label)
+          @widgets.panel_warning(
+            @widgets.WAN_HEADING,
+            if state == "down" {
+              reason
+            } else {
+              ""
+            },
+          )
+          reason
+        })
+      } else {
+        set_label(id, label)
+      }
     }
   }
 }
@@ -238,10 +253,9 @@ let last_leases : Ref[LeaseView?] = Ref(None)
 ///|
 fn draw_leases(view : LeaseView) -> Unit {
   let leases = view.leases
-  let list = @ui.Element::Leases.id()
-  @browser.trim_rows(list, leases.length())
-  for i, lease in leases {
-    @browser.write_row(list, @ui.Element::LeaseRow.id(), i, [
+  @widgets.lease_rows(leases.length(), i => {
+    let lease = leases[i]
+    (
       if lease.name.is_empty() {
         tr(Unknown)
       } else {
@@ -250,8 +264,8 @@ fn draw_leases(view : LeaseView) -> Unit {
       lease.address,
       lease.mac,
       lease_time(lease, view),
-    ])
-  }
+    )
+  })
 }
 
 ///|
