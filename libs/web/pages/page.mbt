@@ -26,7 +26,10 @@ fn icon(name : String) -> View {
 fn brand() -> View {
   div("brand", [
     Void(Img, [Src(@assets.MARK_PATH), Alt(""), Width("36"), Height("36")]),
-    Text("OpenLepus OS"),
+    el(Span, [
+      Text("OpenLepus "),
+      el(Span, attrs=[Class("brand-product")], [Text("Router")]),
+    ]),
   ])
 }
 
@@ -291,7 +294,7 @@ fn Dashboard::view(self : Dashboard) -> View {
       el(Title, [
         Text(
           if self.router {
-            lang.text(NetworkOverview) + " · OpenLepus OS"
+            lang.text(NetworkOverview) + " · OpenLepus Router"
           } else {
             lang.text(PageTitle)
           },

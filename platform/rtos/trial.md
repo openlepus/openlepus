@@ -1,6 +1,6 @@
 # Return to Safeboot during an ESP32 trial
 
-This STA experiment keeps the [4 MiB partition table](esp32/safeboot.csv).
+This experiment keeps the [4 MiB partition table](esp32/safeboot.csv).
 The factory application occupies 832 KiB at `0x10000`. The **only** OTA
 slot is app0 at `0xe0000` with 2880 KiB. Returning to factory gives the
 operator a recovery environment. Restoring the previous main firmware
@@ -70,7 +70,7 @@ boots the C3 IDF bootloader, and compares all bytes outside NVS and OTA
 metadata across each run. The guest uses a second copy of the C3 program
 as a factory boot witness. Its factory entry logs the actual partition and
 returns before starting services. No plug backup is loaded into the VM.
-Only the confirmation test forwards a port on loopback (18687).
+Confirmation and power tests use loopback port 18687.
 Omit `--timeout` to skip the five-minute case.
 
 The tests cover cold reset, a surviving OTA sector, a torn record, missing
@@ -156,8 +156,11 @@ node -p "require('node:crypto').randomInt(1000000).toString().padStart(6,'0')" >
 
 Add `-DPOWER_PIN_FILE="$PWD/.local/trial.pin"` to the physical STA
 build above. Use a fresh PIN and image for each run. The first power
-command opens a dialog. Canceling leaves the output unchanged. The
-device verifies the PIN on POST /unlock. Five consecutive wrong PINs
+action or a rejected session prompts for a PIN in either direction.
+The sixth digit triggers POST /unlock. After verification, the requested action
+runs immediately if the observed state still matches. Canceling the
+dialog before verification leaves the output unchanged. Subsequent actions in
+the authorized page need no prompt. Five consecutive wrong PINs
 block new unlocks for 60 seconds. A successful unlock replaces the
 previous session with a random 128-bit token. The page holds it in
 memory only. Reloading or leaving discards the browser copy. A valid
@@ -186,5 +189,65 @@ and factory selection after reset. It does not test physical GPIO.
 
 A prior physical prototype used one-time tickets. The device reported
 two on/off sequences and automatic return to Safeboot. The original
-firmware was restored and verified. The PIN change has only been
-exercised in the guest.
+firmware was restored and verified. See the physical setup AP trial for the
+subsequent PIN test.
+
+## Physical setup AP trial
+
+The guarded SETUP build runs the five-minute recovery timer even when no
+station joins. It creates a WPA2 AP on channel 6 for up to four stations.
+It uses neither a STA uplink nor the vendor settings reader. The AP driver
+uses RAM storage. The [adapter](esp32/main/ap.c) waits for the interface
+before binding DHCP and DNS to it. The SDK DHCP server is disabled.
+The [OpenLepus services](esp32/main/lan.mbt) offer a 60-second lease
+without a default gateway and answer local A queries for `plug.test`.
+The host can query the advertised resolver explicitly without changing
+its default route or DNS configuration.
+
+Use the same SDK, generated pages, fresh private PIN file, verified board
+and empty outlet requirements as above. Generate a separate temporary
+WPA2 passphrase per build. Keep the build directory and firmware private.
+The passphrase is embedded in the image. The network name consists of
+`OpenLepus-` followed by the first eight hex digits of the SHA-256 digest
+of the passphrase without its trailing newline. The PIN protects power
+commands independently of Wi-Fi access.
+
+```sh
+umask 077
+openssl rand -hex 12 >.local/ap.pass
+b=.local/idf-c2
+cmake -S platform/rtos/esp32 -B "$b" -G Ninja -DIDF_TARGET=esp32c2 \
+  -DSDKCONFIG="$PWD/$b/sdkconfig" -DVARIANT=SETUP \
+  -DPYTHON="$(which python)" -DPYTHON_DEPS_CHECKED=1 \
+  -DSDKCONFIG_DEFAULTS="sdkconfig.defaults;trial.defaults;xtal26.defaults" \
+  -Dpages="$OPENLEPUS_BUILD_DIR/pages" -DPOWER_PIN_FILE="$PWD/.local/trial.pin" \
+  -DTRIAL_AP_FILE="$PWD/.local/ap.pass"
+ninja -C "$b" -j7 app0-only
+```
+
+For the C3 power fixture use SETUP with the public guest PIN above and
+the matching C2 map. Omit the AP file. The guest uses OpenETH and virtual
+links. It cannot measure the physical AP driver.
+
+On the verified C2 the exported image was 644,304 bytes. Static D/IRAM
+used 92,896 bytes, including 63,968 bytes of code. The 8-bit heap held
+166,064 bytes with 89,876 bytes free at ready. A station obtained a
+lease, renewed it and resolved the local name. The browser displayed
+the setup profile, one active lease and DNS answers. The operator used
+the PIN dialog and the observed GPIO state changed from off to on and
+back to off. No loaded switching or independent voltage test was performed.
+
+With the dashboard open and an independent client polling hardware and
+output roughly once per second, 222 samples between 60 and 300 seconds
+of uptime had a median of 78,448 bytes free. The median largest block
+was 73,728 bytes. The minimum since ready was 59,156 bytes. The first
+and last 30-second windows in that interval had free medians of 78,748
+and 78,276 bytes. This short trial cannot establish long-term stability.
+The figures precede the compact switch styling.
+
+The first renewal client lacked permission to bind its privileged port.
+After correcting the test client, eight renewals succeeded. The last
+hardware sample reported 299 seconds of uptime. The original Safeboot
+page returned without confirmation. After a separate restoration, the
+bootloader and table, factory partition and original main image matched
+their reference hashes. The restored relay reported off.

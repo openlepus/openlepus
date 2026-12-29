@@ -10,11 +10,12 @@ endif()
 
 if(CONFIG_PARTITION_TABLE_CUSTOM)
   if(NOT CONFIG_PARTITION_TABLE_FILENAME STREQUAL "safeboot.csv" OR
-     NOT VARIANT STREQUAL "STA" OR CONFIG_SECURE_FLASH_ENC_ENABLED OR
+     NOT VARIANT MATCHES "^(STA|SETUP)$" OR CONFIG_SECURE_FLASH_ENC_ENABLED OR
+     (VARIANT STREQUAL "SETUP" AND NOT POWER_PIN_FILE) OR
      NOT CONFIG_PARTITION_TABLE_OFFSET EQUAL 0x8000 OR
      NOT CONFIG_ESPTOOLPY_FLASHSIZE_4MB OR
      CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE OR CONFIG_BOOTLOADER_APP_ANTI_ROLLBACK)
-    message(FATAL_ERROR "Trial requires the unencrypted single-slot STA layout")
+    message(FATAL_ERROR "Trial requires the unencrypted single-slot STA or guarded SETUP layout")
   endif()
   # IDF otherwise places plug.bin over the factory recovery image.
   foreach(t flash app-flash)

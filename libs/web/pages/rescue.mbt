@@ -67,7 +67,7 @@ pub fn rescue_page(
           Content("width=device-width, initial-scale=1"),
         ]),
         Void(Link, [Rel("icon"), Href("data:,")]),
-        el(Title, [Text("OpenLepus OS · " + title)]),
+        el(Title, [Text("OpenLepus Router · " + title)]),
         Sheet(style),
         ..if writable && platform.block_io() {
           [

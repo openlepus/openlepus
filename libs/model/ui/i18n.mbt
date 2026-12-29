@@ -1046,7 +1046,7 @@ fn Message::entry(self : Message) -> (String, (String, String)) {
     PageTitle =>
       (
         "page_title",
-        ("系统概览 · OpenLepus OS", "Overview · OpenLepus OS"),
+        ("系统概览 · OpenLepus Router", "Overview · OpenLepus Router"),
       )
     NetworkOverview =>
       ("network_overview", ("网络概览", "Network overview"))

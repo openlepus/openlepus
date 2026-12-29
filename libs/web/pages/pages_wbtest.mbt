@@ -119,6 +119,8 @@ test "a read-only radio summary has no settings or maintenance dependency" {
 test "the dashboard generates the correct scope, ranges and both palettes" {
   assert_true(Profile::Host.html().contains("本机只读"))
   let guest = Profile::Guest.html()
+  assert_true(guest.contains("Overview · OpenLepus Router"))
+  assert_true(guest.contains("class=\"brand-product\">Router</span>"))
   assert_true(guest.contains("OpenLepus OS"))
   assert_true(guest.contains("客体只读"))
   assert_false(guest.contains("本机只读"))

@@ -6,6 +6,7 @@ fn rescue_styles(writable : Bool) -> String {
     #|header,.brand,.row{display:flex;align-items:center;justify-content:space-between;gap:8px}
     #|header{min-height:60px;border-bottom:1px solid var(--border)}
     #|.brand{font-weight:720;font-size:18px;letter-spacing:calc(-55px/100)}
+    #|.brand-product{color:var(--accent)}
     #|.brand img{width:30px;height:30px}
     #|@media (prefers-color-scheme:dark){.brand img{filter:brightness(0) invert(1)}
     #|}

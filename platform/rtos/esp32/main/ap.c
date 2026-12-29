@@ -3,6 +3,8 @@
 #include "esp_random.h"
 #include "esp_wifi.h"
 #include "esp_wifi_default.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #include "lwip/sockets.h"
 #include "moonbit.h"
 
@@ -36,12 +38,27 @@ static int listener(int port) {
 
 void ap_start(void) {
   ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_AP));
+#ifdef TRIAL_AP
+  wifi_config_t config = {.ap = {
+#include "setup.inc"
+      .channel = 6,
+      .authmode = WIFI_AUTH_WPA2_PSK,
+      .max_connection = 4,
+      .pmf_cfg = {.capable = true},
+  }};
+  ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_AP, &config));
+#else
   wifi_config_t saved;
   ESP_ERROR_CHECK(esp_wifi_get_config(WIFI_IF_AP, &saved));
   if (!saved.ap.ssid[0] || saved.ap.authmode != WIFI_AUTH_WPA2_PSK ||
       strnlen((char *)saved.ap.password, sizeof(saved.ap.password)) < 8)
     abort();
+#endif
   ESP_ERROR_CHECK(esp_wifi_start());
+  for (unsigned i = 0; i < 100 && !esp_netif_is_netif_up(ap); ++i)
+    vTaskDelay(pdMS_TO_TICKS(10));
+  if (!esp_netif_is_netif_up(ap))
+    abort();
   dhcp = listener(67);
   dns = listener(53);
 }
