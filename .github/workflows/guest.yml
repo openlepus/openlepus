@@ -108,14 +108,6 @@ jobs:
       - &qemu
         name: Select the Ubuntu QEMU installation
         run: moon run tools/build.mbtx -- qemu
-      - &libraries
-        name: Record emulator and runtime libraries
-        run: |
-          "$OPENLEPUS_BUILD_DIR/qemu/bin/qemu-system-aarch64" --version | tee -a "$GITHUB_STEP_SUMMARY"
-          executable=$(readlink -f "$OPENLEPUS_BUILD_DIR/qemu/bin/qemu-system-aarch64")
-          dpkg-query -W qemu-system-arm libslirp0 | tee -a "$GITHUB_STEP_SUMMARY"
-          sha256sum "$executable" | tee -a "$GITHUB_STEP_SUMMARY"
-          ldd "$executable" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Verify standalone Rescue diagnostics and streaming in Chrome
         run: |
           moon run tools/firmware.mbtx -- rescue
@@ -162,7 +154,7 @@ jobs:
         name: Prepare the shared Linux toolchain
         id: tools
         if: ${{ !inputs.clean_kernel }}
-        run: |
+        run: &fingerprint |
           dpkg-query -W clang-21 lld-21 llvm-21 libc6 > "$RUNNER_TEMP/kernel-tools"
           echo "digest=$(sha256sum "$RUNNER_TEMP/kernel-tools" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - &recipes
@@ -196,7 +188,6 @@ jobs:
       - name: Build Linux once before starting independent suites
         if: steps.tools.outputs.digest != '' && steps.kernel.outputs.cache-hit != 'true'
         run: &build-kernel |
-          bash .github/ci/ubuntu-apt.sh update -qq
           bash .github/ci/ubuntu-apt.sh install -y --no-install-recommends bc bison flex libelf-dev libssl-dev
           dpkg-query -W clang-21 lld-21 llvm-21 libc6 | cmp - "$RUNNER_TEMP/kernel-tools"
           JOBS=$(nproc) moon run tools/build.mbtx -- kernel
@@ -211,8 +202,6 @@ jobs:
           test -x usr/gen_init_cpio
           test -s .config
           echo "Kernel cache $CACHE_RESULT" | tee -a "$GITHUB_STEP_SUMMARY"
-          echo >> "$GITHUB_STEP_SUMMARY"
-          sha256sum arch/arm64/boot/Image usr/gen_init_cpio .config | sed 's/^/    /' | tee -a "$GITHUB_STEP_SUMMARY"
 
   userspace:
     runs-on: ubuntu-26.04
@@ -360,8 +349,6 @@ jobs:
           test "$(fdtget -d absent "$dtb" "$mmc" non-removable)" = absent
           test "$(fdtget -d absent "$dtb" "$mmc" no-sd)" = absent
           echo "BPI-R3 kernel cache $CACHE_RESULT" | tee -a "$GITHUB_STEP_SUMMARY"
-          echo >> "$GITHUB_STEP_SUMMARY"
-          sha256sum arch/arm64/boot/Image "$dtb" usr/gen_init_cpio .config | sed 's/^/    /' | tee -a "$GITHUB_STEP_SUMMARY"
 
   bpi-r3:
     needs: [plan, userspace, bpi-kernel]
@@ -397,7 +384,6 @@ jobs:
           RESULT: ${{ steps.emulator.outputs.cache-hit == 'true' && 'hit' || 'miss' }}
         run: |
           moon run tools/build.mbtx -- qemu bpi-r3
-          "$OPENLEPUS_BUILD_DIR/bpi-r3/qemu/qemu-system-aarch64" --version
           echo "BPI-R3 emulator archive cache $RESULT" >> "$GITHUB_STEP_SUMMARY"
       - *board-build
       - *board-verify
@@ -498,7 +484,6 @@ jobs:
         timeout-minutes: 15
         run: |
           umask 077
-          bash .github/ci/ubuntu-apt.sh update -qq
           bash .github/ci/ubuntu-apt.sh install -y --no-install-recommends busybox-static libnss3-tools iproute2
           # Extract the mDNS client without installing or starting a host service.
           mkdir "$RUNNER_TEMP/mdns"
@@ -602,12 +587,9 @@ jobs:
       - *guest-tools
       - uses: ./.github/actions/setup-moonbit
       - *qemu
-      - *libraries
       - name: Fingerprint the kernel toolchain
         id: tools
-        run: |
-          dpkg-query -W clang-21 lld-21 llvm-21 libc6 | tee "$RUNNER_TEMP/kernel-tools"
-          echo "digest=$(sha256sum "$RUNNER_TEMP/kernel-tools" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+        run: *fingerprint
       - *recipes
       - name: Restore exact kernel outputs
         id: kernel

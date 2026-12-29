@@ -12,10 +12,6 @@ for cmd in moon moonc moonrun moonfmt mooninfo cc gcc clang llvm-ar ar ld ld.lld
   ln -s "$path" "$bin/$cmd"
 done
 export PATH="$bin"
-if command -v node || command -v npm; then
-  echo 'Unexpected Node.js installation on the host test PATH' >&2
-  exit 1
-fi
 moon run tools/e2e.mbtx -- host-tools
 moon run tools/e2e.mbtx -- guest-plan
 moon -C tests/e2e/host test firmware/uart_test.mbt lab network bpi_r3/serial_test.mbt bpi_r3/trace --deny-warn

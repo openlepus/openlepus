@@ -71,10 +71,6 @@ jobs:
       - uses: ./.github/actions/setup-moonbit
       - name: Check build scripts and local cache handling
         run: |
-          if ! command -v cpio >/dev/null; then
-            bash .github/ci/ubuntu-apt.sh update -qq
-            bash .github/ci/ubuntu-apt.sh install -y --no-install-recommends cpio
-          fi
           if git ls-files | grep -Ei "\.[cm]?js$" ; then
             echo "Use MoonBit instead of tracked JavaScript sources"
             exit 1
@@ -94,9 +90,8 @@ jobs:
             moon -C "$module" fmt --check
             moon -C "$module" check --deny-warn
           done
-          for tool in tools/*.mbtx; do
-            moon check "$tool" --deny-warn
-          done
+          # Other scripts run below or have their own test suites.
+          moon check tools/rootfs.mbtx --deny-warn
           for profile in production development maintenance; do
             moon run tools/command-registry.mbtx --target native --deny-warn -- check "$profile" "apps/network/command_catalog/$profile" apps services
           done

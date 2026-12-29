@@ -18,12 +18,12 @@ if [[ $1 == plan ]]; then
       esac
       case "$SUITE" in
         efi|all) packages+=(mtools fdisk qemu-efi-aarch64 unzip) ;;
-        rescue) packages+=(qemu-efi-aarch64) ;;
-        boot|media|media-*|install) packages+=(fdisk qemu-efi-aarch64) ;;
+        rescue) packages+=(qemu-efi-aarch64 unzip) ;;
+        boot|media|media-*|install) packages+=(fdisk qemu-efi-aarch64 unzip) ;;
       esac
       case "$SUITE" in
         boot|media|media-*|install|all|rescue)
-          packages+=(bison flex libssl-dev device-tree-compiler unzip) ;;
+          packages+=(bison flex libssl-dev device-tree-compiler) ;;
       esac
       ;;
     *) exit 1 ;;

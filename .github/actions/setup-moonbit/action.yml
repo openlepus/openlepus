@@ -24,7 +24,6 @@ runs:
           (cd "$MOONBIT_SETUP_CACHE" && sha256sum --quiet -c bundles.sha256)
         fi
         bash tools/install-moonbit.sh "$MOON_HOME"
-        export PATH="$MOON_HOME/bin:$PATH"
         echo "$MOON_HOME/bin" >> "$GITHUB_PATH"
         echo "MOON_HOME=$MOON_HOME" >> "$GITHUB_ENV"
         if [[ "$SDK_HIT" != true ]]; then
@@ -34,7 +33,6 @@ runs:
         fi
         echo "MoonBit SDK cache hit: ${SDK_HIT:-false}, setup: ${SECONDS}s" >> "$GITHUB_STEP_SUMMARY"
     - name: Share downloaded MoonBit packages
-      id: packages
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         key: moon-packages-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/install-moonbit.sh') }}-${{ hashFiles('**/moon.mod', '**/moon.mod.json', 'moon.work', 'tools/*.mbtx') }}
@@ -43,11 +41,6 @@ runs:
         path: |
           ${{ runner.temp }}/moon/registry/cache
           ${{ runner.temp }}/moon/cache/deps
-    - name: Report MoonBit package cache
-      shell: bash
-      env:
-        HIT: ${{ steps.packages.outputs.cache-hit }}
-      run: echo "MoonBit package cache hit = ${HIT:-false}" >> "$GITHUB_STEP_SUMMARY"
     - name: Install the pinned JS bundler and Playwright
       if: inputs.browser == 'true'
       shell: bash
