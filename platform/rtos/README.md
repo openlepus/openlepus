@@ -11,7 +11,8 @@ firmware, calibration data or recovery partitions. The default relay is simulate
 uses a separate, board-specific build.
 The default build has no authenticated management, credential enrollment or production updater.
 The [Safeboot experiment](trial.md) separates disposable QEMU media from a
-[physical STA trial](trial.md#physical-sta-trial) on one verified plug.
+[physical STA trial](trial.md#physical-sta-trial) and an isolated
+[setup AP trial](trial.md#physical-setup-ap-trial) on one verified plug.
 
 ## One profile per boot
 
@@ -24,7 +25,7 @@ The [Safeboot experiment](trial.md) separates disposable QEMU media from a
 The [device loop](esp32/main/device.mbt) owns the mock relay and its monotonic
 cycle timer. It checks the [proved policy](../../libs/model/plug/policy.mbt)
 before starting services. A mode change requires a fresh build and boot.
-The [C2 adapter](esp32/main/ap.c) requires an existing WPA2 AP configuration,
+The [C2 adapter](esp32/main/ap.c) requires WPA2 AP credentials,
 disables the SDK DHCP server before creating the AP and binds both UDP sockets
 to that interface. Without AP credentials startup fails closed. The socket
 adapter and [guest fixture](esp32/main/router.mbt) share [lease and DNS

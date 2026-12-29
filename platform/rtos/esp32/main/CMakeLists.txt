@@ -96,7 +96,7 @@ endif()
 set(TRIAL_LITTLEFS "" CACHE PATH "Optional read-only littlefs sources for the C2 STA trial")
 if(TRIAL_LITTLEFS)
   if(NOT CONFIG_PARTITION_TABLE_CUSTOM OR NOT IDF_TARGET STREQUAL "esp32c2" OR
-     NOT CONFIG_XTAL_FREQ_26)
+     NOT CONFIG_XTAL_FREQ_26 OR NOT VARIANT STREQUAL "STA")
     message(FATAL_ERROR "Saved STA trial requires the 26 MHz C2 Safeboot profile")
   endif()
   target_sources(${COMPONENT_LIB} PRIVATE saved_sta.c
@@ -106,11 +106,32 @@ if(TRIAL_LITTLEFS)
     LFS_NO_DEBUG LFS_NO_WARN LFS_NO_ERROR)
 endif()
 
+set(TRIAL_AP_FILE "" CACHE FILEPATH "Private WPA2 passphrase for the setup trial")
+if(TRIAL_AP_FILE)
+  if(NOT CONFIG_PARTITION_TABLE_CUSTOM OR NOT IDF_TARGET STREQUAL "esp32c2" OR
+     NOT CONFIG_XTAL_FREQ_26 OR NOT VARIANT STREQUAL "SETUP" OR
+     CONFIG_ESP_WIFI_NVS_ENABLED OR NOT CONFIG_ESP_WIFI_SOFTAP_SUPPORT)
+    message(FATAL_ERROR "AP trial requires RAM-only 26 MHz C2 SETUP")
+  endif()
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${TRIAL_AP_FILE}")
+  file(READ "${TRIAL_AP_FILE}" password)
+  string(STRIP "${password}" password)
+  string(LENGTH "${password}" length)
+  if(NOT length EQUAL 24 OR NOT password MATCHES "^[0-9a-f]+$")
+    message(FATAL_ERROR "Expected a private 24-character hexadecimal passphrase")
+  endif()
+  string(SHA256 digest "${password}")
+  string(SUBSTRING "${digest}" 0 8 suffix)
+  file(WRITE "${out}/setup.inc"
+    ".ssid = \"OpenLepus-${suffix}\", .password = \"${password}\",\n")
+  target_compile_definitions(${COMPONENT_LIB} PRIVATE TRIAL_AP)
+endif()
+
 set(POWER_PIN_FILE "" CACHE FILEPATH "Private six digit trial PIN file")
 if(POWER_PIN_FILE)
   if(NOT CONFIG_PARTITION_TABLE_CUSTOM OR
-     (NOT TRIAL_LITTLEFS AND NOT IDF_TARGET STREQUAL "esp32c3"))
-    message(FATAL_ERROR "Power requires the saved STA trial or its C3 fixture")
+     (NOT TRIAL_LITTLEFS AND NOT TRIAL_AP_FILE AND NOT IDF_TARGET STREQUAL "esp32c3"))
+    message(FATAL_ERROR "Power requires a guarded C2 trial or its C3 fixture")
   endif()
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${POWER_PIN_FILE}")
   file(READ "${POWER_PIN_FILE}" pin)
