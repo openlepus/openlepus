@@ -1,0 +1,63 @@
+name: Prepare ARM64 userspace
+description: Share public programs and pages before provisioning, with local builds on misses
+inputs:
+  native:
+    description: Exact program key, empty for an incompatible toolchain or clean build
+    required: true
+  web:
+    description: Matching page key
+    required: true
+  target:
+    description: ARM64 build target on a native miss
+    default: guest-files
+  seed:
+    description: Only the dedicated producer installs the SDK on demand and saves outputs
+    default: 'false'
+runs:
+  using: composite
+  steps:
+    - id: files
+      shell: bash
+      run: bash .github/ci/userspace-files.sh >> "$GITHUB_OUTPUT"
+    - id: programs
+      if: inputs.native != ''
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        key: ${{ inputs.native }}
+        path: ${{ steps.files.outputs.programs }}
+    - id: pages
+      if: inputs.web != '' && (inputs.seed == 'true' || steps.programs.outputs.cache-hit == 'true')
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      with:
+        key: ${{ inputs.web }}
+        path: ${{ steps.files.outputs.pages }}
+    - uses: ./.github/actions/setup-moonbit
+      if: inputs.seed == 'true' && (steps.programs.outputs.cache-hit != 'true' || steps.pages.outputs.cache-hit != 'true')
+    - uses: ./.github/actions/setup-web
+      if: inputs.seed == 'true' && (steps.programs.outputs.cache-hit != 'true' || steps.pages.outputs.cache-hit != 'true')
+    - uses: ./.github/actions/arm64-inputs
+      if: steps.programs.outputs.cache-hit != 'true' || contains(fromJSON('["native","services","media","all"]'), env.SUITE)
+      with:
+        profile: sysroot
+    - name: Build programs and pages
+      if: steps.programs.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        TARGET: ${{ inputs.target }}
+      run: moon run tools/build.mbtx -- arm64 "$TARGET"
+    - name: Refresh pages for cached programs
+      if: steps.programs.outputs.cache-hit == 'true' && steps.pages.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        moon build apps/dashboard --target-dir "$OPENLEPUS_BUILD_DIR" --release
+        moon run apps/manager/build_pages --target-dir "$OPENLEPUS_BUILD_DIR"
+    - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      if: inputs.seed == 'true' && steps.programs.outputs.cache-hit != 'true'
+      with:
+        key: ${{ inputs.native }}
+        path: ${{ steps.files.outputs.programs }}
+    - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      if: inputs.seed == 'true' && steps.pages.outputs.cache-hit != 'true'
+      with:
+        key: ${{ inputs.web }}
+        path: ${{ steps.files.outputs.pages }}
