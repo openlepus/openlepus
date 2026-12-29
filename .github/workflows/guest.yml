@@ -52,13 +52,13 @@ jobs:
     timeout-minutes: 5
     outputs:
       mode: ${{ steps.plan.outputs.full_trials == 'true' && 'full' || steps.plan.outputs.mode }}
-      suites: ${{ steps.plan.outputs.suites }}
+      matrix: ${{ steps.plan.outputs.matrix }}
       board: ${{ steps.plan.outputs.board }}
       storage: ${{ steps.plan.outputs.storage }}
       rescue: ${{ steps.plan.outputs.rescue }}
     steps:
       - &checkout
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
       - name: Select trials and independent suites
         id: plan
         env:
@@ -77,11 +77,7 @@ jobs:
             bash .github/ci/guest-plan.sh
             SELECTION=$(cat "$RUNNER_TEMP/selection.json")
           fi
-          jq -r '
-            .rescue = (.suites | index("rescue") != null)
-            | .suites -= ["rescue"]
-            | to_entries[] | "\(.key)=\(.value|tojson)"
-          ' <<< "$SELECTION" >> "$GITHUB_OUTPUT"
+          jq -r -f .github/ci/guest-matrix.jq <<< "$SELECTION" >> "$GITHUB_OUTPUT"
 
   rescue:
     needs: plan
@@ -117,7 +113,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: e2e-${{ env.SUITE || env.E2E_PROFILE }}-${{ github.run_id }}-${{ github.run_attempt }}
+          name: e2e-${{ env.E2E_PROFILE || env.SUITE }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ env.OPENLEPUS_E2E_EVIDENCE }}/failure-*.json
           if-no-files-found: ignore
           retention-days: 3
@@ -277,7 +273,7 @@ jobs:
       - name: Restore the independent client kernel
         if: matrix.profile != 'hardware' && !inputs.clean_kernel
         id: peer-kernel
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           key: *kernel-key
           path: *kernel-path
@@ -293,15 +289,16 @@ jobs:
       - *e2e-evidence
 
   guest:
+    name: guest (${{ matrix.name }})
     needs: [plan, userspace, kernel]
     if: ${{ !inputs.bpi_r3_rescue }}
     strategy:
       fail-fast: false
-      matrix:
-        suite: ${{ fromJSON(needs.plan.outputs.suites) }}
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     env:
       ARM64_TARGET: guest-files
       SUITE: ${{ matrix.suite }}
+      E2E_PROFILE: ${{ matrix.name }}
       MODE: ${{ needs.plan.outputs.mode }}
       OPENLEPUS_RESCUE_FIRMWARE: *rescue-firmware
     runs-on: *runner
@@ -328,18 +325,82 @@ jobs:
       - *alpine-packages
       - *restore-userspace
       - uses: ./.github/actions/arm64-inputs
-        if: contains(fromJSON('["efi","boot","install","media","media-checks","all"]'), matrix.suite)
+        if: matrix.efi || matrix.factory
         with:
           profile: efi
-      - name: Run ${{ matrix.suite }} checks (${{ needs.plan.outputs.mode }})
+      - name: Package the guest root
+        run: bash .github/ci/guest-root.sh
+      - name: Check the wired device before creating the reference lab
+        if: matrix.device
+        run: |
+          moon run tools/image.mbtx -- device
+          OPENLEPUS_HTTPS_CAPTURE=both PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH" moon run tools/e2e.mbtx -- embedded-lan
+      - name: Package the isolated lab
+        run: moon run tools/image.mbtx -- lab
+      - name: Check scoped service restarts
+        if: matrix.device
+        run: PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH" moon run tools/e2e.mbtx -- service-restart
+      - name: Trace the first wired HTTPS request
+        if: matrix.https
         env:
-          HTTPS_BOOTS: ${{ inputs.https_boots > 0 && inputs.https_boots || 2 }}
-          COMPATIBILITY: ${{ inputs.compatibility || false }}
+          OPENLEPUS_HTTPS_BOOTS: ${{ inputs.https_boots > 0 && inputs.https_boots || 2 }}
+          OPENLEPUS_HTTPS_CAPTURE: both
+        run: PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH" moon run tools/e2e.mbtx -- wired-https
+      - name: Check netlink, routing and DHCP transport
+        if: matrix.routing
+        run: bash .github/ci/guest-network.sh
+      - name: Check clock correction
+        if: matrix.native
+        run: |
+          moon run tools/build.mbtx -- arm64 ntp
+          moon run tools/run.mbtx -- ntp
+      - name: Verify third-party clients
+        if: matrix.native && inputs.compatibility
+        run: PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH" moon -C tests/compatibility test clients --deny-warn
+      - name: Verify LAN services and recovery
+        if: matrix.smoke || matrix.native || matrix.services
+        env:
           STORAGE: ${{ needs.plan.outputs.storage }}
-        run: bash .github/ci/guest-run.sh "$SUITE"
+          SMOKE: ${{ matrix.smoke || false }}
+          NATIVE: ${{ matrix.native || false }}
+          SERVICES: ${{ matrix.services || false }}
+        run: bash .github/ci/lan.sh
+      - name: Probe the portable Linux service
+        if: matrix.services
+        run: moon run tools/run.mbtx -- probe linux
+      - name: Verify EFI startup and signed upgrades
+        if: matrix.efi
+        env:
+          PROFILE: ${{ matrix.profile || 'all' }}
+        run: bash .github/ci/installed.sh --efi "$PROFILE"
+      - name: Prepare direct boot media
+        if: matrix.factory
+        run: moon run tools/image.mbtx -- factory --direct
+      - name: Prepare the standard update
+        if: matrix.boot || matrix.media
+        run: moon run tools/image.mbtx -- update test-2 --direct
+      - name: Check direct boot, updates and radio recovery
+        if: matrix.boot
+        run: bash .github/ci/guest-boot.sh
+      - name: Exercise offline media
+        if: matrix.media
+        env:
+          MEDIA: ${{ matrix.media }}
+        run: |
+          moon run tools/firmware.mbtx -- rescue --media-test
+          PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH" moon run tools/e2e.mbtx -- "$MEDIA"
+      - name: Compare Linux and Rescue service probes
+        if: matrix.probe
+        run: |
+          moon run tools/build.mbtx -- arm64 media-probe
+          PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH" moon run tools/e2e.mbtx -- media-probe
+          moon run tools/run.mbtx -- probe rescue
+      - name: Install and repair through EFI Web Rescue
+        if: matrix.install
+        run: bash .github/ci/guest-install.sh
       - *e2e-evidence
       - name: Retain guest serial output on failure
-        if: failure() && (matrix.suite == 'network' || matrix.suite == 'all')
+        if: failure() && matrix.routing
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: guest-serial-${{ github.run_id }}-${{ github.run_attempt }}
@@ -347,7 +408,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
       - name: Retain isolated NTP guest evidence
-        if: always() && (matrix.suite == 'native' || matrix.suite == 'all')
+        if: always() && matrix.native
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ntp-guest-${{ github.run_id }}-${{ github.run_attempt }}
