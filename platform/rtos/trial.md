@@ -1,4 +1,4 @@
-# Return to Safeboot on disposable media
+# Return to Safeboot during an ESP32 trial
 
 This STA experiment keeps the [4 MiB partition table](esp32/safeboot.csv).
 The factory application occupies 832 KiB at `0x10000`. The **only** OTA
@@ -76,5 +76,59 @@ Omit `--timeout` to skip the five-minute case.
 The tests cover cold reset, a surviving OTA sector, a torn record, missing
 OpenETH, corrupt images, rejected and accepted POSTs, persistent confirmation
 and interrupted confirmation. OpenETH failure exercises recovery after a
-network startup failure. Physical Wi-Fi association, the original C2
-bootloader and Safeboot UI, flash timing and real power loss remain untested.
+network startup failure. These guest tests cannot verify Wi-Fi association, the C2
+bootloader, the Safeboot UI, flash timing or physical power loss.
+
+## Physical STA trial
+
+This opt-in build targets one 26 MHz ESP32-C2 with the verified recovery
+image above. It disables Web confirmation. The timer runs even if there
+is no usable station profile. There is no AP fallback, local DHCP or DNS
+server, or physical relay control. Use an isolated network. The HTTP
+interface has no authentication.
+
+The [settings reader](esp32/main/saved_sta.c) mounts the 320 KiB volume
+read-only and checks the 4096-byte Tasmota 16.1.0 settings file, CRC,
+layout version 5 and active slot. Only the selected WPA2 personal profile
+goes to the RAM-only Wi-Fi driver. The adapter clears its scratch space.
+The driver scans for the saved network, uses HT20 and retries after
+disconnect. The station gets its address by DHCP. Static addresses,
+WPA3-only networks and other settings layouts are outside this trial.
+
+Build the pages as above. For this run use ESP-IDF v5.5.5 with
+riscv32-esp-elf esp-14.2.0_20260121 and a fresh build directory.
+
+```sh
+git clone --depth 1 --branch v2.11.2 https://github.com/littlefs-project/littlefs.git .local/littlefs
+b=.local/idf-c2
+cmake -S platform/rtos/esp32 -B "$b" -G Ninja -DIDF_TARGET=esp32c2 \
+  -DSDKCONFIG="$PWD/$b/sdkconfig" -DVARIANT=STA \
+  -DPYTHON="$(which python)" -DPYTHON_DEPS_CHECKED=1 \
+  -DSDKCONFIG_DEFAULTS="sdkconfig.defaults;trial.defaults;xtal26.defaults" \
+  -Dpages="$OPENLEPUS_BUILD_DIR/pages" -DTRIAL_LITTLEFS="$PWD/.local/littlefs"
+ninja -C "$b" -j7 app0-only
+python -m esp_idf_size --format csv "$b/plug.map"
+```
+
+The exported application including the compressed dashboard occupied
+630,464 bytes of the 2,880 KiB slot. Static D/IRAM was 92,748 bytes,
+including 63,968 bytes of code. The physical 8-bit heap held 166,192
+bytes. The startup minimum was 94,556 bytes free and the ready sample
+was 96,252 bytes free. These samples precede and start the local minimum
+monitor respectively. Ready does not imply a DHCP lease.
+
+The browser displayed live station traffic, the lease, system information
+and heap measurements. The C2 nano printf build needs explicit decimal
+conversion of 64-bit counters and timestamps for valid JSON. Testing the
+C3 guest alone did not reveal this failure.
+
+With a browser open and an independent HTTP probe every five seconds,
+46 samples between 35 and 270 seconds of uptime had a median of 86,880
+bytes free. The minimum since ready was 66,572 bytes. The last response
+reported 300.723 seconds of uptime. The original Safeboot page was
+reachable about five seconds later without a confirmation or manual reset.
+
+After a separate restoration, the bootloader and table, full Safeboot
+partition and original main image matched their reference hashes. The
+relay reported off. This check excludes mutable data such as NVS, where
+earlier diagnostic builds recorded numeric station failure codes.

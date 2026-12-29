@@ -92,3 +92,16 @@ if(CONFIG_PARTITION_TABLE_CUSTOM)
   target_compile_definitions(${COMPONENT_LIB} PRIVATE SAFEBOOT_TRIAL)
   target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=esp_flash_read")
 endif()
+
+set(TRIAL_LITTLEFS "" CACHE PATH "Optional read-only littlefs sources for the C2 STA trial")
+if(TRIAL_LITTLEFS)
+  if(NOT CONFIG_PARTITION_TABLE_CUSTOM OR NOT IDF_TARGET STREQUAL "esp32c2" OR
+     NOT CONFIG_XTAL_FREQ_26)
+    message(FATAL_ERROR "Saved STA trial requires the 26 MHz C2 Safeboot profile")
+  endif()
+  target_sources(${COMPONENT_LIB} PRIVATE saved_sta.c
+    "${TRIAL_LITTLEFS}/lfs.c" "${TRIAL_LITTLEFS}/lfs_util.c")
+  target_include_directories(${COMPONENT_LIB} PRIVATE "${TRIAL_LITTLEFS}")
+  target_compile_definitions(${COMPONENT_LIB} PRIVATE TRIAL_SAVED_STA LFS_READONLY
+    LFS_NO_DEBUG LFS_NO_WARN LFS_NO_ERROR)
+endif()
