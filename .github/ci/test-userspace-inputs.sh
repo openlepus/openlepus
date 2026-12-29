@@ -39,6 +39,7 @@ check libs/model/ipv4.mbt both
 check apps/dashboard/moon.mod both
 check moon.work both
 check tools/install-moonbit.sh both
+check tools/apt/llvm.sources both
 check apps/rescue/server/main.mbt none
 check platform/efi/rescue/network.c none
 check docs/development.md none

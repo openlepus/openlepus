@@ -2,7 +2,7 @@
 set -euo pipefail
 work="$RUNNER_TEMP/host-plan"
 cache="$RUNNER_TEMP/host-debs"
-apt=(bash .github/ci/ubuntu-apt.sh)
+apt=(bash .github/ci/ubuntu-apt.sh -o "Dir::Etc::sourceparts=$PWD/tools/apt")
 if [[ $1 == plan ]]; then
   mkdir -p "$work"
   packages=()
@@ -29,8 +29,8 @@ if [[ $1 == plan ]]; then
     *) exit 1 ;;
   esac
   for tool in clang clang++ ld.lld llvm-{ar,nm,objcopy,objdump,readelf,strip,extract} llc; do
-    if [[ $PROFILE == board || ! -x "/usr/lib/llvm-18/bin/$tool" ]]; then
-      packages+=(clang-18 lld-18 llvm-18)
+    if [[ $PROFILE == board || ! -x "/usr/lib/llvm-23/bin/$tool" ]]; then
+      packages+=(clang-23 lld-23 llvm-23)
       break
     fi
   done

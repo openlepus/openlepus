@@ -4,7 +4,7 @@
 set -euo pipefail
 common=(moon.work ':(glob)**/moon.mod' ':(glob)**/moon.mod.json'
         tools/driver.mbtx tools/install-moonbit.sh
-        tools/ubuntu-packages.sh .github/actions/setup-moonbit .github/ci/userspace-inputs.sh)
+        tools/ubuntu-packages.sh tools/apt/llvm.sources .github/actions/setup-moonbit .github/ci/userspace-inputs.sh)
 digest() {
   {
     git ls-files --stage -z -- "${common[@]}"

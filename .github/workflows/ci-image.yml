@@ -10,6 +10,7 @@ on:
       - 'platform/linux/lab.packages'
       - 'tools/alpine-packages.sh'
       - 'tools/ubuntu-packages.sh'
+      - 'tools/apt/llvm.sources'
       - 'tools/build.mbtx'
       - '.github/workflows/ci-image.yml'
       - 'tools/install-moonbit.sh'
@@ -30,6 +31,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/ci-image/tools" "$RUNNER_TEMP/ci-image/platform/linux"
           cp .github/ci/Dockerfile "$RUNNER_TEMP/ci-image/"
+          cp -r tools/apt "$RUNNER_TEMP/ci-image/tools/"
           cp tools/{install-moonbit,ubuntu-packages,alpine-packages}.sh "$RUNNER_TEMP/ci-image/tools/"
           cp platform/linux/lab.packages "$RUNNER_TEMP/ci-image/platform/linux/"
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1

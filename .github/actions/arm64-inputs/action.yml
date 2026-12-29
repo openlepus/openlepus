@@ -12,7 +12,7 @@ runs:
       env:
         PROFILE: ${{ inputs.profile }}
         ACTION: ${{ hashFiles('.github/actions/arm64-inputs/action.yml') }}
-        RECIPE: ${{ inputs.profile == 'alpine' && hashFiles('tools/alpine-packages.sh', 'platform/linux/lab.packages') || hashFiles('tools/ubuntu-packages.sh') }}
+        RECIPE: ${{ inputs.profile == 'alpine' && hashFiles('tools/alpine-packages.sh', 'platform/linux/lab.packages') || hashFiles('tools/ubuntu-packages.sh', 'tools/apt/llvm.sources') }}
       run: |
         case "$PROFILE" in
           sysroot|efi) distro=ubuntu26 ;;

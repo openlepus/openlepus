@@ -1,5 +1,7 @@
 **
 !tools/
+!tools/apt/
+!tools/apt/llvm.sources
 !tools/install-moonbit.sh
 !tools/ubuntu-packages.sh
 !tools/alpine-packages.sh
