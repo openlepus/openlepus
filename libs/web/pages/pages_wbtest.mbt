@@ -388,14 +388,26 @@ test "plug compositions include only supported interfaces and service panels" {
     fn has(id : String) {
       html.contains(" id=\"\{id}\"")
     }
+    assert_true(html.contains("Smart plug · OpenLepus Router"))
+    assert_true(html.contains("智能插座"))
+    for
+      id in [
+        "ssid", "signal", "channel", "auth", "server", "resolver", "lease-time",
+        "lease-left",
+      ] {
+      assert_eq(has(id), mode is Station)
+    }
     assert_eq(has("lan-ip"), mode is Lab)
     assert_eq(has("wan-ip"), mode is (Station | Lab))
     assert_eq(has("ap-ip"), mode is Setup)
     assert_eq(has("client"), mode is (Station | Lab))
-    for id in ["pool", "leases", "record", "answers", "mdns"] {
+    for id in ["pool", "leases", "record", "answers"] {
       assert_eq(has(id), mode is (Setup | Lab))
     }
-    for id in ["processor", "power-panel", "bar", "traffic-plot", "management"] {
+    for
+      id in [
+        "mdns", "processor", "power-panel", "bar", "traffic-plot", "management",
+      ] {
       assert_true(has(id))
     }
     assert_false(has("hostname"))

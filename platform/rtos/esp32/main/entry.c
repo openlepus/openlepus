@@ -36,6 +36,9 @@ static void stats(const char *phase) {
 // One event-loop writer per physical interface. The device task samples
 // both directions together. Guest fixtures count IP bytes outside OpenETH.
 static esp_netif_t *iface;
+#if CONFIG_IDF_TARGET_ESP32C2
+esp_netif_t *management_netif(void) { return iface; }
+#endif
 static portMUX_TYPE lock = portMUX_INITIALIZER_UNLOCKED;
 static uint64_t rx[3], tx[3];
 void link_bytes(int link, int outgoing, unsigned size) {
@@ -376,9 +379,16 @@ void meter_publish(int enabled, int fresh, int mv, int ma, int mw, int mwh,
            discovery, enabled, fresh, mv, ma, mw, mwh);
 }
 
+#ifdef LAB_STA
+extern const char *station_json(esp_netif_t *iface, uint32_t ip);
+#endif
 void snapshot_hardware(int leases, int answers, int wan_up) {
   esp_netif_ip_info_t ip = {0};
   esp_netif_get_ip_info(iface, &ip);
+  const char *station = "";
+#ifdef LAB_STA
+  station = station_json(iface, ip.ip.addr);
+#endif
   uint64_t r[3], t[3];
   portENTER_CRITICAL(&lock);
   memcpy(r, rx, sizeof(r));
@@ -396,7 +406,7 @@ void snapshot_hardware(int leases, int answers, int wan_up) {
   const int64_t ms = clock_ms();
   int n = snprintf(
       input, sizeof(input),
-      "{%s\"chip\":\"%s\",\"arch\":\"" CONFIG_IDF_TARGET_ARCH
+      "{%s%s\"chip\":\"%s\",\"arch\":\"" CONFIG_IDF_TARGET_ARCH
       "\",\"guest\":%s,\"profile\":%d,"
       "\"guarded\":%d,\"cores\":%u,\"cpu_hz\":%d,\"flash_bytes\":%u,"
       "\"heap_bytes\":%u,\"free_bytes\":%u,\"low_bytes\":%u,"
@@ -407,7 +417,7 @@ void snapshot_hardware(int leases, int answers, int wan_up) {
       "\"ip\":\"" IPSTR "\",\"gateway\":\"" IPSTR "\","
       "\"rx\":[%s,%s,%s],\"tx\":[%s,%s,%s],"
       "\"leases\":%d,\"answers\":%d,\"wan\":%d}",
-      meter_json, model, guest() ? "true" : "false", profile(), guarded_power(), (unsigned)chip.cores,
+      meter_json, station, model, guest() ? "true" : "false", profile(), guarded_power(), (unsigned)chip.cores,
       esp_clk_cpu_freq(), (unsigned)flash,
       (unsigned)heap_caps_get_total_size(MALLOC_CAP_8BIT),
       (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),

@@ -254,14 +254,18 @@ their reference hashes. The restored relay reported off.
 
 ## Local discovery and meter trial
 
-The C2 setup adapter binds UDP 5353 to the AP and uses the shared
-[mDNS responder](../../libs/model/service/dns/mdns.mbt) to probe and
-announce the IPv4 address of `plug.local`. It only accepts queries from
-the setup pool. A client with several addresses on one interface may
-need to select the leased source address for its multicast query.
-STA and the virtual router do not advertise this name.
+The [physical adapter](esp32/main/wifi.c) binds UDP 5353 to the sole
+Wi-Fi interface and uses the shared [mDNS responder](../../libs/model/service/dns/mdns.mbt)
+to probe and announce the current IPv4 address of `plug.local`.
+The AP accepts queries from the setup pool. STA accepts other unicast
+hosts on its current subnet. A client with several addresses on one
+interface may need to select the leased source for multicast.
+The device samples link addressing every 500 ms and closes the old socket
+when it observes loss or replacement of the address. It probes again
+after joining the new group. A conflicting name stops advertisements.
+The C3 guest does not claim this name.
 
-The guarded setup trial uses UART1 at 4800 8N1 on the verified board
+The guarded STA and setup trials use UART1 at 4800 8N1 on the verified board
 (TX GPIO18, RX GPIO10). Every 500 ms the device requests a BL0942 frame.
 The [decoder](../../libs/model/plug/meter.mbt) checks the header and checksum
 and uses the board's voltage, current and power divisors of 15187, 251213
@@ -291,3 +295,25 @@ profile. SETUP shows AP traffic, STA shows the uplink and the router
 fixture includes both ports. The browser keeps at most 61 electrical
 samples over 60 seconds. Switching languages preserves the page session.
 A second tab can read relay state without reserving another event stream.
+
+## Station discovery and metering
+
+The unconfirmed C2 station image (663,872 bytes, static D/IRAM 97,080
+bytes) joined an existing Wi-Fi network. Three multicast queries resolved
+`plug.local`. A client loaded the compressed dashboard at the resolved
+address with the hostname in the Host header. The workstation browser
+used the address directly because local multicast resolution was disabled.
+The unloaded relay switched and the meter reported zero power at rest.
+
+The 8-bit heap held 161,872 bytes with 90,192 bytes free at ready. Across
+216 samples from seconds 60 through 299, median free space was 78,660
+bytes and the median largest block was 73,728 bytes. The low since ready
+was 62,236 bytes. Factory recovery was reachable 308 seconds after upload.
+The restored boot, recovery and application images matched their backups.
+
+The subsequent station dashboard reads the current AP and DHCP client
+state. The remaining lease is an estimate from the stack's lease timer.
+The revised C2 image uses 666,000 bytes and 97,400 bytes of static D/IRAM.
+The QEMU OpenETH client obtained a 24-hour lease. Missing radio readings
+remain blank (—). Live radio fields and heap for this revision still need
+a physical trial. SETUP and STA remain separate builds.

@@ -73,6 +73,7 @@ fn Dashboard::content(self : Dashboard) -> View {
   let controls = []
   for card in self.cards {
     match card {
+      Clients if self.mode is Some(Station) => network.push(self.dhcp_panel())
       Diagnostics | Dns | Clients => details.push(self.render_card(card))
       Throughput | Interface(Wan) => network.push(self.render_card(card))
       Interface(Lan) => {
@@ -146,9 +147,7 @@ fn Dashboard::status_bar(self : Dashboard) -> View {
     attrs=[Class("heading"), Id(Status), DataState("loading")],
     [
       el(Div, attrs=[Class("ui-split-row"), Inline(@design.split_row)], [
-        el(H1, [
-          Text(lang.text(if self.router { NetworkOverview } else { Overview })),
-        ]),
+        el(H1, [Text(self.overview_title())]),
         div("feed", [
           el(Span, attrs=[Id(Live)], [Text(lang.text(Live))]),
           el(Span, attrs=[Id(Updated)], []),
@@ -178,4 +177,13 @@ fn Dashboard::status_bar(self : Dashboard) -> View {
       },
     ],
   )
+}
+
+///|
+fn Dashboard::overview_title(self : Dashboard) -> String {
+  if self.mode is Some(_) {
+    self.label("Smart plug", "智能插座")
+  } else {
+    self.lang.text(if self.router { NetworkOverview } else { Overview })
+  }
 }

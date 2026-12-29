@@ -31,11 +31,25 @@ fn Dashboard::power_panel(self : Dashboard) -> View {
 ///|
 fn Dashboard::link_panel(self : Dashboard) -> View {
   plug_panel(
-    self.label("Network", "网络"),
+    if self.mode is Some(Station) {
+      self.label("Wi-Fi connection", "无线连接")
+    } else {
+      self.label("Network", "网络")
+    },
     "wifi",
     [
       (self.label("Interface", "接口"), "iface"),
       (self.label("Profile", "工作模式"), "profile"),
+      ..if self.mode is Some(Station) {
+        [
+          ("SSID", "ssid"),
+          (self.label("Signal", "信号强度"), "signal"),
+          (self.label("Channel", "信道"), "channel"),
+          (self.label("AP security", "热点认证方式"), "auth"),
+        ]
+      } else {
+        []
+      },
       ..if self.mode is Some(Setup) {
         [
           (self.label("AP address", "AP 地址"), "ap-ip"),
@@ -62,11 +76,21 @@ fn Dashboard::diagnostic_panel(self : Dashboard) -> View {
 
 ///|
 fn Dashboard::dns_panel(self : Dashboard) -> View {
-  plug_panel(self.label("DNS service", "DNS 服务"), "globe", [
-    (self.label("Local record", "本地记录"), "record"),
-    (self.label("Replies generated", "已生成应答"), "answers"),
-    ("mDNS", "mdns"),
-  ])
+  plug_panel(
+    self.label("DNS service", "DNS 服务"),
+    "globe",
+    [
+      ..if self.mode is Some(Setup | Lab) {
+        [
+          (self.label("Local record", "本地记录"), "record"),
+          (self.label("Replies generated", "已生成应答"), "answers"),
+        ]
+      } else {
+        []
+      },
+      ("mDNS", "mdns"),
+    ],
+  )
 }
 
 ///|
@@ -79,8 +103,23 @@ fn Dashboard::dhcp_panel(self : Dashboard) -> View {
     },
     "monitor",
     [
+      ..if self.mode is Some(Station) {
+        [
+          (self.label("IPv4 address", "IPv4 地址"), "management"),
+          (self.label("Gateway", "网关"), "gateway"),
+          ("DNS", "resolver"),
+          (self.label("DHCP server", "DHCP 服务器"), "server"),
+          (self.label("Lease duration", "租期"), "lease-time"),
+          (
+            self.label("Time left (est.)", "剩余租期（约）"),
+            "lease-left",
+          ),
+        ]
+      } else {
+        []
+      },
       ..if self.mode is Some(Station | Lab) {
-        [(self.label("Client", "客户端"), "client")]
+        [(self.label("Status", "状态"), "client")]
       } else {
         []
       },
@@ -99,6 +138,8 @@ fn Dashboard::dhcp_panel(self : Dashboard) -> View {
 ///|
 fn plug_styles() -> String {
   (
+    #|.network>.ui-settings-panel{padding:16px 0;border-top:1px solid var(--border)}
+    #|#ssid{unicode-bidi:plaintext;white-space:pre-wrap}
     #|.network>.ui-port:only-of-type,.network>.ui-port:last-child:nth-child(2){grid-column:1/-1}
     #|.controls:has(.relay)>.ui-settings-panel{padding:16px 0}
     #|.controls:has(.relay)>.ui-settings-panel>dl{margin:12px 0 0}

@@ -4,7 +4,8 @@ test "only the lab combines uplink, downstream services and forwarding" {
     for profile in [-1, 0, 1, 2, 3] {
       for link in [0, 1, 2, 3] {
         let allowed = match (profile, guest, link) {
-          (0, _, 2) => [68]
+          (0, false, 2) => [68, 5353]
+          (0, true, 2) => [68]
           (1, false, 1) => [53, 67, 5353]
           (1, true, 1) => [53, 67]
           (2, true, 1) => [0, 53, 67]
@@ -19,5 +20,18 @@ test "only the lab combines uplink, downstream services and forwarding" {
         }
       }
     }
+  }
+}
+
+///|
+test "station discovery needs an address and a local unicast peer" {
+  let station = 0xc0000201U
+  let mask = 0xffffff00U
+  let peer = 0xc0000202U
+  assert_true(@plug.station_peer(peer, station, mask))
+  assert_false(@plug.station_peer(peer, 0U, mask))
+  assert_false(@plug.station_peer(peer, station, 0U))
+  for src in [station, 0xc0000302U, 0xc0000200U, 0xc00002ffU, 0xe00000fbU] {
+    assert_false(@plug.station_peer(src, station, mask))
   }
 }
