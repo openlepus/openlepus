@@ -1,16 +1,13 @@
 # ESP32-C2 smart plug on FreeRTOS
 
-This second hardware target is experimental. The
-[Linux router](../../docs/platforms.md) remains the release target. The old
-five-port switch guest and its VLAN management and flash scenarios are retired.
-The [portable switching tests](../../libs/model/switching/) remain independent.
+OpenLepus supports the ESP32-C2 smart plug running FreeRTOS. Station, setup AP and simultaneous AP and station modes have been tested on a physical plug. The [Linux router](../../docs/platforms.md) remains the v0.0.1 release target.
 
 **Do not install these images.** The default build uses a disposable 4 MiB layout with
 its own bootloader and partition table. It does not preserve a plug's original
 firmware, calibration data or recovery partitions. The default relay is simulated. The [guarded power trial](trial.md#guarded-power-trial)
 uses a separate, board-specific build.
 The default build has no authenticated management, credential enrollment or production updater.
-The [Safeboot experiment](trial.md) separates disposable QEMU media from a
+The [Safeboot guide](trial.md) separates disposable QEMU media from a
 [physical STA trial](trial.md#physical-sta-trial), an isolated
 [setup AP trial](trial.md#physical-setup-ap-trial) and a guarded
 [APSTA trial](trial.md#simultaneous-ap-and-station-trial) on one verified plug.
@@ -21,11 +18,11 @@ The [Safeboot experiment](trial.md) separates disposable QEMU media from a
 | --- | --- | --- |
 | STA (default) | Station with ESP-IDF DHCP client. Connect only with a saved SSID. The C2 advertises plug.local via IPv4 mDNS after acquiring an address. | No AP fallback, DHCP server, DNS server, packet fixture or forwarding. |
 | SETUP | AP only. OpenLepus leases 192.0.2.100–103 for 60 seconds and answers openlepus.plug at 192.0.2.1. The physical AP also claims plug.local via IPv4 mDNS. | No default gateway option, station, uplink or forwarding. |
-| APSTA | Guarded C2 trial only. STA obtains an upstream lease and publishes plug.local. The AP provides its own DHCP pool and local DNS. | Default forwarding is limited to the UDP echo peer. The [Internet trial](trial.md#guarded-internet-trial) explicitly replaces that path with public IPv4 TCP and UDP. No static port mapping. |
+| APSTA | Guarded C2 trial only. STA obtains an upstream lease and publishes plug.local. The AP serves DHCPv4 and local DNS. Only the Internet trial also forwards DNS queries upstream over UDP. | Default forwarding is limited to the UDP echo peer. The [Internet trial](trial.md#guarded-internet-trial) explicitly replaces that path with public IPv4 TCP and UDP. No static port mapping. |
 | ROUTER | C3 guest fixture only. Two virtual links, OpenLepus WAN DHCP client and a 16-entry lwIP NAPT table. | No Wi-Fi routing. Only test UDP and TCP handshake traffic to a fixed peer while the test lease is valid. |
 
-The [device loop](esp32/main/device.mbt) owns the mock relay and its monotonic
-cycle timer. It checks the [proved policy](../../libs/model/plug/policy.mbt)
+The [device loop](esp32/main/device.mbt) owns relay state and the simulated relay’s
+monotonic cycle timer. It checks the [proved policy](../../libs/model/plug/policy.mbt)
 before starting services. The [physical Wi-Fi pump](esp32/main/wifi.mbt)
 shares mDNS and guarded BL0942 sampling across STA, SETUP and APSTA. A mode change requires a fresh build and boot.
 The [setup adapter](esp32/main/ap.c) requires WPA2 AP credentials,
@@ -37,12 +34,12 @@ interface identity and socket binding. It does not cover drivers or packet I/O.
 
 [HTTP](esp32/main/http.mbt) uses moonhttp with a 1536-byte input limit, one
 ordinary connection at a time, bodyless requests and one SSE subscriber. The
-browser runs the embedded [Wasm-GC client](esp32/main/ui.mbt). Disconnecting
+browser runs the [MoonBit JS dashboard](../../apps/dashboard/plug/). Disconnecting
 the browser does not stop a cycle. Use only an isolated lab.
 
 The page follows the browser language (Chinese or English). It reads
-`GET /hardware` once a second independently of the relay stream. The
-profile number is 0 for STA, 1 for SETUP, 2 for ROUTER and 3 for APSTA. CPU frequency
+`GET /hardware` independently of the relay stream. The next poll starts one second after the previous poll finishes.
+The profile number is 0 for STA, 1 for SETUP, 2 for ROUTER and 3 for APSTA. CPU frequency
 is in Hz and uptime in seconds. Flash size zero means unavailable. The
 8-bit heap counters report bytes, including minimum free space since ready
 and the largest free block. QEMU reports the simulated CPU and virtual flash
@@ -50,9 +47,10 @@ with the C2 heap budget. These values do not describe a physical plug.
 
 The [shared dashboard renderer](../../libs/web/pages/page.mbt) generates
 the network view, system information and styles for both devices. The
-[plug adapter](../../apps/dashboard/plug/) uses the embedded Wasm-GC relay controller
-and keeps at most 61 samples in the browser. Static responses use prebuilt
-gzip streams. Use `curl --compressed` for those files. Clients that explicitly
+plug dashboard uses the embedded [Wasm-GC relay controller](esp32/main/ui.mbt)
+and keeps up to 61 metering samples over 60 seconds and 31 traffic samples over 30 seconds.
+Static responses use prebuilt gzip streams.
+Use `curl --compressed` for those files. Clients that explicitly
 exclude gzip receive 406. JSON and events remain uncompressed.
 
 The chip model and core count come from ESP-IDF chip information. Architecture,
@@ -79,7 +77,7 @@ not install a gateway or resolver on that link.
 
 LAN shows the DHCP server and active lease count. WLAN AP identifies a
 wireless LAN, while the guest labels its simulated link as virtual. The
-[lease list](../../libs/web/pages/network.mbt) and its
+[lease list](../../libs/web/pages/) and its
 [row renderer](../../apps/dashboard/components/leases.mbt) are shared
 with the Linux dashboard. A lease is not an association or reachability
 check.
@@ -121,8 +119,8 @@ wc -c "$b/plug.bin"
 ```
 
 Use distinct directories per variant. For C2 select c2 and stop after sizing.
-Regenerate the pages after editing shared components. The six embedded
-resources (HTML, CSS, JS, Wasm, icons and logo) occupy 22,948 compressed
+Regenerate the pages after editing shared components. In the reference builds below, the six embedded
+resources (HTML, CSS, JS, Wasm, icons and logo) occupied 22,948 compressed
 bytes, down from 66,263 bytes before compression. Static D/IRAM includes IRAM code.
 These figures exclude runtime allocations and the application size excludes
 the bootloader and partitions.

@@ -22,7 +22,7 @@ pub fn unregister(fd : Int32) -> Unit {
 }
 
 ///|
-/// Linux publishes a bounded lock record. FreeBSD observes the interface.
+/// Linux publishes a bounded lock record.
 /// Compare the exact bytes without accepting a prefix of an oversized record.
 fn same_binding(expected : Bytes, observed : Bytes) -> Bool {
   observed.length() <= 15 && expected == observed

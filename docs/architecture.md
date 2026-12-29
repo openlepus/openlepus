@@ -2,9 +2,9 @@
 
 OpenLepus shares MoonBit services across targets. The build selects the application entry points and platform adapters for each image. The [design FAQ](../README.md#design-faq) explains the service and compiler choices. The [platform table](platforms.md) lists which operations each image exposes.
 
-![The Web UI and optional commands use shared services. Services use portable rules and protocols. Platform adapters supply I/O on Linux, UEFI, U-Boot, FreeBSD and ESP32-C2.](diagrams/architecture-en.svg)
+![The router, Web Rescue and IoT smart plug run their own network services and share a portable MoonBit core.](diagrams/architecture-en.svg)
 
-The [ESP32-C2 plug](../platform/rtos/) runs a smaller FreeRTOS profile. Its MoonBit Native loop owns the mock relay and polls bounded events. A Wasm-GC page observes the device over HTTP and SSE. Setup uses the portable DHCPv4 and DNS rules. Only the C3 guest lab can combine uplink and downstream roles.
+The [ESP32-C2 plug](../platform/rtos/) runs a smaller FreeRTOS profile. Its MoonBit Native loop controls the relay (simulated by default) and polls bounded events. The [MoonBit JS dashboard](../apps/dashboard/plug/) polls device information over HTTP and receives relay updates over SSE. Its [Wasm-GC controller](../platform/rtos/esp32/main/ui.mbt) tracks relay state and pending commands. Setup uses the portable DHCPv4 and DNS rules. The [guarded APSTA profile](../platform/rtos/trial.md#simultaneous-ap-and-station-trial) connects to an upstream Wi-Fi network while serving clients on a separate access point.
 
 ## Presentation
 
@@ -14,15 +14,13 @@ Views subscribe to snapshots and changes. Reconnecting refreshes the view withou
 
 ## Application services
 
-| Service | Responsibility | Shared code |
+| Linux service | Responsibility | Shared code |
 | --- | --- | --- |
 | manager | Handle management requests and publish device state | [Management](../apps/manager/management/) |
 | Network controller | Apply network settings, observe connectivity and roll back unconfirmed changes | [Router](../services/router/) and [trial rules](../libs/model/service/trial.mbt) |
 | dhcpd | Assign and renew IPv4 leases | [DHCP worker](../apps/daemons/internal/dhcp_worker/) |
-| dnsd | Resolve local names and forward queries when configured | [DNS server](../apps/daemons/dnsd/server/) |
+| dnsd | Resolve local names, forward queries and optionally advertise the router over mDNS | [DNS server](../apps/daemons/dnsd/server/) |
 | httpd | Serve the dashboard and relay management requests | [HTTP exchange and proxy](../apps/daemons/httpd/) |
-
-Linux and [FreeBSD](../platform/freebsd/) use the same DHCP worker, DNS server, HTTP components and management logic. Each target supplies its own runtime and enables the operations it supports.
 
 ### Linux processes
 
@@ -32,7 +30,9 @@ The wired router and installed virtual device use hard links to one multi-call e
 
 ### Web Rescue
 
-[Web Rescue](../apps/rescue/server/) runs only in UEFI or U-Boot recovery mode. Normal startup and the router dashboard work independently of it. Both firmware targets build the same recovery application with its own HTTP server. The optional UEFI DNS service reuses the portable DNS logic for local answers without upstream forwarding.
+[Web Rescue](../apps/rescue/server/) runs only in UEFI or U-Boot recovery mode. Normal startup and the router dashboard work independently of it. Both firmware targets build the same recovery application with its own HTTP server for diagnostics and progress events. Only [writable builds](firmware.md) include the [installer](../apps/rescue/installer/) for installation and repair.
+
+The [U-Boot build](../tools/firmware.mbtx) serves read-only diagnostics over HTTP at a fixed address. On UEFI, the [firmware event loop](../apps/rescue/server/pump.mbt) can also serve DHCPv4 alone or with either local DNS or mDNS. When its local DNS service starts successfully, Rescue advertises its own address over DHCP and answers `rescue.test` without upstream forwarding. Compact SD uses HTTPS and mDNS for `rescue.local` and omits the DHCP resolver option.
 
 ## Portable core
 

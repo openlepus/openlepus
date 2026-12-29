@@ -316,22 +316,6 @@ fn select(suite : String, options : ArrayView[String]) -> Plan raise {
         ],
       }
     }
-    "freebsd-router" => {
-      guard options is [root] && root.has_prefix("/") else { fail(usage) }
-      return {
-        moon: [
-          [
-            "-C",
-            root + "/tests/e2e/host",
-            "test",
-            "freebsd",
-            "--target",
-            "native",
-            "--deny-warn",
-          ],
-        ],
-      }
-    }
     _ => return plan(cases(suite), options)
   }
 }
@@ -353,10 +337,6 @@ async fn main {
   }
   guard args is [suite, .. options] else { fail(usage) }
 
-  let extra_env : Map[String, String] = Map([])
-  if suite == "freebsd-router" {
-    extra_env["OPENLEPUS_FREEBSD_LAB"] = @env.current_dir().unwrap()
-  }
   let { moon, } = select(suite, options)
   if preview {
     return println(
@@ -378,12 +358,7 @@ async fn main {
       // The compiler, native supervisor and test driver have different PIDs.
       // Cancel their private Linux process group on an outer deadline.
       @async.with_task_group(group => {
-        let child = @process.spawn(
-          group,
-          "setsid",
-          ["moon", ..args],
-          extra_env~,
-        )
+        let child = @process.spawn(group, "setsid", ["moon", ..args])
         let status = {
           errdefer @async.protect_from_cancel(() => {
             ignore(@process.run("kill", ["-TERM", "--", "-\{child.pid}"]))

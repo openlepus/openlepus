@@ -1,4 +1,0 @@
-read pid </run/mpid
-/rescue/kill -9 "$pid"
-/rescue/date +%s
-echo "KILLED Manager $pid"

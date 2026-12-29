@@ -42,11 +42,7 @@ test "browser groups prepare the probe once and distinguish simulated and wired 
 }
 
 ///|
-test "external labs keep their own working directories and unknown suites fail" {
-  assert_eq(
-    select("freebsd-router", ["/repo"]).moon[0][1],
-    "/repo/tests/e2e/host",
-  )
+test "providers use the host runner and unknown suites fail" {
   assert_eq(select("providers", []).moon, [
     host_test(["lan/providers_test.mbt"], []),
   ])
