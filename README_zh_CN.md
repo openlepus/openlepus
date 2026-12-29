@@ -52,11 +52,11 @@ BPI-R3 QEMU 演示在 Linux 启动前进入 Web Rescue。验证镜像使用全�
 
 ## 分层架构
 
-Linux 和 FreeBSD 复用 DHCP、DNS、HTTP 和管理服务代码。构建时按目标平台选择启用的服务。Web Rescue 仅在 UEFI 或 U-Boot 救援模式下运行，正常启动无需 Web Rescue。
+构建时按目标平台选择启用的服务。Web Rescue 仅在 UEFI 或 U-Boot 救援模式下运行，正常启动无需 Web Rescue。
 
-![应用服务和平台无关的协议核心位于 I/O 适配层之上。FreeBSD 和 ESP32-C2 为实验性平台。](docs/diagrams/architecture-zh-CN.svg)
+![应用服务和平台无关的协议核心位于 I/O 适配层之上。](docs/diagrams/architecture-zh-CN.svg)
 
-Sans-I/O 协议处理报文、事件和时间，平台适配器负责 I/O。第二个硬件目标是运行 FreeRTOS 的 [ESP32-C2 智能插座](platform/rtos/)，目前处于实验阶段。FreeBSD 也保留为实验性移植。
+Sans-I/O 协议处理报文、事件和时间，平台适配器负责 I/O。[ESP32-C2 智能插座](platform/rtos/)运行 FreeRTOS，在配网模式下与 Linux 路由器复用 DHCPv4 和 DNS 规则。
 
 [了解架构](docs/architecture.md) · [比较平台能力](docs/platforms.md)
 

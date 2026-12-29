@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 864 764" width="864" height="764" role="img" aria-labelledby="title desc" lang="zh-CN">
   <title id="title">OpenLepus 分层架构</title>
-  <desc id="desc">应用服务复用跨平台协议与设备规则，平台适配器提供 I/O。仅在 UEFI 或 U-Boot 救援模式下运行 Web Rescue。正常启动无需救援服务。FreeBSD 和 ESP32-C2 为实验性平台。救援与路由模式通过 mDNS 发布本地名称。</desc>
+  <desc id="desc">应用服务复用跨平台协议与设备规则，平台适配器提供 I/O。仅在 UEFI 或 U-Boot 救援模式下运行 Web Rescue。正常启动无需救援服务。ESP32-C2 智能插座运行 FreeRTOS。救援与路由模式通过 mDNS 发布本地名称。</desc>
   <style>
     text { font: 15px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, "Source Han Sans CN", "Noto Sans CJK SC", sans-serif; fill: #354963 }
     .heading { font-size: 18px; font-weight: 700; fill: #14243b }
@@ -13,7 +13,6 @@
     .shared-ink { fill: #4539be }
     .linux-ink { fill: #005d61 }
     .rescue-ink { fill: #8b4108 }
-    .badge { fill: white; font-weight: 700; font-size: 14px; text-anchor: middle }
     .link { fill: none; stroke: #536896; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round }
     .card { fill: white; stroke: #b4c6d7 }
     .base { fill: #eff3f9 }
@@ -36,7 +35,6 @@
       .shared-ink { fill: #c1c7ff }
       .linux-ink { fill: #a1f0e3 }
       .rescue-ink { fill: #ffcb8b }
-      .badge { fill: #14243b }
       .link { stroke: #a9bdf7 }
       .card { fill: #192639; stroke: #54657c }
       .base { fill: #1b2535 }
@@ -121,28 +119,22 @@
   <use href="#icon-plug" x="17" y="544" width="20" height="20" class="section-icon tone-rescue" aria-hidden="true"/>
   <text class="heading" x="44" y="560">平台适配层</text>
   <text class="meta" x="847" y="560">网络 I/O · 存储 · 时钟与定时器 · 调度</text>
-  <rect class="card" x="17" y="575" width="158" height="90" rx="8"/>
-  <text class="center label rescue-ink" x="96" y="600">Linux</text>
-  <text class="center" x="96" y="623">套接字 · Netlink</text>
-  <text class="center" x="96" y="650">MoonBit Async</text>
-  <rect class="card" x="185" y="575" width="158" height="90" rx="8"/>
-  <text class="center label rescue-ink" x="264" y="600">UEFI</text>
-  <text class="center" x="264" y="623">SNP · 块设备 I/O</text>
-  <text class="center" x="264" y="650">固件事件</text>
-  <rect class="card" x="353" y="575" width="158" height="90" rx="8"/>
-  <text class="center label rescue-ink" x="432" y="600">U-Boot</text>
-  <text class="center" x="432" y="623">以太网帧</text>
-  <text class="center" x="432" y="650">轮询</text>
-  <rect class="card" x="521" y="575" width="158" height="90" rx="8"/>
-  <text class="center label rescue-ink" x="600" y="600">FreeBSD</text>
-  <text class="center" x="600" y="623">套接字 · kqueue</text>
-  <rect class="rescue-ink" x="540" y="633" width="120" height="24" rx="6"/>
-  <text class="badge" x="600" y="650">实验性</text>
-  <rect class="card" x="689" y="575" width="158" height="90" rx="8"/>
-  <text class="center label rescue-ink" x="768" y="600">ESP32-C2</text>
-  <text class="center" x="768" y="623">FreeRTOS · Wi-Fi</text>
-  <rect class="rescue-ink" x="708" y="633" width="120" height="24" rx="6"/>
-  <text class="badge" x="768" y="650">实验性</text>
+  <rect class="card" x="17" y="575" width="200" height="90" rx="8"/>
+  <text class="center label rescue-ink" x="117" y="600">Linux</text>
+  <text class="center" x="117" y="623">套接字 · Netlink</text>
+  <text class="center" x="117" y="650">MoonBit Async</text>
+  <rect class="card" x="227" y="575" width="200" height="90" rx="8"/>
+  <text class="center label rescue-ink" x="327" y="600">UEFI</text>
+  <text class="center" x="327" y="623">SNP · 块设备 I/O</text>
+  <text class="center" x="327" y="650">固件事件</text>
+  <rect class="card" x="437" y="575" width="200" height="90" rx="8"/>
+  <text class="center label rescue-ink" x="537" y="600">U-Boot</text>
+  <text class="center" x="537" y="623">以太网帧</text>
+  <text class="center" x="537" y="650">轮询</text>
+  <rect class="card" x="647" y="575" width="200" height="90" rx="8"/>
+  <text class="center label rescue-ink" x="747" y="600">ESP32-C2</text>
+  <text class="center" x="747" y="623">FreeRTOS · Wi-Fi</text>
+  <text class="center" x="747" y="650">MoonBit Native</text>
   <rect class="base" x="0" y="690" width="426" height="74" rx="10"/>
   <use href="#icon-board" x="17" y="705" width="20" height="20" class="section-icon tone-neutral" aria-hidden="true"/>
   <text class="label" x="44" y="721">实体硬件</text>

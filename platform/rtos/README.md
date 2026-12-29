@@ -1,16 +1,13 @@
 # ESP32-C2 smart plug on FreeRTOS
 
-This second hardware target is experimental. The
-[Linux router](../../docs/platforms.md) remains the release target. The old
-five-port switch guest and its VLAN management and flash scenarios are retired.
-The [portable switching tests](../../libs/model/switching/) remain independent.
+OpenLepus supports the ESP32-C2 smart plug running FreeRTOS. Station, setup AP and simultaneous AP and station modes have been tested on a physical plug. The [Linux router](../../docs/platforms.md) remains the v0.0.1 release target.
 
 **Do not install these images.** The default build uses a disposable 4 MiB layout with
 its own bootloader and partition table. It does not preserve a plug's original
 firmware, calibration data or recovery partitions. The default relay is simulated. The [guarded power trial](trial.md#guarded-power-trial)
 uses a separate, board-specific build.
 The default build has no authenticated management, credential enrollment or production updater.
-The [Safeboot experiment](trial.md) separates disposable QEMU media from a
+The [Safeboot guide](trial.md) separates disposable QEMU media from a
 [physical STA trial](trial.md#physical-sta-trial), an isolated
 [setup AP trial](trial.md#physical-setup-ap-trial) and a guarded
 [APSTA trial](trial.md#simultaneous-ap-and-station-trial) on one verified plug.

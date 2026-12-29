@@ -2,9 +2,9 @@
 
 OpenLepus shares MoonBit services across targets. The build selects the application entry points and platform adapters for each image. The [design FAQ](../README.md#design-faq) explains the service and compiler choices. The [platform table](platforms.md) lists which operations each image exposes.
 
-![The Web UI and optional commands use shared services. Services use portable rules and protocols. Platform adapters supply I/O on Linux, UEFI, U-Boot, FreeBSD and ESP32-C2.](diagrams/architecture-en.svg)
+![The Web UI and optional commands use shared services. Services use portable rules and protocols. Platform adapters supply I/O on Linux, UEFI, U-Boot, and ESP32-C2.](diagrams/architecture-en.svg)
 
-The [ESP32-C2 plug](../platform/rtos/) runs a smaller FreeRTOS profile. Its MoonBit Native loop owns the mock relay and polls bounded events. A Wasm-GC page observes the device over HTTP and SSE. Setup uses the portable DHCPv4 and DNS rules. Only the C3 guest lab can combine uplink and downstream roles.
+The [ESP32-C2 plug](../platform/rtos/) runs a smaller FreeRTOS profile. Its MoonBit Native loop controls the relay (simulated by default) and polls bounded events. A Wasm-GC page observes the device over HTTP and SSE. Setup uses the portable DHCPv4 and DNS rules. The [guarded APSTA profile](../platform/rtos/trial.md#simultaneous-ap-and-station-trial) connects to an upstream Wi-Fi network while serving clients on a separate access point.
 
 ## Presentation
 
@@ -21,8 +21,6 @@ Views subscribe to snapshots and changes. Reconnecting refreshes the view withou
 | dhcpd | Assign and renew IPv4 leases | [DHCP worker](../apps/daemons/internal/dhcp_worker/) |
 | dnsd | Resolve local names and forward queries when configured | [DNS server](../apps/daemons/dnsd/server/) |
 | httpd | Serve the dashboard and relay management requests | [HTTP exchange and proxy](../apps/daemons/httpd/) |
-
-Linux and [FreeBSD](../platform/freebsd/) use the same DHCP worker, DNS server, HTTP components and management logic. Each target supplies its own runtime and enables the operations it supports.
 
 ### Linux processes
 

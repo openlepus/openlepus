@@ -55,11 +55,11 @@ Both `.local` names resolve via mDNS on the wired LAN. Rescue assigns the client
 
 ## Architecture
 
-Linux and FreeBSD share DHCP, DNS, HTTP and management code. Each build selects the services it supports. Web Rescue runs only in UEFI or U-Boot recovery mode. Normal boot skips it.
+Each build selects the services it supports. Web Rescue runs only in UEFI or U-Boot recovery mode. Normal boot skips it.
 
-![Shared services and platform-independent protocols above I/O adapters. FreeBSD and ESP32-C2 are experimental.](docs/diagrams/architecture-en.svg)
+![Shared services and platform-independent protocols above I/O adapters.](docs/diagrams/architecture-en.svg)
 
-Sans-I/O protocols process packets, events and time. Platform adapters handle I/O. [ESP32-C2](platform/rtos/) is the second hardware target, an experimental FreeRTOS smart plug. FreeBSD remains an experimental OS port.
+Sans-I/O protocols process packets, events and time. Platform adapters handle I/O. The [ESP32-C2 smart plug](platform/rtos/) runs FreeRTOS. In setup mode, it shares DHCPv4 and DNS rules with the Linux router.
 
 [Explore the architecture](docs/architecture.md) · [Compare platform capabilities](docs/platforms.md)
 
