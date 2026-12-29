@@ -36,6 +36,9 @@ static void stats(const char *phase) {
 // One event-loop writer per physical interface. The device task samples
 // both directions together. Guest fixtures count IP bytes outside OpenETH.
 static esp_netif_t *iface;
+#ifdef LAB_APSTA
+static esp_netif_t *downstream;
+#endif
 #if CONFIG_IDF_TARGET_ESP32C2
 esp_netif_t *management_netif(void) { return iface; }
 #endif
@@ -50,6 +53,10 @@ void link_bytes(int link, int outgoing, unsigned size) {
 }
 static void traffic(void *arg, esp_event_base_t base, int32_t id, void *data) {
   const ip_event_tx_rx_t *p = data;
+#ifdef LAB_APSTA
+  if (p->esp_netif == downstream)
+    link_bytes(1, p->dir == ESP_NETIF_TX, p->len);
+#endif
   if (p->esp_netif == iface)
     link_bytes(0, p->dir == ESP_NETIF_TX, p->len);
 }
@@ -98,6 +105,10 @@ static void network(void) {
   iface = ap_create();
 #else
   iface = esp_netif_create_default_wifi_sta();
+#ifdef LAB_APSTA
+  extern esp_netif_t *ap_create(void);
+  downstream = ap_create();
+#endif
 #endif
   wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
   ESP_ERROR_CHECK(esp_wifi_init(&cfg));
@@ -106,7 +117,9 @@ static void network(void) {
   extern void ap_start(void);
   ap_start();
 #else
+#ifndef LAB_APSTA
   ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
+#endif
 #ifdef TRIAL_SAVED_STA
   extern bool trial_load_sta(void);
   const esp_timer_create_args_t args = {.callback = retry_sta,
@@ -114,7 +127,12 @@ static void network(void) {
   ESP_ERROR_CHECK(esp_timer_create(&args, &retry));
   ESP_ERROR_CHECK(esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID,
                                              station_event, NULL));
+#ifdef LAB_APSTA
+  extern void ap_start(void);
+  ap_start();
+#else
   ESP_ERROR_CHECK(esp_wifi_start());
+#endif
   ESP_ERROR_CHECK(esp_wifi_set_bandwidth(WIFI_IF_STA, WIFI_BW_HT20));
   ESP_ERROR_CHECK(esp_wifi_set_ps(WIFI_PS_NONE));
   if (trial_load_sta() && esp_wifi_connect() != ESP_OK)
@@ -131,6 +149,9 @@ static void network(void) {
   ESP_ERROR_CHECK(
       esp_event_handler_register(IP_EVENT, IP_EVENT_TX_RX, traffic, NULL));
   ESP_ERROR_CHECK(esp_netif_tx_rx_event_enable(iface));
+#ifdef LAB_APSTA
+  ESP_ERROR_CHECK(esp_netif_tx_rx_event_enable(downstream));
+#endif
 }
 
 extern void moonbit_init(void), moonbit_allocator_init(void);
@@ -309,6 +330,8 @@ int profile(void) {
   return 0;
 #elif defined(LAB_SETUP)
   return 1;
+#elif defined(LAB_APSTA)
+  return 3;
 #else
   return 2;
 #endif
@@ -379,15 +402,18 @@ void meter_publish(int enabled, int fresh, int mv, int ma, int mw, int mwh,
            discovery, enabled, fresh, mv, ma, mw, mwh);
 }
 
-#ifdef LAB_STA
+#if defined(LAB_STA) || defined(LAB_APSTA)
 extern const char *station_json(esp_netif_t *iface, uint32_t ip);
 #endif
 void snapshot_hardware(int leases, int answers, int wan_up) {
   esp_netif_ip_info_t ip = {0};
   esp_netif_get_ip_info(iface, &ip);
   const char *station = "";
-#ifdef LAB_STA
+#if defined(LAB_STA) || defined(LAB_APSTA)
   station = station_json(iface, ip.ip.addr);
+#ifdef LAB_APSTA
+  wan_up = ip.ip.addr != 0;
+#endif
 #endif
   uint64_t r[3], t[3];
   portENTER_CRITICAL(&lock);
@@ -406,7 +432,11 @@ void snapshot_hardware(int leases, int answers, int wan_up) {
   const int64_t ms = clock_ms();
   int n = snprintf(
       input, sizeof(input),
-      "{%s%s\"chip\":\"%s\",\"arch\":\"" CONFIG_IDF_TARGET_ARCH
+      "{%s%s"
+#ifdef LAB_APSTA
+      "\"hotspot\":\"" HOTSPOT_NAME "\","
+#endif
+      "\"chip\":\"%s\",\"arch\":\"" CONFIG_IDF_TARGET_ARCH
       "\",\"guest\":%s,\"profile\":%d,"
       "\"guarded\":%d,\"cores\":%u,\"cpu_hz\":%d,\"flash_bytes\":%u,"
       "\"heap_bytes\":%u,\"free_bytes\":%u,\"low_bytes\":%u,"

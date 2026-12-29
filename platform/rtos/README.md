@@ -11,8 +11,9 @@ firmware, calibration data or recovery partitions. The default relay is simulate
 uses a separate, board-specific build.
 The default build has no authenticated management, credential enrollment or production updater.
 The [Safeboot experiment](trial.md) separates disposable QEMU media from a
-[physical STA trial](trial.md#physical-sta-trial) and an isolated
-[setup AP trial](trial.md#physical-setup-ap-trial) on one verified plug.
+[physical STA trial](trial.md#physical-sta-trial), an isolated
+[setup AP trial](trial.md#physical-setup-ap-trial) and a guarded
+[APSTA trial](trial.md#simultaneous-ap-and-station-trial) on one verified plug.
 
 ## One profile per boot
 
@@ -20,12 +21,13 @@ The [Safeboot experiment](trial.md) separates disposable QEMU media from a
 | --- | --- | --- |
 | STA (default) | Station with ESP-IDF DHCP client. Connect only with a saved SSID. The C2 advertises plug.local via IPv4 mDNS after acquiring an address. | No AP fallback, DHCP server, DNS server, packet fixture or forwarding. |
 | SETUP | AP only. OpenLepus leases 192.0.2.100–103 for 60 seconds and answers openlepus.plug at 192.0.2.1. The physical AP also claims plug.local via IPv4 mDNS. | No default gateway option, station, uplink or forwarding. |
+| APSTA | Guarded C2 trial only. STA obtains an upstream lease and publishes plug.local. The AP provides its own DHCP pool and local DNS. | Only UDP to the designated on-link peer on port 19081 and translated returns. No port mapping or general Internet access. |
 | ROUTER | C3 guest fixture only. Two virtual links, OpenLepus WAN DHCP client and a 16-entry lwIP NAPT table. | No Wi-Fi routing. Only test UDP traffic to a fixed peer while the test lease is valid. |
 
 The [device loop](esp32/main/device.mbt) owns the mock relay and its monotonic
 cycle timer. It checks the [proved policy](../../libs/model/plug/policy.mbt)
 before starting services. The [physical Wi-Fi pump](esp32/main/wifi.mbt)
-shares mDNS and guarded BL0942 sampling across STA and SETUP. A mode change requires a fresh build and boot.
+shares mDNS and guarded BL0942 sampling across STA, SETUP and APSTA. A mode change requires a fresh build and boot.
 The [setup adapter](esp32/main/ap.c) requires WPA2 AP credentials,
 disables the SDK DHCP server before creating the AP and binds both UDP sockets
 to that interface. Without AP credentials startup fails closed. The socket
@@ -40,7 +42,7 @@ the browser does not stop a cycle. Use only an isolated lab.
 
 The page follows the browser language (Chinese or English). It reads
 `GET /hardware` once a second independently of the relay stream. The
-profile number is 0 for STA, 1 for SETUP and 2 for ROUTER. CPU frequency
+profile number is 0 for STA, 1 for SETUP, 2 for ROUTER and 3 for APSTA. CPU frequency
 is in Hz and uptime in seconds. Flash size zero means unavailable. The
 8-bit heap counters report bytes, including minimum free space since ready
 and the largest free block. QEMU reports the simulated CPU and virtual flash
@@ -56,9 +58,10 @@ exclude gzip receive 406. JSON and events remain uncompressed.
 The chip model and core count come from ESP-IDF chip information. Architecture,
 IDF and FreeRTOS versions describe the linked build. The `rx` and `tx` arrays
 hold byte counts for the SDK interface, virtual LAN and virtual WAN in that
-order. The first uses ESP-NETIF events, which can be dropped under load.
+order. APSTA uses the first two slots for station and AP respectively.
+Physical counts use ESP-NETIF events, which can be dropped under load.
 Guest link counts use IP record lengths, excluding the management transport.
-STA measures this device only. SETUP plots AP traffic, and ROUTER plots virtual WAN.
+STA measures this device only. APSTA plots station traffic. SETUP plots AP traffic, and ROUTER plots virtual WAN.
 The DHCP count includes unexpired leases. DNS counts generated replies.
 Unavailable gateway and interface addresses display a dash.
 

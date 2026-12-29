@@ -1,21 +1,25 @@
 cmake_minimum_required(VERSION 3.16)
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 idf_build_set_property(MINIMAL_BUILD ON)
-set(VARIANT STA CACHE STRING "STA, SETUP or ROUTER")
+set(VARIANT STA CACHE STRING "STA, SETUP, APSTA or ROUTER")
 project(plug)
-if(VARIANT STREQUAL "ROUTER")
+if(VARIANT MATCHES "^(APSTA|ROUTER)$")
   idf_component_get_property(lwip_lib lwip COMPONENT_LIB)
   target_compile_definitions(${lwip_lib} PRIVATE IP_NAPT_MAX=16)
+  if(VARIANT STREQUAL "APSTA")
+    target_compile_definitions(${lwip_lib} PRIVATE
+      ESP_IDF_LWIP_HOOK_FILENAME="${CMAKE_CURRENT_SOURCE_DIR}/main/forward.h")
+  endif()
 endif()
 
 if(CONFIG_PARTITION_TABLE_CUSTOM)
   if(NOT CONFIG_PARTITION_TABLE_FILENAME STREQUAL "safeboot.csv" OR
-     NOT VARIANT MATCHES "^(STA|SETUP)$" OR CONFIG_SECURE_FLASH_ENC_ENABLED OR
+     NOT VARIANT MATCHES "^(STA|SETUP|APSTA)$" OR CONFIG_SECURE_FLASH_ENC_ENABLED OR
      (VARIANT STREQUAL "SETUP" AND NOT POWER_PIN_FILE) OR
      NOT CONFIG_PARTITION_TABLE_OFFSET EQUAL 0x8000 OR
      NOT CONFIG_ESPTOOLPY_FLASHSIZE_4MB OR
      CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE OR CONFIG_BOOTLOADER_APP_ANTI_ROLLBACK)
-    message(FATAL_ERROR "Trial requires the unencrypted single-slot STA or guarded SETUP layout")
+    message(FATAL_ERROR "Trial requires the unencrypted single-slot STA or guarded AP layout")
   endif()
   # IDF otherwise places plug.bin over the factory recovery image.
   foreach(t flash app-flash)

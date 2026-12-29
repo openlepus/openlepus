@@ -46,6 +46,7 @@ async fn main {
       ("STA", @pages.Station),
       ("SETUP", @pages.Setup),
       ("ROUTER", @pages.Lab),
+      ("APSTA", @pages.Dual),
     ] {
     let (variant, mode) = entry
     let (plug, sheet) = @pages.plug_assets(mode~)

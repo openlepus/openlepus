@@ -2,7 +2,7 @@
 let pool : @dhcp.Pool = {
   network: {
     server_id: 0xc0000201U,
-    router: if profile() == 2 {
+    router: if profile() == 2 || profile() == 3 {
       0xc0000201U
     } else {
       0U

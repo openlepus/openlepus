@@ -1,4 +1,4 @@
-// Only compiled for a setup-only C2 image. No STA or SDK DHCP server.
+// OpenLepus owns the downstream DHCP socket in both AP profiles.
 #include "esp_netif.h"
 #include "esp_random.h"
 #include "esp_wifi.h"
@@ -24,7 +24,11 @@ esp_netif_t *ap_create(void) {
 }
 
 void ap_start(void) {
+#ifdef LAB_APSTA
+  ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_APSTA));
+#else
   ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_AP));
+#endif
 #ifdef TRIAL_AP
   wifi_config_t config = {.ap = {
 #include "setup.inc"
@@ -47,4 +51,7 @@ void ap_start(void) {
   if (!esp_netif_is_netif_up(ap))
     abort();
   setup_listeners(ap);
+#ifdef LAB_APSTA
+  ESP_ERROR_CHECK(esp_netif_napt_enable(ap));
+#endif
 }
