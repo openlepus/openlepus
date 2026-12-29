@@ -271,7 +271,7 @@ pub fn Element::id(self : Element) -> String {
     ServiceRestartCancel => "service-restart-cancel"
     ServiceRestartFeedback => "service-restart-feedback"
     Dns => "dns"
-    LeaseRow => LEASE_ROW_ID
+    LeaseRow => "lease-row"
     LeaseCount => "lease-count"
     LeaseWhen => "lease-when"
     LeaseEmpty => "lease-empty"
@@ -304,7 +304,7 @@ pub fn Element::id(self : Element) -> String {
     Hostname => "hostname"
     Language => "language"
     Latest => "latest"
-    Leases => LEASE_LIST_ID
+    Leases => "leases"
     Line => "line"
     Maintenance => "maintenance"
     Notice => "notice"
