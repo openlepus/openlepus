@@ -7,3 +7,32 @@ if(VARIANT STREQUAL "ROUTER")
   idf_component_get_property(lwip_lib lwip COMPONENT_LIB)
   target_compile_definitions(${lwip_lib} PRIVATE IP_NAPT_MAX=16)
 endif()
+
+if(CONFIG_PARTITION_TABLE_CUSTOM)
+  if(NOT CONFIG_PARTITION_TABLE_FILENAME STREQUAL "safeboot.csv" OR
+     NOT VARIANT STREQUAL "STA" OR CONFIG_SECURE_FLASH_ENC_ENABLED OR
+     NOT CONFIG_PARTITION_TABLE_OFFSET EQUAL 0x8000 OR
+     NOT CONFIG_ESPTOOLPY_FLASHSIZE_4MB OR
+     CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE OR CONFIG_BOOTLOADER_APP_ANTI_ROLLBACK)
+    message(FATAL_ERROR "Trial requires the unencrypted single-slot STA layout")
+  endif()
+  # IDF otherwise places plug.bin over the factory recovery image.
+  foreach(t flash app-flash)
+    foreach(prop IMAGES FLASH_FILE FLASH_ENTRY)
+      set_property(TARGET ${t} PROPERTY ${prop} "")
+    endforeach()
+    esptool_py_flash_target_image(${t} app 0xe0000 "${CMAKE_BINARY_DIR}/plug.bin")
+  endforeach()
+  add_custom_target(virtual-media-only COMMAND ${CMAKE_COMMAND} -E false)
+  foreach(t flash app-flash erase-flash bootloader-flash partition-table-flash
+            otadata-flash erase-otadata encrypted-flash encrypted-app-flash)
+    if(TARGET ${t})
+      add_dependencies(${t} virtual-media-only)
+    endif()
+  endforeach()
+  add_custom_target(app0-only
+    COMMAND ${CMAKE_COMMAND} -P "${CMAKE_CURRENT_SOURCE_DIR}/check-trial.cmake"
+    COMMAND ${CMAKE_COMMAND} -E make_directory export
+    COMMAND ${CMAKE_COMMAND} -E copy plug.bin export/app0.bin
+    DEPENDS app partition-table)
+endif()

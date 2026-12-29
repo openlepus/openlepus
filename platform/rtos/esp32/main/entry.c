@@ -104,6 +104,8 @@ static const char *payload(int op, int state) {
   case 2:
     return _binary_ui_wasm_start;
   case 8:
+  case 13:
+  case 14:
     return input;
   case 4:
     return state ? "retry: 1000\ndata: {\"on\":1}\n\n"
@@ -278,3 +280,24 @@ void snapshot_hardware(void) {
   if (n < 0 || n >= sizeof(input))
     strcpy(input, "{}");
 }
+
+#ifdef SAFEBOOT_TRIAL
+int trial_view(int nonce) {
+  if (!nonce) {
+    strcpy(input, "<title>OpenLepus</title>Confirmed");
+  } else {
+    snprintf(input, sizeof(input),
+             "<title>OpenLepus trial</title><h1>Trial boot</h1>"
+             "Recovery starts after five minutes without confirmation. "
+             "<button onclick=\"this.disabled=true;fetch('/trial/confirm',"
+             "{method:'POST',headers:{'X-OpenLepus-Trial':'%d'}})"
+             ".then(r=>location.reload())\">Keep this image</button>",
+             nonce);
+  }
+  return 13;
+}
+int trial_ack(void) {
+  strcpy(input, "{\"confirmed\":true}");
+  return 14;
+}
+#endif

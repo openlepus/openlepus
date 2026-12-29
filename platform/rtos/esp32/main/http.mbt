@@ -13,7 +13,7 @@ extern "C" fn payload_size(op : Int32) -> Int32 = "payload_size"
 extern "C" fn snapshot_hardware() -> Unit = "snapshot_hardware"
 
 ///|
-fn decode(event : Int32) -> Int32 {
+fn decode(event : Int32, trial : Int32) -> Int32 {
   let bytes = Bytes::make(event, 0)
   copy_request(bytes)
   let (r, n) = @http1.request(bytes[:], limits={ head: 1536, fields: 32, }) catch {
@@ -36,6 +36,16 @@ fn decode(event : Int32) -> Int32 {
     ("POST", "/off") => 5
     ("POST", "/on") => 6
     ("POST", "/cycle") => 7
+    ("GET", "/trial") => trial_page()
+    ("POST", "/trial/confirm") => {
+      for field in r.fields {
+        let (name, value) = field.ascii()
+        if name == "x-openlepus-trial" {
+          return confirm_trial(trial, value)
+        }
+      }
+      403
+    }
     _ => 404
   }
 }
@@ -52,6 +62,7 @@ fn respond(op : Int32, _relay : Int32) -> Unit {
     1 => "text/html"
     2 => "application/wasm"
     4 => "text/event-stream"
+    13 => "text/html; charset=utf-8"
     _ => "application/json"
   }
   let code = if op >= 400 { op } else { 200 }

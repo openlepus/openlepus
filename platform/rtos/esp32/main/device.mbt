@@ -31,6 +31,8 @@ pub fn run_device() -> Unit {
     (mode == 2 && client && servers && @plug.permits(mode, lab, 1, 0)) else {
     return
   }
+  let mut trial = prepare_trial()
+  guard trial >= 2 else { return }
   start_services()
   let mut relay = 0
   let mut due = -1L
@@ -45,8 +47,9 @@ pub fn run_device() -> Unit {
       gpio(relay)
     }
     if event != 0 {
-      let op = decode(event)
+      let op = decode(event, trial)
       match op {
+        14 => trial = 3
         5 | 6 => {
           due = -1L
           relay = op - 5

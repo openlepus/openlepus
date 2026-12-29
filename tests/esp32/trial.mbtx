@@ -1,0 +1,190 @@
+----
+import {
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/process",
+  "moonbitlang/core/env",
+  "moonbitlang/core/buffer",
+}
+----
+
+///|
+async fn run(cmd : String, args : Array[String]) -> String {
+  @process.run(cmd, args[:], stdout=Collect).stdout_text()
+}
+
+///|
+fn replace_at(data : Bytes, offset : Int32, section : BytesView) -> Bytes {
+  let out = @buffer.Buffer()
+  out.write_bytesview(data[:offset])
+  out.write_bytesview(section)
+  out.write_bytesview(data[offset + section.length():])
+  out.to_bytes()
+}
+
+///|
+async fn confirm() -> Unit {
+  let url = "http://127.0.0.1:18687/trial"
+  let page = run("curl", ["--noproxy", "*", "-fsS", url])
+  guard page.split_once("X-OpenLepus-Trial':'") is Some((_, suffix)) &&
+    suffix.split_once("'") is Some((token, _)) else {
+    fail("no confirm button")
+  }
+  async fn post(value : StringView) -> String {
+    run("curl", [
+      "--noproxy",
+      "*",
+      "-sS",
+      "-X",
+      "POST",
+      "-H",
+      "X-OpenLepus-Trial: \{value}",
+      "-w",
+      "%{response_code}",
+      url + "/confirm",
+    ])
+  }
+  assert_eq(post("invalid"), "{}403")
+  assert_eq(post(token), "{\"confirmed\":true}200")
+  assert_eq(post(token), "{}403")
+}
+
+///|
+async fn boot(
+  dir : String,
+  flash : Bytes,
+  marker : String,
+  offline~ : Bool = false,
+  commit~ : Bool = false,
+  timeout~ : Bool = false,
+) -> Bytes {
+  let media = dir + "/nor.bin"
+  let log = dir + "/uart"
+  @fs.write_binary(media, flash[:])
+  @fs.write_binary(log, b"")
+  let net = if offline {
+    "none"
+  } else if commit {
+    "user,model=open_eth,restrict=on,hostfwd=tcp:127.0.0.1:18687-:80"
+  } else {
+    "user,model=open_eth,restrict=on"
+  }
+  @async.with_timeout(if timeout { 390000 } else { 40000 }, () => {
+    @async.with_task_group(group => {
+      let vm = @process.spawn(
+        group,
+        "qemu-system-riscv32",
+        [
+          "-machine",
+          "esp32c3",
+          "-display",
+          "none",
+          "-monitor",
+          "none",
+          "-serial",
+          "file:" + log,
+          "-nic",
+          net,
+          "-drive",
+          "file=" + media + ",if=mtd,format=raw",
+        ],
+        cancel_handler=@process.hard_cancel(),
+        no_wait=true,
+      )
+      defer vm.cancel()
+      while !@fs.read_text(log).contains(marker) {
+        if vm.try_wait() is Some(code) {
+          fail("guest exited with \{code}")
+        }
+        @async.sleep(100)
+      }
+      let uart = @fs.read_text(log)
+      if timeout || offline {
+        assert_true(uart.contains("TRIAL armed"))
+      }
+      if timeout {
+        assert_true(uart.contains("TRIAL expired"))
+      }
+      if commit {
+        confirm()
+      }
+      if marker == "RECOVERY factory" {
+        assert_true(
+          uart.contains("Loaded app from partition at offset 0x10000"),
+        )
+      }
+    })
+  })
+  let result = @fs.read_binary(media)
+  assert_true(flash[:0x9000] == result[:0x9000])
+  assert_true(flash[0x10000:] == result[0x10000:])
+  println(
+    "passed \{marker} offline=\{offline} confirm=\{commit} timeout=\{timeout}",
+  )
+  result
+}
+
+///|
+async fn main {
+  guard @env.args()[1:] is [build, .. options] else {
+    fail("C3 build directory required")
+  }
+  guard options is [] || options is ["--timeout"] else {
+    fail("expected --timeout")
+  }
+  let dir = run("mktemp", ["-d", ".local/trial.XXXXXXXX"]).trim().to_owned()
+  defer @fs.remove(dir, recursive=true)
+  let path = dir + "/seed.bin"
+  // IDF ota_seq=1, valid state and little-endian ROM CRC over the sequence.
+  let record = b"\x01\x00\x00\x00" +
+    Bytes::make(20, 255) +
+    b"\x02\x00\x00\x00\x9a\x98\x43\x47"
+  let image = build + "/plug.bin"
+  guard @fs.read_binary(image).length() <= 0xd0000 else {
+    fail("factory fixture too large")
+  }
+  ignore(
+    run("python", [
+      "-m",
+      "esptool",
+      "--chip",
+      "esp32c3",
+      "merge_bin",
+      "-o",
+      path,
+      "--fill-flash-size",
+      "4MB",
+      "0",
+      build + "/bootloader/bootloader.bin",
+      "0x8000",
+      build + "/partition_table/partition-table.bin",
+      "0x10000",
+      image,
+      "0xe0000",
+      image,
+    ]),
+  )
+  let seed = replace_at(@fs.read_binary(path), 0xe000, record[:])
+  let recovery = "RECOVERY factory"
+  let armed = boot(dir, seed, "TRIAL armed")
+  assert_true(armed[0xe000:0x10000] == Bytes::make(8192, 255)[:])
+  ignore(boot(dir, armed, recovery))
+  // Simulate incomplete erase. A surviving valid sector can restart the
+  // trial. A torn record without a valid CRC must fall back to factory.
+  let partial = replace_at(armed, 0xf000, record[:])
+  ignore(boot(dir, partial, "TRIAL armed"))
+  ignore(boot(dir, replace_at(armed, 0xe000, record[:28]), recovery))
+  ignore(boot(dir, seed, recovery, offline=true))
+  ignore(boot(dir, replace_at(seed, 0xe0000, b"\x00"), recovery))
+  let broken = replace_at(seed, 0x10000, b"\x00")
+  let rejected = boot(dir, broken, "Returned from app_main")
+  assert_true(broken == rejected)
+  let saved = boot(dir, seed, "MEM ready", commit=true)
+  ignore(boot(dir, saved, "TRIAL confirmed boot"))
+  // Power cut after selecting app0 but before recording its digest.
+  let interrupted = replace_at(saved, 0x9000, seed[0x9000:0xe000])
+  ignore(boot(dir, interrupted, "TRIAL armed"))
+  if options is ["--timeout"] {
+    ignore(boot(dir, seed, recovery, timeout=true))
+  }
+}
