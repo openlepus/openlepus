@@ -146,7 +146,22 @@ fn layout() -> Unit {
     t("Cancel", "取消") +
     "</button></div></form></dialog><small id=\"power-note\" role=\"status\"></small>"
   mount(
-    section("activity", t("Power", "电源控制"), relay) +
+    section(
+      "activity",
+      t("Power", "电源控制"),
+      relay +
+      "<div id=\"meter\" hidden>" +
+      dl(
+        row(t("Active power", "实时功率"), "mw") +
+        row(t("Line voltage", "线路电压"), "mv") +
+        row(t("Current", "电流"), "ma") +
+        row(
+          t("Energy since boot (est.)", "本次启动用电量（估算）"),
+          "mwh",
+        ),
+      ) +
+      "</div>",
+    ) +
     section(
       "wifi",
       t("Network", "网络"),
@@ -214,7 +229,31 @@ fn pad(n : Int32) -> String {
 }
 
 ///|
+extern "js" fn meter_visible(enabled : Bool) -> Unit =
+  #|enabled => {document.getElementById('meter').hidden = !enabled}
+
+///|
+extern "js" fn reading(value : Double, digits : Int32) -> String =
+  #|(n,d) => (n/1000).toFixed(d)
+
+///|
+fn clear_meter() -> Unit {
+  for key in ["mw", "mv", "ma", "mwh"] {
+    @browser.set_text(key, "—")
+  }
+}
+
+///|
 fn display(h : Snapshot) -> Unit {
+  meter_visible(h.number("meter") == 1.0)
+  if h.number("fresh") == 1.0 {
+    @browser.set_text("mw", reading(h.number("mw"), 2) + " W")
+    @browser.set_text("mv", reading(h.number("mv"), 1) + " V")
+    @browser.set_text("ma", reading(h.number("ma"), 3) + " A")
+    @browser.set_text("mwh", reading(h.number("mwh"), 3) + " Wh")
+  } else {
+    clear_meter()
+  }
   if h.number("guarded") == 1.0 {
     @browser.set_text(
       "relay-kind",
@@ -549,6 +588,7 @@ fn poll() -> Unit {
         "updated",
         t("Last sample stale · retrying", "数据已过期，重试中"),
       )
+      clear_meter()
       reset()
       next()
     },

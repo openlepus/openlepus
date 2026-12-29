@@ -16,6 +16,7 @@ pub fn permits(
         (service == 67 || service == 53) &&
         (profile == 1 || (profile == 2 && guest))
       ) ||
+      (link == 1 && profile == 1 && !guest && service == 5353) ||
       (link == 2 && service == 68 && (profile == 0 || (profile == 2 && guest))) ||
       (service == 0 && (link == 1 || link == 2) && profile == 2 && guest)
     )
@@ -24,6 +25,7 @@ pub fn permits(
   let lab = profile == 2 && guest
   if link == 1 {
     ((profile == 1 || lab) && (service == 67 || service == 53)) ||
+    (profile == 1 && !guest && service == 5353) ||
     (lab && service == 0)
   } else if link == 2 {
     ((profile == 0 || lab) && service == 68) || (lab && service == 0)

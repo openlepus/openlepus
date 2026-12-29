@@ -251,3 +251,23 @@ hardware sample reported 299 seconds of uptime. The original Safeboot
 page returned without confirmation. After a separate restoration, the
 bootloader and table, factory partition and original main image matched
 their reference hashes. The restored relay reported off.
+
+## Local discovery and meter trial
+
+The C2 setup adapter binds UDP 5353 to the AP and uses the shared
+[mDNS responder](../../libs/model/service/dns/mdns.mbt) to probe and
+announce the IPv4 address of `plug.local`. It only accepts queries from
+the setup pool. A client with several addresses on one interface may
+need to select the leased source address for its multicast query.
+STA and the virtual router do not advertise this name.
+
+The guarded setup trial uses UART1 at 4800 8N1 on the verified board
+(TX GPIO18, RX GPIO10). Every 500 ms the device requests a BL0942 frame.
+The [decoder](../../libs/model/plug/meter.mbt) checks the header and checksum
+and uses the board's voltage, current and power divisors of 15187, 251213
+and 596. The snapshot exposes mV, mA, absolute mW and estimated mWh.
+A failed read does not become a zero. The next poll after two seconds
+without a valid sample marks the readings stale. Energy integrates
+adjacent valid readings up to two seconds apart, without persistence
+or vendor history. Sensor noise can accumulate at no load. Line voltage
+is independent of the relay state and cannot verify the outlet voltage.

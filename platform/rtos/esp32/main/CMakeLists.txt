@@ -1,4 +1,4 @@
-idf_component_register(SRCS entry.c PRIV_REQUIRES esp_driver_gpio app_update bootloader_support mbedtls spi_flash esp_hw_support esp_eth esp_wifi nvs_flash esp_netif esp_timer)
+idf_component_register(SRCS entry.c PRIV_REQUIRES esp_driver_uart esp_driver_gpio app_update bootloader_support mbedtls spi_flash esp_hw_support esp_eth esp_wifi nvs_flash esp_netif esp_timer)
 if(CMAKE_BUILD_EARLY_EXPANSION)
   return()
 endif()

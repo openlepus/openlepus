@@ -17,6 +17,17 @@ pub fn trial_state(Bool, Bool, Bool) -> Int32
 // Errors
 
 // Types and methods
+pub struct Meter {
+  mut mv : Int32
+  mut ma : Int32
+  mut mw : Int32
+  mut last : Int64
+  mut integral : Int64
+}
+pub fn Meter::fresh(Self, Int64) -> Bool
+pub fn Meter::mwh(Self) -> Int32
+pub fn Meter::new() -> Self
+pub fn Meter::sample(Self, BytesView, Int64) -> Bool
 
 // Type aliases
 
