@@ -6,8 +6,6 @@ pub fn hotspot_overlap(UInt32, UInt32) -> Bool
 
 pub fn permits(Int32, Bool, Int32, Int32) -> Bool
 
-pub fn pin_failures(Int32, Bool) -> Int32
-
 pub fn power_allowed(Int32, Int32, Bool) -> Bool
 
 pub fn station_peer(UInt32, UInt32, UInt32) -> Bool
@@ -17,8 +15,6 @@ pub fn trial_accept(Int32, Bool, Int64) -> Bool
 pub fn trial_confirmed(Int32, Bool, Bool, Bool) -> Bool
 
 pub fn trial_state(Bool, Bool, Bool) -> Int32
-
-pub fn valid_owner(Bytes) -> Bool
 
 // Errors
 

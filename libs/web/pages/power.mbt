@@ -30,15 +30,14 @@ fn power_styles() -> String {
     #|#toggle[aria-checked="true"]::after{transform:translateX(8px)}
     #|#toggle:enabled:hover::before{outline:3px solid var(--soft)}
     #|@media (prefers-reduced-motion:no-preference){#toggle::after{transition:transform 150ms ease}}
-    #|#cancel-pin{color:var(--text);background:var(--soft);min-height:36px;min-width:72px;border-radius:8px}
-    #|#unlock{width:min(320px,94vw);padding:20px}
-    #|#unlock::backdrop{background:rgba(0,0,0,0.45)}
-    #|#pin-form p{color:var(--muted);margin:8px 0 16px}
-    #|#pin{display:grid;grid-template-columns:repeat(6,minmax(0,36px));justify-content:space-between;gap:6px}
-    #|#pin input{width:100%;min-width:0;height:40px;padding:0;border:1px solid var(--border);background:var(--page);color:var(--text);border-radius:7px;text-align:center;font-size:18px}
-    #|#pin input:focus{outline:2px solid var(--accent);outline-offset:0}
+    #|#power-confirm{width:min(360px,94vw);padding:20px}
+    #|#power-confirm::backdrop{background:rgba(0,0,0,0.45)}
+    #|#power-hint{color:var(--muted);margin:8px 0 16px}
     #|#access{font-size:13px;color:var(--warn);margin:8px 0}
-    #|.pin-actions{display:flex;align-items:center;justify-content:flex-end;gap:20px;margin-top:16px}
+    #|.power-actions{display:flex;align-items:center;justify-content:flex-end;gap:12px;margin-top:16px}
+    #|.power-actions button{min-height:44px;min-width:80px;padding:0 12px;border-radius:8px}
+    #|#power-cancel{color:var(--text);background:var(--soft)}
+    #|#power-accept{color:var(--page);background:var(--accent)}
     #|#meter dl{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 12px;margin:12px 0}
     #|#meter dd{text-align:right;font-weight:600}
     #|#meter svg{display:block;width:100%;height:90px;overflow:visible;color:var(--accent);border-bottom:1px solid var(--border);margin:10px 0 4px}

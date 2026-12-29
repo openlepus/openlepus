@@ -37,3 +37,11 @@ test "station discovery needs an address and a local unicast peer" {
     assert_false(@plug.station_peer(src, station, mask))
   }
 }
+
+///|
+test "stop an overlapping upstream including wider and narrower prefixes" {
+  assert_false(@plug.hotspot_overlap(0U, 0U))
+  assert_false(@plug.hotspot_overlap(0xc0000301U, 0xffffff00U))
+  assert_true(@plug.hotspot_overlap(0xc0000301U, 0xfffffe00U))
+  assert_true(@plug.hotspot_overlap(0xc0000281U, 0xffffff80U))
+}

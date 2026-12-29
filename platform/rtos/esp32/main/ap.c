@@ -24,15 +24,15 @@ esp_netif_t *ap_create(void) {
   return ap;
 }
 
-void ap_start(const unsigned char *owner) {
+void ap_start(const unsigned char *passphrase) {
 #ifdef LAB_APSTA
   ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_APSTA));
 #else
   ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_AP));
 #endif
-#if defined(TRIAL_AP) || defined(OWNER_FILE)
+#if defined(TRIAL_AP) || defined(SAVED_HOTSPOT)
   wifi_config_t config = {.ap = {
-#ifdef OWNER_FILE
+#ifdef SAVED_HOTSPOT
                               .ssid = HOTSPOT_NAME,
 #else
 #include "setup.inc"
@@ -42,8 +42,8 @@ void ap_start(const unsigned char *owner) {
                               .max_connection = 4,
                               .pmf_cfg = {.capable = true},
                           }};
-#ifdef OWNER_FILE
-  memcpy(config.ap.password, owner, 24);
+#ifdef SAVED_HOTSPOT
+  memcpy(config.ap.password, passphrase, sizeof(config.ap.password));
 #endif
   esp_err_t result = esp_wifi_set_config(WIFI_IF_AP, &config);
   mbedtls_platform_zeroize(&config, sizeof(config));

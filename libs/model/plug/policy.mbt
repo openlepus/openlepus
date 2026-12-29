@@ -57,3 +57,10 @@ pub fn station_peer(src : UInt32, ip : UInt32, mask : UInt32) -> Bool {
   (src & mask) != src &&
   (src | mask) != 0xffffffffU
 }
+
+///|
+/// Compare the common prefix with the fixed downstream 192.0.2.0/24.
+/// No lease leaves the offline hotspot available.
+pub fn hotspot_overlap(ip : UInt32, mask : UInt32) -> Bool {
+  ip != 0U && ((ip ^ 0xc0000200U) & mask & 0xffffff00U) == 0U
+}

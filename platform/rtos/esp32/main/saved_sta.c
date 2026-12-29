@@ -25,8 +25,7 @@ struct scratch {
   uint8_t data[4096], read[512], prog[512], file[512], lookahead[16];
 };
 
-static bool load(struct scratch *s, const esp_partition_t *part,
-                 const char *path, size_t size) {
+static bool load(struct scratch *s, const esp_partition_t *part) {
   struct lfs_config c = {.context = (void *)part,
                          .read = read_block,
                          .read_size = 128,
@@ -45,19 +44,18 @@ static bool load(struct scratch *s, const esp_partition_t *part,
   lfs_file_t file;
   struct lfs_file_config fc = {.buffer = s->file};
   bool ok = false;
-  if (lfs_file_opencfg(&fs, &file, path, LFS_O_RDONLY, &fc) == 0) {
-    ok = lfs_file_size(&fs, &file) == size &&
-         lfs_file_read(&fs, &file, s->data, size) == size;
+  if (lfs_file_opencfg(&fs, &file, "/.settings", LFS_O_RDONLY, &fc) == 0) {
+    ok = lfs_file_size(&fs, &file) == sizeof(s->data) &&
+         lfs_file_read(&fs, &file, s->data, sizeof(s->data)) == sizeof(s->data);
     lfs_file_close(&fs, &file);
   }
   lfs_unmount(&fs);
   return ok;
 }
 
-#ifdef TRIAL_SAVED_STA
 // Tasmota 16.1.0 TSettings, little-endian C2. Read just the active pair
 // from its NUL-delimited text pool. Never try a fallback SSID.
-static bool configure(const uint8_t *data) {
+static bool configure(const uint8_t *data, uint8_t *hotspot) {
   uint32_t crc;
   memcpy(&crc, data + 4092, sizeof(crc));
   if (~lfs_crc(0, data, 4092) != crc)
@@ -87,6 +85,21 @@ static bool configure(const uint8_t *data) {
   if (!n || n > sizeof(config.sta.ssid) || k < 8 ||
       k > sizeof(config.sta.password))
     return false;
+#ifdef SAVED_HOTSPOT
+  if (hotspot) {
+    // A 64-digit raw PSK belongs to the upstream SSID. Only a printable
+    // WPA2 passphrase can be reused under our separate network name.
+    if (k > 63 || (n == sizeof(HOTSPOT_NAME) - 1 &&
+                   !memcmp(ssid, HOTSPOT_NAME, n)))
+      return false;
+    for (size_t i = 0; i < k; ++i)
+      if (key[i] < 32 || key[i] > 126)
+        return false;
+    memcpy(hotspot, key, k);
+    return true;
+  }
+#endif
+#if CONFIG_IDF_TARGET_ESP32C2
   memcpy(config.sta.ssid, ssid, n);
   memcpy(config.sta.password, key, k);
   config.sta.threshold.rssi = -127;
@@ -112,37 +125,29 @@ static bool configure(const uint8_t *data) {
   mbedtls_platform_zeroize(target, sizeof(target));
   mbedtls_platform_zeroize(&config, sizeof(config));
   return result == ESP_OK;
+#else
+  return false;
+#endif
 }
 
-#endif
-
-static bool read_trial_file(const char *path, size_t size, uint8_t *dest) {
+static bool read_profile(uint8_t *hotspot) {
   const esp_partition_t *p = esp_partition_find_first(
       ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_DATA_SPIFFS, "spiffs");
-  if (size > sizeof(((struct scratch *)0)->data) || !p ||
-      p->address != 0x3b0000 || p->size != 0x50000 || p->encrypted)
+  if (!p || p->address != 0x3b0000 || p->size != 0x50000 || p->encrypted)
     return false;
   struct scratch *s = calloc(1, sizeof(*s));
   if (!s)
     return false;
-  bool ok = load(s, p, path, size);
-  if (ok && dest)
-    memcpy(dest, s->data, size);
-#ifdef TRIAL_SAVED_STA
-  if (ok && !dest)
-    ok = configure(s->data);
-#endif
+  bool ok = load(s, p) && configure(s->data, hotspot);
   mbedtls_platform_zeroize(s, sizeof(*s));
   free(s);
   return ok;
 }
 
 #ifdef TRIAL_SAVED_STA
-bool trial_load_sta(void) { return read_trial_file("/.settings", 4096, NULL); }
+bool trial_load_sta(void) { return read_profile(NULL); }
 #endif
 
-#ifdef OWNER_FILE
-int read_owner(uint8_t *dest) {
-  return read_trial_file("/openlepus.txt", 32, dest) ? 1 : -1;
-}
+#ifdef SAVED_HOTSPOT
+bool saved_hotspot(unsigned char *key) { return read_profile(key); }
 #endif

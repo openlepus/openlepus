@@ -11,16 +11,7 @@ extern "C" fn profile() -> Int32 = "profile"
 extern "C" fn guest() -> Int32 = "guest"
 
 ///|
-#borrow(owner)
-extern "C" fn read_owner(owner : Bytes) -> Int32 = "read_owner"
-
-///|
-#borrow(owner)
-extern "C" fn clear_owner(owner : Bytes) -> Unit = "clear_owner"
-
-///|
-#borrow(owner)
-extern "C" fn start_services(owner : Bytes) -> Unit = "start_services"
+extern "C" fn start_services() -> Int32 = "start_services"
 
 ///|
 extern "C" fn report_memory(count : Int32) -> Unit = "report_memory"
@@ -45,14 +36,7 @@ pub fn run_device() -> Unit {
   }
   let mut trial = prepare_trial()
   guard trial >= 2 else { return }
-  // Recovery is already armed. Never expose a first-claim endpoint.
-  let owner = Bytes::make(32, 0)
-  let status = read_owner(owner)
-  guard status == 0 || (status == 1 && @plug.valid_owner(owner)) else {
-    clear_owner(owner)
-    return
-  }
-  start_services(owner)
+  guard start_services() == 1 else { return }
   let mut relay = gpio(0)
   let web = Web::new()
   let mut count = 0

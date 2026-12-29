@@ -1,3 +1,5 @@
+#include "power.h"
+#include "mbedtls/platform_util.h"
 #include "esp_chip_info.h"
 #include "esp_event.h"
 #include "esp_flash.h"
@@ -9,8 +11,6 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "lwip/sockets.h"
-#include "mbedtls/platform_util.h"
-#include "power.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
@@ -75,7 +75,7 @@ static void station_event(void *arg, esp_event_base_t base, int32_t id,
 }
 #endif
 
-static void network(const unsigned char *owner) {
+static void network(const unsigned char *passphrase) {
   ESP_ERROR_CHECK(esp_netif_init());
   ESP_ERROR_CHECK(esp_event_loop_create_default());
 #if CONFIG_IDF_TARGET_ESP32C3
@@ -114,8 +114,8 @@ static void network(const unsigned char *owner) {
   ESP_ERROR_CHECK(esp_wifi_init(&cfg));
   ESP_ERROR_CHECK(esp_wifi_set_storage(WIFI_STORAGE_RAM));
 #ifdef LAB_SETUP
-  extern void ap_start(const unsigned char *owner);
-  ap_start(owner);
+  extern void ap_start(const unsigned char *passphrase);
+  ap_start(passphrase);
 #else
 #ifndef LAB_APSTA
   ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
@@ -128,8 +128,8 @@ static void network(const unsigned char *owner) {
   ESP_ERROR_CHECK(esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID,
                                              station_event, NULL));
 #ifdef LAB_APSTA
-  extern void ap_start(const unsigned char *owner);
-  ap_start(owner);
+  extern void ap_start(const unsigned char *passphrase);
+  ap_start(passphrase);
 #else
   ESP_ERROR_CHECK(esp_wifi_start());
 #endif
@@ -293,23 +293,21 @@ int guest(void) {
   return 0;
 #endif
 }
-#ifdef OWNER_FILE
-extern int owner_pin(const unsigned char *pin);
-#else
-int read_owner(unsigned char *dest) { return 0; }
-#endif
-
-void clear_owner(unsigned char *owner) { mbedtls_platform_zeroize(owner, 32); }
-
-void start_services(unsigned char *owner) {
-#ifdef OWNER_FILE
-  if (!owner_pin(owner + 25)) {
-    clear_owner(owner);
-    esp_restart();
+int start_services(void) {
+#ifdef SAVED_HOTSPOT
+  extern bool saved_hotspot(unsigned char *key);
+  unsigned char key[64] = {0};
+  // The recovery selector and timer are armed before this read. A failed
+  // preflight must never expose a fallback hotspot or enable the relay.
+  if (!saved_hotspot(key)) {
+    mbedtls_platform_zeroize(key, sizeof(key));
+    return 0;
   }
+  network(key);
+  mbedtls_platform_zeroize(key, sizeof(key));
+#else
+  network(NULL);
 #endif
-  network(owner);
-  clear_owner(owner);
   stats("network");
 #if defined(LAB_ROUTER) || (defined(LAB_SETUP) && CONFIG_IDF_TARGET_ESP32C3)
   extern void links_start(void);
@@ -321,6 +319,7 @@ void start_services(unsigned char *owner) {
   ready_free = heap_caps_get_free_size(MALLOC_CAP_8BIT);
   ESP_ERROR_CHECK(heap_caps_monitor_local_minimum_free_size_start());
   stats("ready");
+  return 1;
 }
 void app_main(void) {
 #ifdef POWER_TRIAL

@@ -3,35 +3,23 @@
 #include "esp_system.h"
 #include "freertos/FreeRTOS.h"
 #include "mbedtls/constant_time.h"
-#include "mbedtls/sha256.h"
 
 #include "esp_random.h"
 #include <stdio.h>
 #include <string.h>
 
-#ifdef OWNER_FILE
-static unsigned char pin_hash[32];
-int owner_pin(const unsigned char *pin) {
-  return mbedtls_sha256(pin, 6, pin_hash, 0) == 0;
-}
-#else
-static const unsigned char pin_hash[32] = {
-#include "pin.inc"
-};
-#endif
 static char session[33];
 static portMUX_TYPE gate = portMUX_INITIALIZER_UNLOCKED;
 static bool stopped;
 extern int64_t trial_elapsed(void);
 
-// The owner serializes access. A successful unlock replaces the old session.
+// One boot token for all confirmed pages. This is a stale-command guard,
+// not authentication. Opening another page cannot invalidate the first.
 int check_power(int op, const unsigned char *value) {
   if (op != 15)
     return session[0] && !mbedtls_ct_memcmp(value, session, 32);
-  unsigned char digest[32];
-  if (mbedtls_sha256(value, 6, digest, 0) ||
-      mbedtls_ct_memcmp(digest, pin_hash, sizeof(digest)))
-    return 0;
+  if (session[0])
+    return 1;
   unsigned char random[16];
   esp_fill_random(random, sizeof(random));
   for (unsigned i = 0; i < sizeof(random); ++i)

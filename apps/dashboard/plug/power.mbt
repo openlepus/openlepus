@@ -1,11 +1,5 @@
 ///|
 fn mount_power() -> Unit {
-  let mut digits = ""
-  for i in 0..<6 {
-    let n = i + 1
-    let label = t("PIN digit \{n} of 6", "PIN 第 \{n} 位，共 6 位")
-    digits += "<input data-l-aria-label=\"PIN 第 \{n} 位，共 6 位\" aria-label=\"\{label}\" inputmode=\"numeric\" pattern=\"[0-9]\" maxlength=\"1\" required type=\"password\" autocomplete=\"off\">"
-  }
   let relay = "<div class=\"relay\"><div><strong id=\"relay-state\">—</strong><small id=\"relay-kind\">" +
     t("Mock relay", "模拟继电器") +
     "</small></div><button id=\"cycle\" data-l-0=\"断电 1 秒后恢复\" disabled>" +
@@ -13,12 +7,10 @@ fn mount_power() -> Unit {
     "</button><button id=\"toggle\" data-l-aria-label=\"电源输出\" role=\"switch\" aria-checked=\"false\" aria-describedby=\"relay-state relay-kind\" aria-label=\"" +
     t("Power output", "电源输出") +
     "\" disabled></button></div>" +
-    "<dialog id=\"unlock\" aria-labelledby=\"pin-title\"><form id=\"pin-form\"><h2 id=\"pin-title\"></h2><p id=\"pin-hint\"></p><div id=\"pin\" dir=\"ltr\">" +
-    digits +
-    "</div>" +
-    "<div id=\"access\" role=\"alert\"></div><div class=\"pin-actions\"><button type=\"button\" id=\"cancel-pin\" data-l-0=\"取消\">" +
+    "<dialog id=\"power-confirm\" aria-labelledby=\"power-title\" aria-describedby=\"power-hint\"><h2 id=\"power-title\"></h2><p id=\"power-hint\"></p>" +
+    "<div id=\"access\" role=\"alert\"></div><div class=\"power-actions\"><button type=\"button\" id=\"power-cancel\" autofocus data-l-0=\"取消\">" +
     t("Cancel", "取消") +
-    "</button></div></form></dialog><small id=\"power-note\" role=\"status\"></small>"
+    "</button><button type=\"button\" id=\"power-accept\"></button></div></dialog><small id=\"power-note\" role=\"status\"></small>"
 
   let meter =
     #|<div id="meter" hidden><dl>
@@ -115,7 +107,7 @@ fn bind_relay() -> Unit {
   fn guarded() {
     @browser.by_id("cycle").has_attr("hidden")
   }
-  let prompt = bind_pin()
+  let prompt = bind_confirmation()
   letrec authorized = (key : String) => {
     token = key
     command_relay(false, post)

@@ -6,12 +6,6 @@ extern "C" fn guarded_power() -> Int32 = "guarded_power"
 extern "C" fn check_power(op : Int32, value : Bytes) -> Int32 = "check_power"
 
 ///|
-let failures : Ref[Int32] = Ref(0)
-
-///|
-let blocked_until : Ref[Int64] = Ref(0L)
-
-///|
 extern "C" fn snapshot_hardware(
   leases : Int32,
   answers : Int32,
@@ -42,7 +36,7 @@ fn decode(bytes : BytesView, trial : Int32) -> Int32 {
     ("GET", "/events?dashboard") => 17
     ("GET", "/hardware") => 8
     ("GET", "/leases") => 16
-    ("POST", "/unlock") => if guarded_power() == 1 { 15 } else { 404 }
+    ("POST", "/power/confirm") => if guarded_power() == 1 { 15 } else { 404 }
     ("POST", "/off") => 5
     ("POST", "/on") => 6
     ("POST", "/cycle") => 7
@@ -60,7 +54,7 @@ fn decode(bytes : BytesView, trial : Int32) -> Int32 {
   }
   if op == 15 || (op >= 5 && op <= 7 && guarded_power() == 1) {
     let mut value = b""
-    let size = if op == 15 { 6 } else { 32 }
+    let size = if op == 15 { 7 } else { 32 }
     for field in r.fields {
       if field.name == b"x-openlepus-power" {
         if value.length() != 0 || field.value.length() != size {
@@ -73,18 +67,7 @@ fn decode(bytes : BytesView, trial : Int32) -> Int32 {
       return 403
     }
     if op == 15 {
-      let t = now()
-      if t < blocked_until.val {
-        return 429
-      }
-      let count = @plug.pin_failures(failures.val, check_power(op, value) == 1)
-      failures.val = count
-      if count == 5 {
-        blocked_until.val = t + 60000L
-        failures.val = 0
-        return 429
-      }
-      return if count == 0 { 15 } else { 403 }
+      return if value == b"confirm" && check_power(op, value) == 1 { 15 } else { 403 }
     }
     let valid = check_power(op, value) == 1
     if !@plug.power_allowed(trial, op, valid) {
