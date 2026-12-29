@@ -84,7 +84,7 @@ async fn run_router(
               "application/json",
               @utf8.encode(@json.to_json(@procfiles.sample(source)).stringify()),
             )
-          Read => page(assets, sample, call.target, lang)
+          Read => page(assets, sample, call.target, lang, gzip=call.gzip)
           Observe | Poll => return @management.events(stream, call, hub, lang)
           Change => {
             let body = @management.request_body(stream, call)

@@ -172,7 +172,6 @@ async fn activity(lab : Lab) -> Unit {
     id
   }
   let frames = zh.frames
-  page.locator("#resources summary").click()
   page.locator("#total[data-bytes]").wait_for()
   @async.with_timeout(15000, () => {
     while zh.frames == frames {

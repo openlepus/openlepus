@@ -11,6 +11,7 @@ fn echo_call() -> (@probe.Request, Bytes, @protocol.Call) raise {
     mime: "application/json",
     length: payload.length(),
     english: true,
+    gzip: false,
   }
   (request, payload, call)
 }

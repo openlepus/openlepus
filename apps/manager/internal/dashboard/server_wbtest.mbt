@@ -55,6 +55,9 @@ async test "local HTTP serves the client and never substitutes a sample after a 
         html_en: host(En),
         css: @utf8.encode(css),
         app: b"app",
+        compressed: {
+          "/app.js": b"\x1f\x8b\x08\x00\x00\x00\x00\x00\x02\x03\x4b\x2c\x28\x00\x00\xcf\x70\x6e\xc9\x03\x00\x00\x00",
+        },
         gateway: b"webp",
         mark: b"mark",
         icons: b"svg",
@@ -92,6 +95,16 @@ async test "local HTTP serves the client and never substitutes a sample after a 
         assert_eq(res.headers.get("Cache-Control"), Some(policy))
         assert_eq(body.binary(), content)
       }
+      let (packed, wire) = @http.get(url + "/app.js", headers={
+        "Accept-Encoding": "br, gzip",
+      })
+      assert_eq(packed.headers.get("Content-Encoding"), Some("gzip"))
+      assert_eq(wire.binary(), assets.compressed["/app.js"])
+      let (plain, source) = @http.get(url + "/app.js", headers={
+        "Accept-Encoding": "gzip;q=0",
+      })
+      assert_eq(plain.headers.get("Content-Encoding"), None)
+      assert_eq(source.binary(), assets.app)
       // The Linux parser includes the query in the request path.
       for path in ["/mark.webp", "/app.js"] {
         for suffix in ["?v=1", "/missing"] {

@@ -8,6 +8,7 @@
 #include "lwip/tcpip.h"
 #include <stdio.h>
 #include <string.h>
+extern void link_bytes(int link, int outgoing, unsigned size);
 static uint8_t wire[1501];
 #ifdef LAB_ROUTER
 static struct netif lan, wan;
@@ -106,6 +107,8 @@ int32_t receive_frame(uint8_t *dst) {
   if (used != need || used == 2)
     return 0;
   used = 0;
+  if (need > 3 && dst[0])
+    link_bytes(dst[0], 0, need - 3);
   return need - 2;
 }
 static int transmit(int n) {
@@ -117,6 +120,7 @@ static int transmit(int n) {
     disconnect_peer();
     return 0;
   }
+  link_bytes(wire[0], 1, n - 1);
   return 1;
 }
 int32_t send_frame(int32_t link, const uint8_t *data, int32_t n) {

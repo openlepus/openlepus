@@ -10,7 +10,11 @@ extern "C" fn store_header(buf : Bytes, size : Int32) -> Unit = "store_header"
 extern "C" fn payload_size(op : Int32) -> Int32 = "payload_size"
 
 ///|
-extern "C" fn snapshot_hardware() -> Unit = "snapshot_hardware"
+extern "C" fn snapshot_hardware(
+  leases : Int32,
+  answers : Int32,
+  wan : Int32,
+) -> Unit = "snapshot_hardware"
 
 ///|
 fn decode(event : Int32) -> Int32 {
@@ -27,9 +31,13 @@ fn decode(event : Int32) -> Int32 {
     Empty | Sized(0) => ()
     _ => return 400
   }
-  match (r.verb, r.target) {
+  let op = match (r.verb, r.target) {
     ("GET", "/") => 1
     ("GET", "/ui.wasm") => 2
+    ("GET", "/app.js") => 9
+    ("GET", "/style.css") => 10
+    ("GET", "/icons.svg") => 11
+    ("GET", "/mark.webp") => 12
     ("GET", "/state") => 3
     ("GET", "/events") => 4
     ("GET", "/hardware") => 8
@@ -38,6 +46,20 @@ fn decode(event : Int32) -> Int32 {
     ("POST", "/cycle") => 7
     _ => 404
   }
+  if compressed(op) {
+    for field in r.fields {
+      let (name, value) = field.ascii()
+      if name == "accept-encoding" && !@encoding.accepts_gzip(value) {
+        return 406
+      }
+    }
+  }
+  op
+}
+
+///|
+fn compressed(op : Int32) -> Bool {
+  op == 1 || op == 2 || (op >= 9 && op <= 12)
 }
 
 ///|
@@ -46,11 +68,16 @@ fn respond(op : Int32, _relay : Int32) -> Unit {
     return
   }
   if op == 8 {
-    snapshot_hardware()
+    let (leases, answers, wan) = service_stats()
+    snapshot_hardware(leases, answers, wan)
   }
   let mime = match op {
-    1 => "text/html"
+    1 => "text/html; charset=utf-8"
     2 => "application/wasm"
+    9 => "text/javascript; charset=utf-8"
+    10 => "text/css; charset=utf-8"
+    11 => "image/svg+xml"
+    12 => "image/webp"
     4 => "text/event-stream"
     _ => "application/json"
   }
@@ -60,6 +87,16 @@ fn respond(op : Int32, _relay : Int32) -> Unit {
     fields=[
       @header.Header::of("content-type", mime),
       @header.Header::of("cache-control", "no-store"),
+      ..if compressed(op) {
+        [@header.Header::of("content-encoding", "gzip")]
+      } else {
+        []
+      },
+      ..if compressed(op) || op == 406 {
+        [@header.Header::of("vary", "Accept-Encoding")]
+      } else {
+        []
+      },
     ],
     reason=@http1.phrase(code),
     body=if op == 4 { Closed } else { Sized(payload_size(op)) },

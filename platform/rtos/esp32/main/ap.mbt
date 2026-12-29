@@ -48,3 +48,8 @@ fn poll_network() -> Unit {
     }
   }
 }
+
+///|
+fn wan_status() -> Int32 {
+  0
+}

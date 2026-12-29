@@ -2890,7 +2890,6 @@ async test "phone layout, live inspection, trials and independent drafts" {
       remove_key(network, "trial_id")
       d.push()
       page.locator("#wired-review").wait_for(state=Hidden)
-      page.locator("#resources summary").tap()
       page.locator("#total[data-bytes]").wait_for()
       assert_true(d.topics.contains("system.memory"))
       page.locator("#resources summary").tap()
@@ -4018,8 +4017,11 @@ async test "language changes retain the editor, paused chart and running trial" 
     defer @async.protect_from_cancel(() => d.close())
     let page = d.page
     let network = d.network
-    page.locator("#resources summary").click()
     page.locator("#total[data-bytes]").wait_for()
+    page.locator("#hardware-info").get_by_text("Virtual board").wait_for()
+    page.locator("#kernel-info").get_by_text("Linux test").wait_for()
+    assert_true(page.locator("progress#bar").is_visible())
+    assert_eq(page.locator("#chart").count(), 0)
     d.tick(101)
     page.locator("#traffic-plot[data-points='1']").wait_for()
     d.tick(102)

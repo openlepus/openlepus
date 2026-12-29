@@ -163,3 +163,12 @@ fn poll_network() -> Unit {
     forward_frame(port, p, p.length())
   }
 }
+
+///|
+fn wan_status() -> Int32 {
+  if uplink.address is Some(_) {
+    1
+  } else {
+    0
+  }
+}

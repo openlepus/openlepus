@@ -1,5 +1,6 @@
 ///|
 pub(all) struct Assets {
+  compressed : Map[String, Bytes]
   app : Bytes
   html : Bytes
   html_en : Bytes
@@ -13,11 +14,36 @@ pub(all) struct Assets {
 pub async fn load_assets(
   root~ : String,
   scripts~ : String,
+  profile~ : @profiles.Profile,
   html~ : Bytes,
   html_en~ : Bytes,
   css~ : Bytes,
 ) -> Assets {
+  let compressed : Map[String, Bytes] = Map([])
+  for
+    name in [
+      "app.js",
+      "style.css",
+      "icons.svg",
+      profile.filename(En),
+      profile.filename(ZhCN),
+    ] {
+    let path = scripts + "/" + name + ".gz"
+    if @fs.exists(path) {
+      let key = if name.has_suffix(".html") {
+        if name == profile.filename(En) {
+          "en"
+        } else {
+          "zh-CN"
+        }
+      } else {
+        "/" + name
+      }
+      compressed[key] = @fs.read_binary(path)
+    }
+  }
   {
+    compressed,
     app: @fs.read_binary(scripts + @assets.SCRIPT_PATH),
     html,
     html_en,
@@ -32,6 +58,7 @@ pub async fn load_assets(
 pub async fn guest_assets(profile : @profiles.Profile) -> Assets {
   load_assets(
     root="/www",
+    profile~,
     scripts="/www",
     html=@fs.read_binary("/www/" + profile.filename(ZhCN)),
     html_en=@fs.read_binary("/www/" + profile.filename(En)),
@@ -56,23 +83,50 @@ pub async fn page(
   sample : async () -> @model.SystemStatus,
   path : String,
   lang : @ui.Locale,
+  gzip~ : Bool = false,
 ) -> ResultBody {
+  fn resource(mime : String, raw : Bytes, lang : String) -> ResultBody {
+    let key = if lang.is_empty() { path } else { lang }
+    if gzip && assets.compressed.get(key) is Some(body) {
+      {
+        head: @protocol.Answer::new(200, body.length(), mime~, lang~, gzip=true),
+        body,
+      }
+    } else {
+      asset(mime, raw, lang~)
+    }
+  }
   let script = @assets.JAVASCRIPT + "; charset=utf-8"
   match @routes.dashboard(Get, path) {
     Home =>
-      asset(
+      resource(
         "text/html; charset=utf-8",
         if lang == En {
           assets.html_en
         } else {
           assets.html
         },
-        lang=lang.tag(),
+        lang.tag(),
       )
-    Script => asset(script, assets.app)
+    Script => resource(script, assets.app, "")
     Mark => asset(@assets.WEBP, assets.mark)
     _ =>
       match path {
+        "/api/v1/hardware" => {
+          let model = probe("/sys/firmware/devicetree/base/model")
+          let hardware = if model == "—" {
+            probe("/sys/class/dmi/id/product_name")
+          } else {
+            model
+          }
+          let kernel = probe("/proc/sys/kernel/ostype") +
+            " " +
+            probe("/proc/sys/kernel/osrelease")
+          asset(
+            "text/plain; charset=utf-8",
+            @utf8.encode(hardware + "\n" + kernel),
+          )
+        }
         @model.SYSTEM_PATH => {
           let body = sample().encode() catch {
             err if @async.is_being_cancelled() => raise err
@@ -80,10 +134,25 @@ pub async fn page(
           }
           asset("application/json", @utf8.encode(body))
         }
-        "/style.css" => asset("text/css; charset=utf-8", assets.css)
+        "/style.css" => resource("text/css; charset=utf-8", assets.css, "")
         "/gateway.webp" => asset(@assets.WEBP, assets.gateway)
-        "/icons.svg" => asset("image/svg+xml", assets.icons)
+        "/icons.svg" => resource("image/svg+xml", assets.icons, "")
         _ => message(lang, 404, NotFound)
       }
+  }
+}
+
+///|
+/// Only read public, static model and OS names. Never export serial numbers.
+async fn probe(path : String) -> String {
+  let value = @fs.read_text(path) catch {
+    err if @async.is_being_cancelled() => raise err
+    _ => return "—"
+  }
+  let clean = value.replace_all(old="\u0000", new="").trim()
+  if clean.is_empty() || clean.length() > 128 || clean.contains("\n") {
+    "—"
+  } else {
+    clean.to_owned()
   }
 }

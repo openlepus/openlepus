@@ -169,6 +169,8 @@ pub(all) enum Element {
   TrafficCursor
   TrafficSpan
   Resources
+  HardwareInfo
+  KernelInfo
   Diagnostics
   TablePrevious
   TableNext
@@ -498,6 +500,8 @@ pub(all) enum Message {
   NetworkInfo
   Live
   Resources
+  HardwareInfo
+  KernelVersion
   RateTitle
   RateInfo
   RateLabel(Direction)

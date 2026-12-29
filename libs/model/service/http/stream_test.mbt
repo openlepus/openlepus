@@ -50,3 +50,13 @@ test "any rejection in a codec turn prevents a subsequent upload or small call" 
     }
   }
 }
+
+///|
+test "gzip selection honors explicit exclusions before wildcards" {
+  for header in ["gzip", "br, GZip; q=0.5", "*;q=1.0"] {
+    assert_true(@http.accepts_gzip(header))
+  }
+  for header in ["", "identity", "gzip;q=0.000, *", "*, gzip;q=0", "gzip;q=2"] {
+    assert_false(@http.accepts_gzip(header))
+  }
+}

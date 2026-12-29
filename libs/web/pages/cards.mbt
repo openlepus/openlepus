@@ -63,7 +63,6 @@ fn Dashboard::content(self : Dashboard) -> View {
   let network = []
   let details = []
   let controls = []
-  let resources = []
   for card in self.cards {
     match card {
       Diagnostics | Dns | Clients => details.push(self.render_card(card))
@@ -74,9 +73,9 @@ fn Dashboard::content(self : Dashboard) -> View {
       }
       // The default summary and editor share a heading and disclosure.
       Settings(Wireless) => continue
-      Radio | Settings(Wired | System) | Device =>
-        controls.push(self.render_card(card))
-      Memory | Trend => resources.push(self.render_card(card))
+      Radio | Settings(Wired | System) => controls.push(self.render_card(card))
+      Device => controls.push(system_info(self.lang))
+      Memory | Trend => continue
     }
   }
   div("dashboard console", [
@@ -84,14 +83,6 @@ fn Dashboard::content(self : Dashboard) -> View {
     div("network", network),
     div("controls", controls),
     div("network-details", details),
-    el(Details, attrs=[Id(Resources)], [
-      el(Summary, [
-        icon("activity"),
-        Text(self.lang.text(Resources)),
-        icon("chevron-down"),
-      ]),
-      div("resources", resources),
-    ]),
   ])
 }
 

@@ -24,11 +24,11 @@ pub async fn guest_assets(@profiles.Profile) -> Assets
 
 pub fn invalid_selection() -> ResultBody
 
-pub async fn load_assets(root~ : String, scripts~ : String, html~ : Bytes, html_en~ : Bytes, css~ : Bytes) -> Assets
+pub async fn load_assets(root~ : String, scripts~ : String, profile~ : @profiles.Profile, html~ : Bytes, html_en~ : Bytes, css~ : Bytes) -> Assets
 
 pub fn message(@ui.Locale, Int32, @ui.Message, operation? : String?) -> ResultBody
 
-pub async fn page(Assets, async () -> @model.SystemStatus, String, @ui.Locale) -> ResultBody
+pub async fn page(Assets, async () -> @model.SystemStatus, String, @ui.Locale, gzip? : Bool) -> ResultBody
 
 pub async fn read_body(&@io.BinaryReader, limit~ : Int32) -> Bytes?
 
@@ -42,6 +42,7 @@ pub async fn selection(&@io.BinaryReader) -> @model.Selection?
 
 // Types and methods
 pub(all) struct Assets {
+  compressed : Map[String, Bytes]
   app : Bytes
   html : Bytes
   html_en : Bytes

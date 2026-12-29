@@ -40,5 +40,26 @@ fn lease(src : UInt32, body : BytesView, seconds : UInt64) -> @dhcp.Outbound? {
 ///|
 fn resolve(src : UInt32, body : BytesView) -> Bytes? {
   guard src >= pool.first && src <= pool.last else { return None }
-  @dns.local_reply(body, records[:], tcp=false)
+  let reply = @dns.local_reply(body, records[:], tcp=false)
+  if reply is Some(_) {
+    answers.val += 1
+  }
+  reply
+}
+
+///|
+let answers : Ref[Int32] = Ref(0)
+
+///|
+fn service_stats() -> (Int32, Int32, Int32) {
+  let seconds = now().reinterpret_as_uint64() / 1000UL
+  let mut count = 0
+  if engine.snapshot() is Some(state) {
+    for item in state.leases {
+      if item.expires_at > seconds {
+        count += 1
+      }
+    }
+  }
+  (count, answers.val, wan_status())
 }

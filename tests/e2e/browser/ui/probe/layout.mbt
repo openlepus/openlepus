@@ -292,7 +292,7 @@ fn inspect_document(op : String, arg : @js.Any) -> @js.Any {
         node["selectionEnd"],
         @js.any(@js.equal(win["emitEvent"], win["previous"])),
         one("#traffic-plot")["dataset"]["points"],
-        one("#chart")["dataset"]["points"],
+        one("#total")["dataset"]["bytes"],
       ])
     }
     _ => stream_action(op, arg)

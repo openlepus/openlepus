@@ -250,11 +250,11 @@ test "both languages bind unique elements and expose only the profile's capabili
         assert_eq(ids.contains(id.id()), profile is System)
       }
       for seconds in @ui.trend_windows_seconds() {
-        assert_true(ids.contains(@ui.Element::Range(seconds).id()))
+        assert_eq(ids.contains(@ui.Element::Range(seconds).id()), !router)
       }
       for i in 0..<@ui.PLOT_TICKS {
-        assert_true(ids.contains(@ui.Element::Tick(i).id()))
-        assert_true(ids.contains(@ui.Element::At(i).id()))
+        assert_eq(ids.contains(@ui.Element::Tick(i).id()), !router)
+        assert_eq(ids.contains(@ui.Element::At(i).id()), !router)
       }
     }
   }
