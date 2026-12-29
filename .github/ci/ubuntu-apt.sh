@@ -11,7 +11,7 @@ fi
 # Additional groups are needed only after cache lookup or for the board lab.
 if [[ $1 == add ]]; then
   shift
-  list=$(bash tools/ubuntu-host.sh "$@")
+  list=$(bash tools/setup/ubuntu-host.sh "$@")
   mapfile -t packages <<< "$list"
   set -- install -y --no-install-recommends "${packages[@]}"
 fi

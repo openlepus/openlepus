@@ -8,19 +8,19 @@ on:
       - .github/ci/build-images.sh
       - .github/ci/run-images.sh
       - .github/ci/install-image-packages.sh
-      - tools/versions.sh
+      - tools/setup/versions.sh
       - tests/e2e/package.json
       - tests/e2e/package-lock.json
       - '.github/ci/image-check.sh'
       - '.github/ci/system-image-check.sh'
       - 'platform/linux/lab.packages'
-      - 'tools/alpine-packages.sh'
-      - 'tools/ubuntu-packages.sh'
+      - 'tools/setup/alpine-packages.sh'
+      - 'tools/setup/ubuntu-packages.sh'
       - 'tools/build.mbtx'
       - '.github/workflows/ci-image.yml'
-      - 'tools/install-moonbit.sh'
-      - 'tools/install-web.sh'
-      - 'tools/ubuntu-host.sh'
+      - 'tools/setup/install-moonbit.sh'
+      - 'tools/setup/install-web.sh'
+      - 'tools/setup/ubuntu-host.sh'
   push:
     branches: [main]
     paths: *inputs

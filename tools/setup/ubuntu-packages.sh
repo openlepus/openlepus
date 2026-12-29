@@ -5,6 +5,14 @@ source "$(dirname "$0")/versions.sh"
 profile=$1
 destination=$(realpath -m "$2")
 mkdir -p "$destination"
+# Local firmware profiles share one download. CI requests a fresh efi tree.
+if [[ $profile == efi-cached ]]; then
+  exec 9>"$destination/.gnu-efi-lock"
+  flock 9
+  marker="$destination/.gnu-efi-from-ubuntu-$UBUNTU_VERSION-apt"
+  if [[ -e "$marker" ]]; then exit 0; fi
+  profile=efi
+fi
 read -r -d '' program <<'UBUNTU' || true
   profile=$1
   llvm=$2
@@ -47,3 +55,4 @@ if [[ "${OPENLEPUS_APT_IN_CONTAINER:-}" == 1 ]]; then
 else
   docker run --rm "ubuntu:$UBUNTU_VERSION" sh -eu -c "$program" ubuntu-packages "$profile" "$LLVM_MAJOR"
 fi | tar --no-same-owner -xf - -C "$destination"
+if [[ $1 == efi-cached ]]; then touch "$marker"; fi

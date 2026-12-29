@@ -201,7 +201,7 @@ fn plan(files : Array[String], options : ArrayView[String]) -> Plan raise {
       moon.push(
         [
           "run",
-          "tools/browser.mbtx",
+          "tests/e2e/tool-tests/browser",
           "--target",
           "native",
           "--deny-warn",

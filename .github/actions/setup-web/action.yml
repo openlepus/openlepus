@@ -5,5 +5,5 @@ runs:
   steps:
     - shell: bash
       run: |
-        bash tools/install-web.sh
+        bash tools/setup/install-web.sh
         echo "$GITHUB_WORKSPACE/tests/e2e/node_modules/.bin" >> "$GITHUB_PATH"

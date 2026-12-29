@@ -59,7 +59,7 @@ async fn main {
     _ => {
       guard args is ["install", first, .. rest] && !path.has_suffix(".mbtx") else {
         fail(
-          "Use moon run tools/driver.mbtx --target native -- install PATH ...",
+          "Use moon run tools/arm64/driver.mbtx --target native -- install PATH ...",
         )
       }
       let sh = @sh.context()

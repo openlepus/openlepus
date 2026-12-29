@@ -2,7 +2,7 @@ name: Ubuntu host packages
 description: Share signed Ubuntu packages across runners
 inputs:
   profile:
-    description: Ubuntu host profile from tools/ubuntu-host.sh
+    description: Ubuntu host profile from tools/setup/ubuntu-host.sh
     required: true
 runs:
   using: composite
@@ -13,7 +13,7 @@ runs:
         PROFILE: ${{ inputs.profile }}
       run: |
         bash .github/ci/host-packages.sh plan
-        source tools/versions.sh
+        source tools/setup/versions.sh
         echo "prefix=host-debs-v1-$UBUNTU_CACHE_TAG-$RUNNER_ARCH-" >> "$GITHUB_OUTPUT"
         echo "$LLVM_BIN" >> "$GITHUB_PATH"
     - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

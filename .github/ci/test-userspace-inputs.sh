@@ -28,7 +28,7 @@ check() {
 check apps/dashboard/main.mbt web
 check apps/dashboard/locale.mbt web
 check tests/e2e/package-lock.json web
-check tools/install-web.sh web
+check tools/setup/install-web.sh web
 check apps/manager/internal/scripts/compile.mbt both
 check apps/manager/build_pages/main.mbt web
 check apps/dashboard/components/warning.mbt web
@@ -39,8 +39,10 @@ check apps/manager/internal/artifacts/paths.mbt both
 check libs/model/ipv4.mbt both
 check apps/dashboard/moon.mod both
 check moon.work both
-check tools/install-moonbit.sh both
-check tools/versions.sh both
+check tools/setup/install-moonbit.sh both
+check tools/setup/versions.sh both
+check tools/arm64/driver.mbtx both
+check tools/arm64/size.mbtx none
 check apps/rescue/server/main.mbt none
 check platform/efi/rescue/network.c none
 check docs/development.md none
