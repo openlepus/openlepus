@@ -61,6 +61,10 @@ hold byte counts for the SDK interface, virtual LAN and virtual WAN in that
 order. APSTA uses the first two slots for station and AP respectively.
 Physical counts use ESP-NETIF events, which can be dropped under load.
 Guest link counts use IP record lengths, excluding the management transport.
+The plug chart labels its axis ceiling separately from the live or selected
+sample. Rates use decimal kbps or Mbps. Directional totals use KiB or MiB
+over the displayed interval of up to 30 seconds. The totals describe the
+whole visible window even when inspecting a single point.
 STA measures this device only. APSTA plots station traffic. SETUP plots AP traffic, and ROUTER plots virtual WAN.
 The DHCP count includes unexpired leases. DNS counts generated replies.
 Unavailable gateway and interface addresses display a dash.
@@ -147,7 +151,8 @@ timeout 35 .local/peer SETUP
 
 SETUP checks DHCP and DNS, wrong-link silence and absence of forwarding.
 ROUTER checks two clients using the same UDP source port, reversed replies,
-TCP SYN and SYN-ACK translation including both checksums,
+TCP SYN and SYN-ACK translation including both checksums, expiration of an
+unanswered SYN while retaining an answered mapping,
 renewal, rebinding, expiry, offline DNS and stale mappings after reacquisition.
 
 ## C2 heap model in C3 QEMU

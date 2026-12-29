@@ -9,6 +9,12 @@ if(INTERNET_TRIAL AND NOT VARIANT STREQUAL "APSTA")
 endif()
 if(VARIANT MATCHES "^(APSTA|ROUTER)$")
   idf_component_get_property(lwip_lib lwip COMPONENT_LIB)
+  # Exercise the same TCP cleanup policy on the two-link guest. Keep
+  # established TCP, UDP and the endpoint TCP stack's MSL unchanged.
+  if(INTERNET_TRIAL OR VARIANT STREQUAL "ROUTER")
+    target_compile_definitions(${lwip_lib} PRIVATE
+      IP_NAPT_TIMEOUT_MS_TCP_DISCON=5000 NAPT_TMR_INTERVAL=1000)
+  endif()
   if(INTERNET_TRIAL)
     target_compile_definitions(${lwip_lib} PRIVATE IP_NAPT_MAX=64)
   else()

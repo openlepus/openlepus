@@ -158,6 +158,10 @@ fn Dashboard::dhcp_panel(self : Dashboard) -> View {
 fn plug_styles() -> String {
   (
     #|.network>.ui-settings-panel{padding:16px 0;border-top:1px solid var(--border)}
+    #|.transfer-volume{display:block;font-size:13px;color:var(--sub);font-variant-numeric:tabular-nums;margin-top:3px;line-height:1.5}
+    #|.rates{margin-bottom:30px}.rates .reading strong{font-variant-numeric:tabular-nums}
+    #|#traffic-scale{top:-19px;left:0;padding:0;color:var(--sub)}
+    #|#traffic-when{color:var(--accent);font-weight:600}
     #|#ssid{unicode-bidi:plaintext;white-space:pre-wrap}
     #|.network>.ui-port:only-of-type,.network>.ui-port:last-child:nth-child(2){grid-column:1/-1}
     #|.controls:has(.relay)>.ui-settings-panel{padding:16px 0}

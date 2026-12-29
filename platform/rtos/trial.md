@@ -420,3 +420,39 @@ needs to address buffer pressure and mapping lifetime together.
 No confirmation was sent. Recovery was reachable 310 seconds after
 upload. The restored boot, factory and main application regions matched
 the backups. The relay was off.
+
+### Reducing memory pressure
+
+For the revised Internet trial, start with a fresh SDK configuration so
+previous defaults do not override [the new limits](esp32/internet.defaults).
+Dynamic Wi-Fi receive and transmit buffers and the TCP/IP receive mailbox
+are each capped at 12 instead of 32. The limits reduce peak allocations
+at the cost of less space to absorb bursts. They do not reserve heap.
+
+The 64-entry table now checks expiry every second. The lwIP disconnected
+TCP threshold is five seconds of inactivity for mappings with a reset,
+an acknowledged FIN or no observed SYN-ACK. Slow handshakes and half-closed
+streams can lose a mapping. Established TCP inactivity, UDP expiry and
+the local TCP stack's maximum segment lifetime are unchanged. The isolated
+router guest exercises the same thresholds using an answered and an
+unanswered SYN across two DHCP renewal intervals.
+
+The revised C2 image measured 716,560 bytes (+480), with static D/IRAM
+unchanged at 98,336 bytes. The heap was 160,608 bytes with 75,664 free
+at readiness. For three HTTPS transfers per direction through the AP,
+median download fell from 5.13 to 3.20 Mbit/s and upload from 3.41 to
+2.82 Mbit/s including setup. Minimum free heap through the benchmark rose
+from 2,332 to 22,488 bytes. All benchmark mappings cleared by uptime 66 s.
+
+During phone playback, median free heap was 54,956 bytes and the trial
+low was 15,456 bytes. Over 79 seconds the station received 13.64 MB and
+the AP sent 13.66 MB while the test computer received only 0.09 MB.
+This is aggregate traffic. The operator reported longer startup buffering
+and smooth playback thereafter. In the first roughly 80 seconds with a
+second lease, peak occupancy fell from 64 to 54 and forced evictions from
+34 to zero. Workloads differed and the revised phone session was shorter.
+These observations do not isolate the effects of individual settings.
+
+Without confirmation, vendor recovery was reachable 310 seconds after
+upload. After restoration the boot, factory and main application regions
+matched the backups and the relay was off.
