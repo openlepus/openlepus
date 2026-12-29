@@ -66,6 +66,7 @@ The Linux router runs network services in separate processes. Web Rescue and the
 
 | Component | [Banana Pi BPI-R3](https://docs.banana-pi.org/en/BPI-R3/BananaPi_BPI-R3) router board | HYDIZI HY-ZGCZ008 metering smart plug (batch 27) |
 | --- | --- | --- |
+| Photo | ![Banana Pi BPI-R3 router board](assets/hardware/bpi-r3.webp) | ![HYDIZI HY-ZGCZ008 smart plug](assets/hardware/hy-zgcz008.webp) |
 | SoC | MediaTek MT7986 (Filogic 830), four Arm Cortex-A53 cores up to 2 GHz | Espressif [ESP32-C2](https://documentation.espressif.com/esp8684_datasheet_en.pdf) rev. 2.0, single 32-bit RISC-V core at 120 MHz, 26 MHz crystal |
 | Memory | 2 GB DDR4 | 272 KB SRAM including 16 KB for cache |
 | Storage | 8 GB eMMC, 128 MB SPI NAND, microSD slot | 4 MiB flash, reported flash ID `1640C8` |
