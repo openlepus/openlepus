@@ -55,9 +55,9 @@ async fn hardware() -> Unit {
 }
 
 ///|
-async fn power() -> Unit {
+async fn power(code : String) -> Unit {
   let url = "http://127.0.0.1:18687"
-  let pin = "X-OpenLepus-Power: 012345"
+  let pin = "X-OpenLepus-Power: " + code
   async fn post(path : String, headers : Array[String]) -> String {
     let args = [
       "--noproxy",
@@ -84,6 +84,8 @@ async fn power() -> Unit {
   }
   assert_eq(post("/on", [pin]), "{}403")
   assert_eq(post("/unlock", [pin, pin]), "{}403")
+  let other = if code == "012345" { "654321" } else { "012345" }
+  assert_eq(post("/unlock", ["X-OpenLepus-Power: " + other]), "{}403")
   let result = post("/unlock", [pin])
   assert_true(result.has_suffix("200") && result.length() == 35)
   let previous = "X-OpenLepus-Power: " + result[:32].to_owned()
@@ -142,6 +144,7 @@ async fn boot(
   offline~ : Bool = false,
   commit~ : Bool = false,
   guarded~ : Bool = false,
+  code~ : String = "012345",
   timeout~ : Bool = false,
 ) -> Bytes {
   let media = dir + "/nor.bin"
@@ -193,7 +196,7 @@ async fn boot(
       }
       if guarded {
         hardware()
-        power()
+        power(code)
       }
       if commit {
         hardware()
@@ -265,8 +268,11 @@ async fn main {
   guard @env.args()[1:] is [build, .. options] else {
     fail("C3 build directory required")
   }
-  guard options is [] || options is ["--timeout"] || options is ["--power"] else {
-    fail("expected --timeout or --power")
+  guard options is [] ||
+    options is ["--timeout"] ||
+    options is ["--power"] ||
+    options is ["--owner", _] else {
+    fail("expected --timeout, --power or --owner LITTLEFS")
   }
   let dir = run("mktemp", ["-d", ".local/trial.XXXXXXXX"]).trim().to_owned()
   defer @fs.remove(dir, recursive=true)
@@ -304,6 +310,40 @@ async fn main {
   // ESP-IDF app images end with the digest stored by the trial owner.
   let recorded = with_receipt(dir, seed, app[app.length() - 32:])
   let recovery = "RECOVERY factory"
+  if options is ["--owner", lib] {
+    let tool = dir + "/volume"
+    let volume = dir + "/owner.bin"
+    ignore(
+      run("cc", [
+        "-I",
+        lib,
+        "tests/esp32/owner_volume.c",
+        lib + "/lfs.c",
+        lib + "/lfs_util.c",
+        lib + "/bd/lfs_rambd.c",
+        "-o",
+        tool,
+      ]),
+    )
+    let missing = boot(dir, recorded, "Returned from app_main")
+    ignore(boot(dir, missing, recovery))
+    for
+      (key, code) in [
+        ("abcdef1234567890abcdef12", "012345"),
+        ("1234567890abcdef12345678", "654321"),
+        ("abcdef1234567890abcdef12", "ABCDEF"),
+      ] {
+      ignore(run(tool, [volume, key + "\n" + code + "\n"]))
+      let disk = @fs.read_binary(volume)
+      assert_eq(disk.length(), 0x50000)
+      let input = replace_at(recorded, 0x3b0000, disk[:])
+      let valid = code != "ABCDEF"
+      let marker = if valid { "MEM ready" } else { "Returned from app_main" }
+      let pending = boot(dir, input, marker, guarded=valid, code~)
+      ignore(boot(dir, pending, recovery))
+    }
+    return
+  }
   let armed = boot(dir, seed, "TRIAL armed")
   assert_true(armed[0xe000:0x10000] == Bytes::make(8192, 255)[:])
   ignore(boot(dir, armed, recovery))

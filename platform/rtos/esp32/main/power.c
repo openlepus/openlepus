@@ -1,17 +1,24 @@
 #include "power.h"
 #include "driver/gpio.h"
 #include "esp_system.h"
+#include "freertos/FreeRTOS.h"
 #include "mbedtls/constant_time.h"
 #include "mbedtls/sha256.h"
-#include "freertos/FreeRTOS.h"
 
 #include "esp_random.h"
 #include <stdio.h>
 #include <string.h>
 
+#ifdef OWNER_FILE
+static unsigned char pin_hash[32];
+int owner_pin(const unsigned char *pin) {
+  return mbedtls_sha256(pin, 6, pin_hash, 0) == 0;
+}
+#else
 static const unsigned char pin_hash[32] = {
 #include "pin.inc"
 };
+#endif
 static char session[33];
 static portMUX_TYPE gate = portMUX_INITIALIZER_UNLOCKED;
 static bool stopped;

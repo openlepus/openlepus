@@ -12,6 +12,9 @@ The [Safeboot guide](trial.md) separates disposable QEMU media from a
 [setup AP trial](trial.md#physical-setup-ap-trial) and a guarded
 [APSTA trial](trial.md#simultaneous-ap-and-station-trial) on one verified plug.
 
+The experimental [owner file](trial.md#owner-file-for-the-experimental-apsta-image)
+keeps the AP key and power PIN out of the APSTA application image.
+
 ## One profile per boot
 
 | Build | Network roles | Exclusions |

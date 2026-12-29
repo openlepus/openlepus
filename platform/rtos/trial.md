@@ -44,6 +44,73 @@ confirmation. A failed station connection cannot extend its timer. Recovery
 depends on the selector and timer being armed successfully. See the limits
 below before proceeding.
 
+## Owner file for the experimental APSTA image
+
+This profile uses the same application bytes for each owner. It requires a
+trusted, isolated network and the vendor file manager. Anyone with access
+to that manager could read or replace the file. Stop if you cannot isolate
+both networks, verify the vendor interface, or meet the [recovery
+preflight](#before-a-c2-trial). Keep the outlet empty. Do not record either
+secret or the vendor file list. The image still needs physical qualification.
+
+1. Before the trial, use a password manager to generate a fresh 24-character
+   lowercase hexadecimal WPA2 key and an independent random six-digit PIN.
+   Store them locally. Create a private plain-text file named `openlepus.txt`
+   containing the key on line one and the PIN on line two. End **both**
+   lines with LF. Use exactly 32 ASCII bytes, no spaces or byte order mark.
+2. In the existing Tasmota browser file manager, upload this file to the
+   root of LittleFS. Stop if an unexpected file already exists or the
+   uploaded length differs. Keep the original settings and station profile
+   untouched. Do not use the firmware upload page for this file.
+3. The trial arms recovery before reading the file. A missing, truncated
+   or malformed record leaves the output off and starts no network services.
+   A valid record enables `OpenLepus-Trial` with the chosen WPA2 key.
+   Use one trial device at a time. Open `http://openlepus.plug/` from that
+   AP. The [power controls](#guarded-power-trial) use the separate PIN and
+   the existing cooldown and session rules. There is no network claim API.
+4. Missing or incompatible saved station settings leave the AP offline
+   from the Internet. Avoid upstream networks overlapping `192.0.2.0/24`.
+   An observed overlap blocks Internet forwarding and triggers a return
+   to recovery. Neither disconnect nor PIN entry extends the five minutes.
+5. After manual restoration, delete the file in the original file manager
+   before reconnecting other clients. Verify deletion and discard both
+   secrets. LittleFS is read-only during the trial. The file survives
+   restart and deletion cannot guarantee erasure of flash remnants.
+
+### Build and exercise the owner profile
+
+Use the [C2 toolchain and LittleFS checkout](#physical-sta-trial) and
+[generated pages](README.md#build-from-the-repository-root). Start in
+a fresh directory without any private build inputs.
+
+```sh
+b=.local/owner-c2
+cmake -S platform/rtos/esp32 -B "$b" -G Ninja -DIDF_TARGET=esp32c2 \
+  -DSDKCONFIG="$PWD/$b/sdkconfig" -DVARIANT=APSTA \
+  -DPYTHON="$(which python)" -DPYTHON_DEPS_CHECKED=1 \
+  -DSDKCONFIG_DEFAULTS="sdkconfig.defaults;trial.defaults;xtal26.defaults;router.defaults;internet.defaults" \
+  -Dpages="$OPENLEPUS_BUILD_DIR/pages" -DTRIAL_LITTLEFS="$PWD/.local/littlefs" \
+  -DOWNER_FILE=ON -DINTERNET_TRIAL=ON
+ninja -C "$b" -j7 app0-only
+```
+
+Only `export/app0.bin` is the candidate. To test the file reader and
+authorization with two independent volumes, switch to the C3 guest SDK.
+The guest uses OpenETH and a simulated output. It cannot verify radio
+association, AP key installation, physical switching or meter readings.
+
+```sh
+b=.local/owner-c3
+cmake -S platform/rtos/esp32 -B "$b" -G Ninja -DIDF_TARGET=esp32c3 \
+  -DSDKCONFIG="$PWD/$b/sdkconfig" -DVARIANT=STA \
+  -DPYTHON="$(which python)" -DPYTHON_DEPS_CHECKED=1 \
+  -DSDKCONFIG_DEFAULTS="sdkconfig.defaults;trial.defaults" \
+  -Dpages="$OPENLEPUS_BUILD_DIR/pages" -DTRIAL_LITTLEFS="$PWD/.local/littlefs" \
+  -DOWNER_FILE=ON
+ninja -C "$b" -j7
+moon run tests/esp32/trial.mbtx -- "$b" --owner .local/littlefs
+```
+
 ## Boot and confirmation
 
 1. The [adapter](esp32/main/trial.c) checks the layout, running and selected
@@ -179,7 +246,7 @@ earlier diagnostic builds recorded numeric station failure codes.
 
 ## Guarded power trial
 
-Only the opt-in physical STA build with a fresh private PIN file drives
+The guarded physical STA and APSTA profiles drive
 the non-inverted GPIO6 relay of the verified board. All other boards and
 the guest keep simulated output. Check the board mapping first and leave
 the outlet empty throughout the test. The [driver](esp32/main/power.c)

@@ -6,6 +6,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "lwip/sockets.h"
+#include "mbedtls/platform_util.h"
 #include "moonbit.h"
 
 static esp_netif_t *ap;
@@ -23,21 +24,30 @@ esp_netif_t *ap_create(void) {
   return ap;
 }
 
-void ap_start(void) {
+void ap_start(const unsigned char *owner) {
 #ifdef LAB_APSTA
   ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_APSTA));
 #else
   ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_AP));
 #endif
-#ifdef TRIAL_AP
+#if defined(TRIAL_AP) || defined(OWNER_FILE)
   wifi_config_t config = {.ap = {
+#ifdef OWNER_FILE
+                              .ssid = HOTSPOT_NAME,
+#else
 #include "setup.inc"
+#endif
                               .channel = 6,
                               .authmode = WIFI_AUTH_WPA2_PSK,
                               .max_connection = 4,
                               .pmf_cfg = {.capable = true},
                           }};
-  ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_AP, &config));
+#ifdef OWNER_FILE
+  memcpy(config.ap.password, owner, 24);
+#endif
+  esp_err_t result = esp_wifi_set_config(WIFI_IF_AP, &config);
+  mbedtls_platform_zeroize(&config, sizeof(config));
+  ESP_ERROR_CHECK(result);
 #else
   wifi_config_t saved;
   ESP_ERROR_CHECK(esp_wifi_get_config(WIFI_IF_AP, &saved));

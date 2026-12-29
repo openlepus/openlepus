@@ -54,6 +54,10 @@ int trial_forward(struct pbuf *p) {
       (IPH_OFFSET(ip) & lwip_htons(IP_MF | IP_OFFMASK)))
     return 0;
 #ifdef INTERNET_TRIAL
+  // Block forwarding on the lwIP thread even before the pump sees a new lease.
+  if (((lwip_ntohl(netif_ip4_addr(wan)->addr) ^ 0xc0000200U) &
+       lwip_ntohl(netif_ip4_netmask(wan)->addr) & 0xffffff00U) == 0)
+    return 0;
   if (!((IPH_PROTO(ip) == IP_PROTO_TCP && p->len >= IP_HLEN + TCP_HLEN) ||
         (IPH_PROTO(ip) == IP_PROTO_UDP && p->len >= IP_HLEN + UDP_HLEN)))
     return 0;

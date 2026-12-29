@@ -1,6 +1,7 @@
 // All UDP descriptors belong to the device pump. Only AP builds bind 53/67.
 #include "esp_netif.h"
 #include "esp_random.h"
+#include "esp_system.h"
 #include "lwip/sockets.h"
 #include "moonbit.h"
 
@@ -42,6 +43,9 @@ void setup_listeners(esp_netif_t *ap) {
     abort();
 }
 #endif
+
+// APSTA has already selected factory recovery. The shutdown hook drops GPIO6.
+void stop_overlap(void) { esp_restart(); }
 
 static uint32_t address, mask;
 uint32_t wifi_mask(void) { return mask; }

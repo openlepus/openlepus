@@ -25,7 +25,8 @@ struct scratch {
   uint8_t data[4096], read[512], prog[512], file[512], lookahead[16];
 };
 
-static bool load(struct scratch *s, const esp_partition_t *part) {
+static bool load(struct scratch *s, const esp_partition_t *part,
+                 const char *path, size_t size) {
   struct lfs_config c = {.context = (void *)part,
                          .read = read_block,
                          .read_size = 128,
@@ -44,15 +45,16 @@ static bool load(struct scratch *s, const esp_partition_t *part) {
   lfs_file_t file;
   struct lfs_file_config fc = {.buffer = s->file};
   bool ok = false;
-  if (lfs_file_opencfg(&fs, &file, "/.settings", LFS_O_RDONLY, &fc) == 0) {
-    ok = lfs_file_size(&fs, &file) == sizeof(s->data) &&
-         lfs_file_read(&fs, &file, s->data, sizeof(s->data)) == sizeof(s->data);
+  if (lfs_file_opencfg(&fs, &file, path, LFS_O_RDONLY, &fc) == 0) {
+    ok = lfs_file_size(&fs, &file) == size &&
+         lfs_file_read(&fs, &file, s->data, size) == size;
     lfs_file_close(&fs, &file);
   }
   lfs_unmount(&fs);
   return ok;
 }
 
+#ifdef TRIAL_SAVED_STA
 // Tasmota 16.1.0 TSettings, little-endian C2. Read just the active pair
 // from its NUL-delimited text pool. Never try a fallback SSID.
 static bool configure(const uint8_t *data) {
@@ -112,16 +114,35 @@ static bool configure(const uint8_t *data) {
   return result == ESP_OK;
 }
 
-bool trial_load_sta(void) {
+#endif
+
+static bool read_trial_file(const char *path, size_t size, uint8_t *dest) {
   const esp_partition_t *p = esp_partition_find_first(
       ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_DATA_SPIFFS, "spiffs");
-  if (!p || p->address != 0x3b0000 || p->size != 0x50000 || p->encrypted)
+  if (size > sizeof(((struct scratch *)0)->data) || !p ||
+      p->address != 0x3b0000 || p->size != 0x50000 || p->encrypted)
     return false;
   struct scratch *s = calloc(1, sizeof(*s));
   if (!s)
     return false;
-  bool ok = load(s, p) && configure(s->data);
+  bool ok = load(s, p, path, size);
+  if (ok && dest)
+    memcpy(dest, s->data, size);
+#ifdef TRIAL_SAVED_STA
+  if (ok && !dest)
+    ok = configure(s->data);
+#endif
   mbedtls_platform_zeroize(s, sizeof(*s));
   free(s);
   return ok;
 }
+
+#ifdef TRIAL_SAVED_STA
+bool trial_load_sta(void) { return read_trial_file("/.settings", 4096, NULL); }
+#endif
+
+#ifdef OWNER_FILE
+int read_owner(uint8_t *dest) {
+  return read_trial_file("/openlepus.txt", 32, dest) ? 1 : -1;
+}
+#endif

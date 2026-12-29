@@ -1,4 +1,3 @@
-#include "power.h"
 #include "esp_chip_info.h"
 #include "esp_event.h"
 #include "esp_flash.h"
@@ -10,6 +9,8 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "lwip/sockets.h"
+#include "mbedtls/platform_util.h"
+#include "power.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
@@ -74,7 +75,7 @@ static void station_event(void *arg, esp_event_base_t base, int32_t id,
 }
 #endif
 
-static void network(void) {
+static void network(const unsigned char *owner) {
   ESP_ERROR_CHECK(esp_netif_init());
   ESP_ERROR_CHECK(esp_event_loop_create_default());
 #if CONFIG_IDF_TARGET_ESP32C3
@@ -113,8 +114,8 @@ static void network(void) {
   ESP_ERROR_CHECK(esp_wifi_init(&cfg));
   ESP_ERROR_CHECK(esp_wifi_set_storage(WIFI_STORAGE_RAM));
 #ifdef LAB_SETUP
-  extern void ap_start(void);
-  ap_start();
+  extern void ap_start(const unsigned char *owner);
+  ap_start(owner);
 #else
 #ifndef LAB_APSTA
   ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
@@ -127,8 +128,8 @@ static void network(void) {
   ESP_ERROR_CHECK(esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID,
                                              station_event, NULL));
 #ifdef LAB_APSTA
-  extern void ap_start(void);
-  ap_start();
+  extern void ap_start(const unsigned char *owner);
+  ap_start(owner);
 #else
   ESP_ERROR_CHECK(esp_wifi_start());
 #endif
@@ -292,8 +293,23 @@ int guest(void) {
   return 0;
 #endif
 }
-void start_services(void) {
-  network();
+#ifdef OWNER_FILE
+extern int owner_pin(const unsigned char *pin);
+#else
+int read_owner(unsigned char *dest) { return 0; }
+#endif
+
+void clear_owner(unsigned char *owner) { mbedtls_platform_zeroize(owner, 32); }
+
+void start_services(unsigned char *owner) {
+#ifdef OWNER_FILE
+  if (!owner_pin(owner + 25)) {
+    clear_owner(owner);
+    esp_restart();
+  }
+#endif
+  network(owner);
+  clear_owner(owner);
   stats("network");
 #if defined(LAB_ROUTER) || (defined(LAB_SETUP) && CONFIG_IDF_TARGET_ESP32C3)
   extern void links_start(void);
