@@ -32,19 +32,12 @@ fn clear_pool() -> Unit {
 fn clear_leases() -> Unit {
   clear_pool()
   @browser.set_text("pool", "—")
-  @browser.trim_rows("leases", 0)
-  @browser.set_text("lease-count", "—")
-  @browser.set_text(
-    "lease-empty",
-    t("Lease table unavailable", "无法读取租约"),
-  )
+  draw_leases(Unavailable(None))
 }
 
 ///|
 fn display_leases(h : Snapshot) -> Unit {
   let count = row_count(h)
-  let total = if count >= 0 { count } else { h.number("leases").to_int() }
-  @browser.set_text("lease-count", total.to_string() + " / 4")
   if count >= 0 {
     let pool = pool_info(h)
     @browser.set_text(
@@ -58,25 +51,29 @@ fn display_leases(h : Snapshot) -> Unit {
   } else {
     clear_pool()
   }
-  @browser.set_text(
-    "lease-empty",
-    if count == -2 {
-      "—"
-    } else if count < 0 {
-      t("Lease table unavailable", "无法读取租约")
-    } else if count == 0 {
-      t("No active leases", "暂无有效租约")
-    } else {
-      ""
-    },
+  let state : @widgets.LeaseTable = match count {
+    -2 => SummaryOnly(h.number("leases").to_int())
+    -1 => Unavailable(Some(h.number("leases").to_int()))
+    n =>
+      Loaded(n, i => {
+        let row = lease_at(h, i)
+        (
+          lease_name(row),
+          row.label("ip"),
+          row.label("mac"),
+          t("Remaining ", "剩余 ") + lease_duration(row.number("left_s")),
+        )
+      })
+  }
+  draw_leases(state)
+}
+
+///|
+fn draw_leases(state : @widgets.LeaseTable) -> Unit {
+  @widgets.lease_table(
+    state,
+    capacity=4,
+    empty=t("No active leases", "暂无有效租约"),
+    unavailable=t("Lease table unavailable", "无法读取租约"),
   )
-  @widgets.lease_rows(count.max(0), i => {
-    let row = lease_at(h, i)
-    (
-      lease_name(row),
-      row.label("ip"),
-      row.label("mac"),
-      t("Remaining ", "剩余 ") + lease_duration(row.number("left_s")),
-    )
-  })
 }

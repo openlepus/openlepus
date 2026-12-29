@@ -230,18 +230,6 @@ fn write_reading(id : @ui.Element, reading : @panels.Reading) -> Unit {
 
 ///|
 fn display_leases(view : LeaseView) -> Unit {
-  let leases = view.leases
-  let missing = view.epoch is None && leases.is_empty()
-  text(LeaseCount, if missing { "—" } else { leases.length().to_string() })
-  localized(LeaseEmpty, () => {
-    if missing {
-      tr(LeasesUnavailable)
-    } else if leases.is_empty() {
-      tr(NoLeases)
-    } else {
-      ""
-    }
-  })
   display_age(LeaseWhen, view.age)
   last_leases.val = Some(view)
   draw_leases(view)
@@ -253,7 +241,7 @@ let last_leases : Ref[LeaseView?] = Ref(None)
 ///|
 fn draw_leases(view : LeaseView) -> Unit {
   let leases = view.leases
-  @widgets.lease_rows(leases.length(), i => {
+  fn row(i : Int32) {
     let lease = leases[i]
     (
       if lease.name.is_empty() {
@@ -265,7 +253,16 @@ fn draw_leases(view : LeaseView) -> Unit {
       lease.mac,
       lease_time(lease, view),
     )
-  })
+  }
+  @widgets.lease_table(
+    if view.epoch is None && leases.is_empty() {
+      Unavailable(None)
+    } else {
+      Loaded(leases.length(), row)
+    },
+    empty=tr(NoLeases),
+    unavailable=tr(LeasesUnavailable),
+  )
 }
 
 ///|

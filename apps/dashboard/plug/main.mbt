@@ -198,15 +198,6 @@ fn display(h : Snapshot) -> Unit {
       ""
     },
   )
-  @widgets.panel_warning(
-    "details:has(#mdns) > summary",
-    if h.number("mdns") == 3.0 {
-      t("mDNS name conflict", "mDNS 名称冲突")
-    } else {
-      ""
-    },
-  )
-  let off = t("Off", "已关闭")
   let total = h.number("heap_bytes")
   let used = total - h.number("free_bytes")
   let time = h.number("uptime_s").to_int()
@@ -365,23 +356,9 @@ fn display(h : Snapshot) -> Unit {
     @browser.set_text("lan-ip", "192.0.2.1")
     @browser.set_text("lan-flow", flow(1))
   }
-  @browser.set_text(
-    "mdns",
-    if h.number("mdns") == 2.0 {
-      h.label("mdns_name") + " · " + t("Published", "已发布")
-    } else if h.number("mdns") == 1.0 {
-      t("Probing", "探测中")
-    } else if h.number("mdns") == 3.0 {
-      t("Name conflict", "名称冲突")
-    } else {
-      off
-    },
-  )
-
+  display_dns(h, serve=!sta)
   if !sta {
     display_leases(h)
-    @browser.set_text("record", "openlepus.plug → 192.0.2.1")
-    @browser.set_text("answers", h.number("answers").to_int().to_string())
   }
   titles(
     if dual {

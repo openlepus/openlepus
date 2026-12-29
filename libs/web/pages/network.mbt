@@ -151,29 +151,25 @@ fn diagnostics_card(lang : @ui.Locale, tf~ : Bool, system~ : Bool) -> View {
 fn dns_card(lang : @ui.Locale) -> View {
   let panels = []
   for kind in [@model.NetworkKind::Wired, Wireless] {
-    let rows = []
-    for metric in @ui.dns_metrics() {
-      let attrs = if metric.uses_upstream() {
-        [Attribute::Class("upstream")]
-      } else {
-        []
-      }
-      rows.push(el(Dt, attrs~, [Text(lang.text(DnsCount(metric)))]))
-      rows.push(el(Dd, attrs=[Id(DnsCount(kind, metric)), ..attrs], []))
-    }
     panels.push(
-      el(Details, attrs=[Id(DnsPanel(kind)), DataState("absent")], [
-        el(Summary, [
+      dns_panel(
+        attrs=[Id(DnsPanel(kind)), DataState("absent")],
+        summary=[
           el(Span, [
             el(Strong, [Text(lang.text(DnsTitle(kind)))]),
             el(Span, attrs=[Id(DnsLocal(kind))], []),
             el(Span, attrs=[Id(DnsUpstream(kind))], []),
           ]),
-          icon("chevron-down"),
-        ]),
-        el(Span, attrs=[Id(DnsPeriod(kind))], []),
-        el(Dl, rows),
-      ]),
+        ],
+        period=el(Span, attrs=[Id(DnsPeriod(kind))], []),
+        metrics=@ui.dns_metrics().map(metric => {
+          (
+            lang.text(DnsCount(metric)),
+            @ui.Element::DnsCount(kind, metric),
+            metric.uses_upstream(),
+          )
+        }),
+      ),
     )
   }
   el(Div, attrs=[Id(Dns)], panels)
@@ -187,7 +183,7 @@ fn clients_card(lang : @ui.Locale) -> View {
     t(Leases),
     "monitor",
     tools=[el(Span, attrs=[Id(LeaseCount)], [])],
-    [
+    dhcp_leases(lang, expandable=true, before=[
       el(Span, attrs=[Id(ServiceHealth), Role("status")], []),
       el(
         Div,
@@ -199,8 +195,7 @@ fn clients_card(lang : @ui.Locale) -> View {
         ],
         [el(Span, [Text(t(LeaseInfo))]), el(Span, attrs=[Id(LeaseWhen)], [])],
       ),
-      ..lease_rows(lang, expandable=true),
-    ],
+    ]),
   )
 }
 
@@ -287,39 +282,4 @@ fn settings_heading(
     network_heading(title, symbol, editor~),
     editor_toggle(lang, editor, toggle),
   ])
-}
-
-///|
-/// Both service adapters populate the same four text cells. Only the
-/// router paginates. The AP has at most four rows.
-fn lease_rows(lang : @ui.Locale, expandable~ : Bool) -> Array[View] {
-  let t = key => lang.text(key)
-  [
-    el(Span, attrs=[Id(LeaseEmpty)], [Text(t(Reading))]),
-    el(Ul, attrs=[Id(Leases)], []),
-    ..if expandable {
-      [
-        el(
-          Button,
-          attrs=[
-            Id(LeaseToggle),
-            Type("button"),
-            AriaControls(Leases),
-            AriaExpanded(false),
-          ],
-          [Text(t(ShowAll))],
-        ),
-      ]
-    } else {
-      []
-    },
-    el(Template, attrs=[Id(LeaseRow)], [
-      el(Li, [
-        el(Strong, attrs=[Dir("auto")], []),
-        el(Span, attrs=[Dir("ltr")], []),
-        el(Span, attrs=[Dir("ltr")], []),
-        el(Span, []),
-      ]),
-    ]),
-  ]
 }
