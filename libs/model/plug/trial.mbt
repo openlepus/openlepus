@@ -7,14 +7,22 @@ pub fn trial_state(
   receipt : Bool,
   armed : Bool,
 ) -> Int32 where {
-  proof_ensure: state => { state >= 0 && state <= 3 },
-  proof_ensure: state => { (state == 0) == !verified },
-  proof_ensure: state => { (state == 1) == (verified && !receipt && !armed) },
-  proof_ensure: state => { (state == 2) == (verified && !receipt && armed) },
-  proof_ensure: state => { (state == 3) == (verified && receipt) },
-  proof_ensure: state => { state < 2 || (verified && (receipt || armed)) },
+  proof_ensure: state => state >= 0 && state <= 3,
+  proof_ensure: state => (state == 0) == !verified,
+  proof_ensure: state => (state == 1) == (verified && !receipt && !armed),
+  proof_ensure: state => (state == 2) == (verified && !receipt && armed),
+  proof_ensure: state => (state == 3) == (verified && receipt),
+  proof_ensure: state => state < 2 || (verified && (receipt || armed)),
 } {
-  if !verified { 0 } else if receipt { 3 } else if armed { 2 } else { 1 }
+  if !verified {
+    0
+  } else if receipt {
+    3
+  } else if armed {
+    2
+  } else {
+    1
+  }
 }
 
 ///|
@@ -29,7 +37,11 @@ pub fn trial_accept(
     allowed == (state == 2 && explicit && elapsed >= 0L && elapsed < 300000000L)
   },
 } {
-  if elapsed < 0L || elapsed >= 300000000L { false } else { state == 2 && explicit }
+  if elapsed < 0L || elapsed >= 300000000L {
+    false
+  } else {
+    state == 2 && explicit
+  }
 }
 
 ///|
@@ -41,7 +53,9 @@ pub fn trial_confirmed(
   selected : Bool,
   persisted : Bool,
 ) -> Bool where {
-  proof_ensure: confirmed => { confirmed == (state == 2 && accepted && selected && persisted) },
+  proof_ensure: confirmed => {
+    confirmed == (state == 2 && accepted && selected && persisted)
+  },
 } {
   state == 2 && accepted && selected && persisted
 }
