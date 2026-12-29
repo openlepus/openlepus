@@ -33,6 +33,9 @@ fn install_observations(window : @js.Any) -> Unit {
   window["releaseMatches"] = @js.from_fn1(fn(value : String) {
     @js.equal(by_id("release")["textContent"], @js.any(value))
   })
+  window["ackCaptured"] = @js.from_fn0(() => {
+    !@js.is_undefined(window["ackBody"])
+  })
   window["ackWasRead"] = @js.from_fn0(() => {
     @js.equal(window["ackRead"], @js.any(true))
   })

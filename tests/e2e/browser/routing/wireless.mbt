@@ -114,6 +114,9 @@ async fn Lab::wireless(self : Lab, page : @pw.Page, en : @pw.Page) -> Unit {
   en.dispatch_event("html", "hold-ack")
   let saved = post(en, en.locator("#wifi-confirm"), "/wireless/confirm")
   assert_eq(saved.headers().get("x-openlepus-code"), Some("saving"))
+  // Playwright reports headers before the probe finishes reading the clone.
+  // Keep the original reader blocked until both pages observe the commit.
+  en.wait_for_probe("ackCaptured", timeout=10000)
   assert_eq(en.read_global("ackBody"), "Saving…")
   page.locator("#wifi-result", has_text="无线设置已保存").wait_for()
   en.locator("#wifi-result", has_text="Wireless settings saved.").wait_for()
