@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 864 764" width="864" height="764" role="img" aria-labelledby="title desc" lang="zh-CN">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 864 786" width="864" height="786" role="img" aria-labelledby="title desc" lang="zh-CN">
   <title id="title">OpenLepus 分层架构</title>
   <desc id="desc">路由器、启动前的 Web Rescue 和 IoT 智能插座各自运行网络服务，复用可移植的 MoonBit 规则，通过平台适配层完成 I/O。</desc>
   <style>
@@ -136,12 +136,14 @@
   <text class="center label platform-ink" x="747" y="600">FreeRTOS</text>
   <text class="center" x="747" y="623">ESP-IDF · Wi-Fi</text>
   <text class="center" x="747" y="650">MoonBit Native</text>
-  <rect class="base" x="0" y="690" width="426" height="74" rx="10"/>
+  <rect class="base" x="0" y="690" width="426" height="96" rx="10"/>
   <use href="#icon-board" x="17" y="705" width="20" height="20" class="section-icon tone-neutral" aria-hidden="true"/>
-  <text class="label" x="44" y="721">实体硬件</text>
-  <text x="44" y="745">BPI-R3 · Linux   /   ESP32-C2 · FreeRTOS</text>
-  <rect class="base" x="438" y="690" width="426" height="74" rx="10"/>
+  <text class="label" x="44" y="721">真机测试</text>
+  <text x="44" y="745">Banana Pi BPI-R3 路由器开发板</text>
+  <text x="44" y="768">搭载乐鑫 ESP32-C2 的智能插座</text>
+  <rect class="base" x="438" y="690" width="426" height="96" rx="10"/>
   <use href="#icon-emulator" x="455" y="705" width="20" height="20" class="section-icon tone-neutral" aria-hidden="true"/>
   <text class="label" x="482" y="721">模拟环境</text>
-  <text x="482" y="745">QEMU · ARM64 / ESP32-C3</text>
+  <text x="482" y="745">QEMU · ARM64</text>
+  <text x="482" y="768">QEMU · ESP32-C3</text>
 </svg>

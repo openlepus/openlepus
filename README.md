@@ -59,6 +59,8 @@ The Linux router runs network services in separate processes. Web Rescue and the
 
 ![The router, Web Rescue and IoT smart plug run their own network services and share a portable MoonBit core.](docs/diagrams/architecture-en.svg)
 
+> **Just for fun, we turned the smart plug into a Wi-Fi router.** It performed surprisingly well. In [hardware tests](platform/rtos/trial.md#comparing-intermediate-queue-limits), a computer connected through the plug reached median HTTPS rates of 3.73 Mbit/s down and 3.01 Mbit/s up, including connection setup.
+
 Sans-I/O protocols process packets, events and time. Platform adapters handle I/O. In setup mode, the FreeRTOS plug uses the same DHCPv4 and DNS rules as the router.
 
 [Explore the architecture](docs/architecture.md) · [Compare platform capabilities](docs/platforms.md)
