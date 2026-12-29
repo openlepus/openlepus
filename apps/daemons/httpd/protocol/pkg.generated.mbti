@@ -40,6 +40,8 @@ pub fn http2_rejection(Int32, Array[@header.Header]) -> Array[@header.Header]
 
 pub fn packet_size(BytesView) -> Int32 raise
 
+pub fn refused(Int32, target? : String) -> Bytes
+
 // Errors
 
 // Types and methods
@@ -53,11 +55,12 @@ pub(all) struct Answer {
   code : String
   params : String
   operation : String
+  revision : String
 }
 pub fn Answer::decode(Bytes, events? : Bool) -> Self raise
 pub fn Answer::encode(Self) -> Bytes
 pub fn Answer::http2_headers(Self) -> Array[@header.Header] raise
-pub fn Answer::new(Int32, Int32, gzip? : Bool, mime? : String, lang? : String, code? : String, params? : String, operation? : String) -> Self
+pub fn Answer::new(Int32, Int32, gzip? : Bool, mime? : String, lang? : String, code? : String, params? : String, operation? : String, revision? : String) -> Self
 
 #derive(Eq, @debug.Debug)
 pub(all) struct Call {
@@ -79,7 +82,6 @@ type Exchange
 pub fn Exchange::authorize(Self, String) -> Result[Forward, Bytes]
 pub fn Exchange::download(Self, Bytes?) -> Transfer raise
 pub fn Exchange::failed(Self, Failure) -> Bytes?
-pub fn Exchange::following(Self) -> Bytes?
 pub fn Exchange::new() -> Self
 pub fn Exchange::reply(Self, Bytes) -> ReplyHead? raise
 pub fn Exchange::request(Self, Bytes) -> RequestHead
@@ -93,6 +95,7 @@ pub(all) enum Failure {
 
 pub struct Forward {
   head : Bytes
+  observe : Bool
   interim : Bytes?
   body_ms : Int32?
   reply_ms : Int32
@@ -108,7 +111,6 @@ pub(all) enum Kind {
   Read
   Change
   Observe
-  Poll
 }
 
 pub struct ReplyHead {

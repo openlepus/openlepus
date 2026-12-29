@@ -111,7 +111,6 @@ fn power_post(
 
 ///|
 fn bind_relay() -> Unit {
-  let mut revision = 0
   let mut token = ""
   fn guarded() {
     @browser.by_id("cycle").has_attr("hidden")
@@ -122,7 +121,6 @@ fn bind_relay() -> Unit {
     command_relay(false, post)
   }
   and post = (op : Int32) => {
-    revision += 1
     fn failed() {
       @browser.set_text(
         "power-note",
@@ -138,7 +136,6 @@ fn bind_relay() -> Unit {
         get_json("/state", 4000, data => {
           let state = relay_state(data)
           guard state >= 0 else { return failed() }
-          revision += 1
           observe_relay(state, true)
           if state != op {
             prompt(authorized)
@@ -150,7 +147,6 @@ fn bind_relay() -> Unit {
       let state = relay_state(decode_response(body))
       guard state >= 0 else { return failed() }
       @browser.set_text("power-note", "")
-      revision += 1
       observe_relay(state, true)
     })
   }
@@ -165,30 +161,4 @@ fn bind_relay() -> Unit {
   |> ignore
   @browser.by_id("cycle").listen("click", _ => command_relay(true, post))
   |> ignore
-
-  // The device has one event stream. Other tabs use one read at a time.
-  fn read() {
-    let start = revision
-    get_json("/state", 3000, data => {
-      if start == revision {
-        observe_relay(relay_state(data), false)
-      }
-      @browser.timer(1500, read) |> ignore
-    })
-  }
-  let stream = @browser.Scope::new()
-  stream.keep(
-    @browser.events(
-      "/events",
-      body => {
-        revision += 1
-        observe_relay(relay_state(decode_response(body)), false)
-      },
-      () => {
-        stream.clear()
-        observe_relay(-1, false)
-        read()
-      },
-    ),
-  )
 }

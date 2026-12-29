@@ -1,25 +1,13 @@
 ///|
-/// Observe the decoded input of one response stream. A replacement request must
-/// never satisfy a pending snapshot from an earlier batch.
-fn watch_batches(guest~ : Bool = false) -> Unit {
+/// Count decoded snapshots and updates in the guest document.
+fn watch_guest() -> Unit {
   let mut snapshot = @js.null()
   let mut updates = 0
   let mut snapshots = 0
-  if guest {
-    expose("guestSnapshot", () => snapshot)
-    expose("guestUpdates", () => @js.any(updates))
-    expose("guestSnapshots", () => @js.any(snapshots))
-  }
+  expose("guestSnapshot", () => snapshot)
+  expose("guestUpdates", () => @js.any(updates))
+  expose("guestSnapshots", () => @js.any(snapshots))
   let mut generation = 0
-  let mut target = 0
-  let mut revision = @js.null()
-  expose("nextBatchStarted", () => {
-    if target == 0 {
-      target = generation + 1
-    }
-    @js.any(generation >= target)
-  })
-  expose("nextSnapshot", () => revision)
   let fetch = window["fetch"]._call("bind", [window])
   window["fetch"] = @js.from_fn2(fn(path : @js.Any, options : @js.Any) {
     let result = fetch._invoke([path, options])
@@ -52,22 +40,17 @@ fn watch_batches(guest~ : Bool = false) -> Unit {
                   @js.from_entries([("stream", @js.any(true))]),
                 ])
                 .to_string()
-              if (guest && current == generation) ||
-                (current == target && @js.is_null(revision)) {
+              if current == generation {
                 let frames = (pending + text).split("\n\n").to_array()
                 pending = frames[frames.length() - 1].to_owned()
                 for frame in frames[:frames.length() - 1] {
                   if frame.has_prefix("data:") {
                     let payload = @js.json_parse(frame[5:].trim().to_owned())
                     if payload["type"].to_string() == "snapshot" {
-                      revision = payload["revision"]
-                      if guest {
-                        snapshots += 1
-                        snapshot = payload["data"]
-                      }
+                      snapshots += 1
+                      snapshot = payload["data"]
                     }
-                    if guest &&
-                      payload["type"].to_string() is ("update" | "snapshot") &&
+                    if payload["type"].to_string() is ("update" | "snapshot") &&
                       !@js.is_undefined(payload["data"]["system.uptime"]) {
                       updates += 1
                     }

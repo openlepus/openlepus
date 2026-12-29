@@ -171,19 +171,12 @@ async fn activity(lab : Lab) -> Unit {
     progress("试用已生效")
     id
   }
-  // Memory now starts expanded. Reopen it to request a fresh snapshot
-  // before checking that history delivery goes idle.
+  // Panel visibility is local. Keep observing the same history subscription.
+  let watches = zh.watches
   page.locator("#resources summary").click()
   page.locator("#resources:not([open])").wait_for(state=Attached)
-  let frames = zh.frames
   page.locator("#resources summary").click()
   page.locator("#total[data-bytes]").wait_for()
-  @async.with_timeout(15000, () => {
-    while zh.frames == frames {
-      zh.check()
-      @async.sleep(25)
-    }
-  })
   page.locator("#wired-toggle").click()
   view.locator("#wifi-toggle").click()
   let draft = view.locator("#wifi-ssid")
@@ -191,6 +184,7 @@ async fn activity(lab : Lab) -> Unit {
   let idle = (zh.frames, en.frames)
   @async.sleep(5500)
   assert_eq((zh.frames, en.frames), idle)
+  assert_eq(zh.watches, watches)
   let used = zh.used
   assert_true(used > 0L)
   fault("write")

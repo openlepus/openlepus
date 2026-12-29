@@ -1,4 +1,8 @@
 ///|
+/// Public one-shot event used when Rescue hands off to the installed router.
+pub const READY_PATH = "/api/v1/ready"
+
+///|
 /// One public recovery snapshot per SSE event. Sending the entire small value
 /// also handles reconnection, without retaining a journal in pre-boot memory.
 pub const EVENTS_PATH : Bytes = b"/events"

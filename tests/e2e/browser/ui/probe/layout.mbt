@@ -295,6 +295,13 @@ fn inspect_document(op : String, arg : @js.Any) -> @js.Any {
         one("#total")["dataset"]["bytes"],
       ])
     }
-    _ => stream_action(op, arg)
+    "splitMedia" => {
+      win["splitMedia"] = @js.any(true)
+      @js.null()
+    }
+    _ => {
+      @js.throw_error("unknown action " + op)
+      @js.null()
+    }
   }
 }

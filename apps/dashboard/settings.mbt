@@ -319,5 +319,5 @@ fn set_editor(editor : @ui.Editor, open : Bool) -> Unit {
   if !open && operations.get(editor) is Some({ awaiting: false, .. }) {
     operations.remove(editor)
   }
-  watch_activity()
+  render_operations()
 }

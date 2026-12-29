@@ -8,9 +8,10 @@
 #include "esp_private/esp_clk.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
-#include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "lwip/sockets.h"
+#include <errno.h>
+#include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -24,14 +25,12 @@
 #endif
 
 static unsigned requests, startup_low, ready_free;
-static _Atomic unsigned server_free;
 static void stats(const char *phase) {
-  printf("MEM %s count=%u free=%u low=%u largest=%u stack_free=%u "
-         "server_free=%u\n",
+  printf("MEM %s count=%u free=%u low=%u largest=%u stack_free=%u\n",
          phase, requests, (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),
          (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_8BIT),
          (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT),
-         (unsigned)uxTaskGetStackHighWaterMark(NULL), server_free);
+         (unsigned)uxTaskGetStackHighWaterMark(NULL));
 }
 // One event-loop writer per physical interface. The device task samples
 // both directions together. Guest fixtures count IP bytes outside OpenETH.
@@ -160,8 +159,6 @@ void moonbit_runtime_init(int argc, char **argv) { moonbit_allocator_init(); }
 void moonbit_eprintln(const void *message) { puts("MoonBit diagnostic"); }
 _Noreturn void moonbit_panic(void) { abort(); }
 int64_t clock_ms(void) { return esp_timer_get_time() / 1000; }
-static QueueHandle_t changes;
-static SemaphoreHandle_t stream_free;
 int guarded_power(void) {
 #ifdef POWER_TRIAL
   return 1;
@@ -176,7 +173,6 @@ int relay_write(int state) {
 #ifdef POWER_TRIAL
   state = power_write(state);
 #endif
-  xQueueOverwrite(changes, &state);
   printf("GPIO %d at %ld\n", state, (long)clock_ms());
   return state;
 }
@@ -185,152 +181,99 @@ extern const char _binary_app_js_gz_start[], _binary_app_js_gz_end[];
 extern const char _binary_style_css_gz_start[], _binary_style_css_gz_end[];
 extern const char _binary_icons_svg_gz_start[], _binary_icons_svg_gz_end[];
 extern const char _binary_mark_webp_gz_start[], _binary_mark_webp_gz_end[];
-static SemaphoreHandle_t ready, done;
-static int event, route;
-static _Atomic int relay;
-static char input[1536], header[256];
-// Reuse the server-owned response slot. The bytes are borrowed only for
-// this call, after request decoding and before the task resumes.
-int store_leases(const void *bytes, int size) {
-  if (size < 0 || (size_t)size >= sizeof(input))
-    return 503;
-  memcpy(input, bytes, size);
-  input[size] = 0;
-  return 16;
+// Only native device data uses this scratch space. MoonBit takes a copy
+// before the next observation, including while a partial response is pending.
+static char input[1536];
+int native_size(void) { return strlen(input); }
+void native_copy(void *dst) { memcpy(dst, input, strlen(input)); }
+void session_copy(void *dst) {
+#ifdef POWER_TRIAL
+  memcpy(dst, power_session(), 32);
+#endif
 }
 
-static const char *payload(int op, int state) {
-  switch (op) {
-  case 1:
-    return _binary_index_html_gz_start;
-  case 9:
-    return _binary_app_js_gz_start;
-  case 10:
-    return _binary_style_css_gz_start;
-  case 11:
-    return _binary_icons_svg_gz_start;
-  case 12:
-    return _binary_mark_webp_gz_start;
-#ifdef POWER_TRIAL
-  case 15:
-    return power_session();
-#endif
-  case 8:
-  case 13:
-  case 14:
-  case 16:
-    return input;
-  case 4:
-    if (state < 0)
-      return "retry: 1000\ndata: {\"on\":-1}\n\n";
-    return state ? "retry: 1000\ndata: {\"on\":1}\n\n"
-                 : "retry: 1000\ndata: {\"on\":0}\n\n";
+static const char *asset(int id, int *size) {
+#define ASSET(i, name)                                                         \
+  case i:                                                                      \
+    *size = _binary_##name##_gz_end - _binary_##name##_gz_start;               \
+    return _binary_##name##_gz_start
+  switch (id) {
+    ASSET(1, index_html);
+    ASSET(9, app_js);
+    ASSET(10, style_css);
+    ASSET(11, icons_svg);
+    ASSET(12, mark_webp);
   default:
-    return op >= 400 ? "{}" : state ? "{\"on\":1}" : "{\"on\":0}";
-  }
-}
-int payload_size(int op) {
-  if (op == 1)
-    return _binary_index_html_gz_end - _binary_index_html_gz_start;
-  if (op == 9)
-    return _binary_app_js_gz_end - _binary_app_js_gz_start;
-  if (op == 10)
-    return _binary_style_css_gz_end - _binary_style_css_gz_start;
-  if (op == 11)
-    return _binary_icons_svg_gz_end - _binary_icons_svg_gz_start;
-  if (op == 12)
-    return _binary_mark_webp_gz_end - _binary_mark_webp_gz_start;
-  return strlen(payload(op, 0));
-}
-// One server task owns the slot. The owner never waits for socket I/O.
-static int submit(int n) {
-  event = n;
-  server_free = uxTaskGetStackHighWaterMark(NULL);
-  xSemaphoreGive(ready);
-  if (xSemaphoreTake(done, pdMS_TO_TICKS(2000)) != pdTRUE)
     abort();
-  return route;
-}
-int take_event(void) {
-  static int64_t report;
-  if (clock_ms() >= report) {
-    stats("sample");
-    report = clock_ms() + 2000;
   }
-  return xSemaphoreTake(ready, 1) == pdTRUE ? event : 0;
+#undef ASSET
 }
-void finish_event(int op, int state) {
-  route = op;
-  relay = state;
-  if (op != -1)
-    requests++;
-  xSemaphoreGive(done);
+int asset_size(int id) {
+  int size;
+  asset(id, &size);
+  return size;
 }
-static int hlen;
-void copy_request(void *ptr) { memcpy(ptr, input, event); }
-void store_header(const void *ptr, int n) {
-  if (n < 0 || n > sizeof(header))
-    abort();
-  memcpy(header, ptr, n);
-  hlen = n;
-}
-static bool send_all(int fd, const char *data, int n) {
-  while (n) {
-    int k = send(fd, data, n, 0);
-    if (k <= 0)
-      return false;
-    data += k;
-    n -= k;
-  }
-  return true;
-}
-static void stream(void *arg);
-static void worker(void *arg) {
-  int s = socket(AF_INET, SOCK_STREAM, 0);
-  struct sockaddr_in addr = {.sin_family = AF_INET, .sin_port = htons(80)};
-  if (s < 0 || bind(s, (struct sockaddr *)&addr, sizeof(addr)) || listen(s, 3))
-    abort();
-  for (;;) {
-    int fd = accept(s, NULL, NULL);
-    if (fd < 0) {
-      vTaskDelay(1);
-      continue;
-    }
-    struct timeval timeout = {.tv_sec = 2};
-    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
-    setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout));
-    int n = 0;
-    int64_t deadline = clock_ms() + 2000;
-    while (n < sizeof(input) && clock_ms() < deadline) {
-      int got = recv(fd, input + n, sizeof(input) - n, 0);
-      if (got <= 0)
-        break;
-      n += got;
-      int op = submit(n);
-      if (op == -1)
-        continue;
-      if (send_all(fd, header, hlen)) {
-        if (op != 4)
-          send_all(fd, payload(op, relay), payload_size(op));
-        else if (xSemaphoreTake(stream_free, 0)) {
-          if (xTaskCreate(stream, "events", 4096, (void *)fd, 4, NULL) ==
-              pdPASS)
-            fd = -1;
-          else
-            xSemaphoreGive(stream_free);
-        }
-      }
-      break;
-    }
-    if (fd >= 0)
-      close(fd);
-  }
-}
+
+static int listener;
 static void serve(void) {
-  if (xTaskCreate(worker, "http", 6144, NULL, 5, NULL) != pdPASS)
+  listener = socket(AF_INET, SOCK_STREAM, 0);
+  struct sockaddr_in addr = {.sin_family = AF_INET, .sin_port = htons(80)};
+  if (listener < 0 || bind(listener, (struct sockaddr *)&addr, sizeof(addr)) ||
+      listen(listener, 3) || fcntl(listener, F_SETFL, O_NONBLOCK))
     abort();
 }
-#include "stream.inc"
+int web_accept(void) {
+  int fd = accept(listener, NULL, NULL);
+  if (fd >= 0 && fcntl(fd, F_SETFL, O_NONBLOCK)) {
+    close(fd);
+    return -1;
+  }
+  return fd;
+}
+void web_close(int fd) {
+  // Bound lwIP FIN retries under memory pressure. Setting this earlier
+  // could time out nonblocking writes waiting for the TCP/IP thread.
+  struct timeval limit = {.tv_usec = portTICK_PERIOD_MS * 1000};
+  setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &limit, sizeof(limit));
+  close(fd);
+}
+
+// Return zero for backpressure, negative for EOF or failure.
+static int progress(int n) {
+  if (n > 0)
+    return n;
+  return n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK) ? 0 : -1;
+}
+int web_read(int fd, char *buf, int offset, int size) {
+  return progress(recv(fd, buf + offset, size, MSG_DONTWAIT));
+}
+int web_write(int fd, const char *buf, int offset, int size) {
+  return progress(send(fd, buf + offset, size, MSG_DONTWAIT));
+}
+int asset_write(int fd, int id, int offset, int size) {
+  int length;
+  const char *data = asset(id, &length);
+  if (offset < 0 || offset > length || size < 0 || size > length - offset)
+    abort();
+  return web_write(fd, data, offset, size);
+}
+int web_wait(int fd, int writing) {
+  if (fd < 0)
+    fd = listener;
+  fd_set set;
+  FD_ZERO(&set);
+  FD_SET(fd, &set);
+  struct timeval timeout = {.tv_usec = portTICK_PERIOD_MS * 1000};
+  int ready = select(fd + 1, writing ? NULL : &set,
+                     writing ? &set : NULL, NULL, &timeout);
+  if (ready < 0)
+    vTaskDelay(1);
+  return ready;
+}
+void report_memory(int count) {
+  requests = count;
+  stats("sample");
+}
 int profile(void) {
 #if defined(LAB_STA)
   return 0;
@@ -352,15 +295,6 @@ int guest(void) {
 void start_services(void) {
   network();
   stats("network");
-  changes = xQueueCreate(1, sizeof(int));
-  stream_free = xSemaphoreCreateBinary();
-  if (!changes || !stream_free)
-    abort();
-  xSemaphoreGive(stream_free);
-  ready = xSemaphoreCreateBinary();
-  done = xSemaphoreCreateBinary();
-  if (!ready || !done)
-    abort();
 #if defined(LAB_ROUTER) || (defined(LAB_SETUP) && CONFIG_IDF_TARGET_ESP32C3)
   extern void links_start(void);
   links_start();
@@ -396,8 +330,6 @@ static const char *decimal64(char buf[21], uint64_t value) {
   return end;
 }
 
-// The HTTP worker has handed the slot to the owner. Once parsing completes,
-// reuse the request buffer for one immutable response until the send finishes.
 static char meter_json[180];
 
 void meter_publish(int enabled, int fresh, int mv, int ma, int mw, int mwh,
@@ -483,8 +415,9 @@ void snapshot_hardware(int leases, int answers, int wan_up) {
       decimal64(digits[3], r[2]), decimal64(digits[4], t[0]),
       decimal64(digits[5], t[1]), decimal64(digits[6], t[2]), leases, answers,
       wan_up);
-  if (n < 0 || n >= sizeof(input))
+  if (n < 0 || n >= sizeof(input)) {
     strcpy(input, "{}");
+  }
 }
 
 #ifdef SAFEBOOT_TRIAL

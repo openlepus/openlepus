@@ -24,9 +24,25 @@ async fn local_events(
   if req.headers.get("Content-Type") != Some("application/json") {
     return respond(conn, req.path, invalid_selection())
   }
-  let result = match selection(conn) {
-    Some(choice) => batch(hub, choice, locale(req))
-    None => invalid_selection()
+  guard selection(conn) is Some(choice) else {
+    return respond(conn, req.path, invalid_selection())
   }
-  respond(conn, req.path, result, revision~)
+  let sub = @management.subscribe(hub, choice)
+  defer sub.close()
+  @async.with_timeout(5000, () => {
+    conn.send_response(200, "OK", extra_headers={
+      "Content-Type": @protocol.EVENT_STREAM,
+      "Cache-Control": "no-store",
+      "X-OpenLepus-UI": revision,
+    })
+    conn.flush_partial_data()
+  })
+  while true {
+    let bytes = @utf8.encode(sub.next().encode())
+    guard bytes.length() <= @protocol.MAX_EVENT else { fail("oversized event") }
+    @async.with_timeout(5000, () => {
+      conn.write(@protocol.event_data(bytes))
+      conn.flush_partial_data()
+    })
+  }
 }

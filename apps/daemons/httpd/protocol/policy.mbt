@@ -50,8 +50,8 @@ fn admit(request : @http1.Request, address : String) -> Result[Call, Int32] {
     expect.to_lower() != "100-continue" {
     return Err(417)
   }
-  let poll = request.target == @model.EVENTS_PATH
-  if poll {
+  let observe = request.target == @model.EVENTS_PATH
+  if observe {
     guard request.verb == "POST" else { return Err(405) }
     guard headers.get("origin") == Some("https://" + host) else {
       return Err(403)
@@ -69,8 +69,8 @@ fn admit(request : @http1.Request, address : String) -> Result[Call, Int32] {
     cookie=headers.get("cookie").unwrap_or(""),
   )
   Ok({
-    kind: if poll {
-      Poll
+    kind: if observe {
+      Observe
     } else if request.verb == "GET" {
       Read
     } else {
@@ -112,13 +112,13 @@ fn refusal_fields(status : Int32, target : String) -> Array[@header.Header] {
 }
 
 ///|
-fn refused(status : Int32, target~ : String = "") -> Bytes {
+pub fn refused(status : Int32, target~ : String = "") -> Bytes {
   let fields = refusal_fields(status, target)
   @http1.Response::of(status, fields~, keep_alive=false).encode()
 }
 
 ///|
-fn external(answer : Answer, reuse~ : Bool = false) -> @http1.Response raise {
+fn external(answer : Answer) -> @http1.Response raise {
   let fields = secure_fields()
   guard answer.status >= 200 else { fail("unexpected informational response") }
   for
@@ -128,10 +128,18 @@ fn external(answer : Answer, reuse~ : Bool = false) -> @http1.Response raise {
       ("x-openlepus-code", answer.code),
       ("x-openlepus-params", answer.params),
       ("x-openlepus-operation", answer.operation),
+      ("x-openlepus-ui", answer.revision),
     ] {
     if !value.is_empty() {
       fields.push(@header.Header::of(name, value))
     }
+  }
+  // Only the fixed, finite boot signal may cross the Rescue origin.
+  // Management subscriptions always use the open-ended envelope.
+  if answer.mime == EVENT_STREAM && answer.length > 0 && answer.status == 200 {
+    fields.push(
+      @header.Header::of("access-control-allow-origin", "https://rescue.local"),
+    )
   }
   if answer.gzip {
     fields.push(@header.Header::of("content-encoding", "gzip"))
@@ -145,5 +153,5 @@ fn external(answer : Answer, reuse~ : Bool = false) -> @http1.Response raise {
   if answer.status == 405 {
     fields.push(@header.Header::of("allow", "GET"))
   }
-  @http1.Response::of(answer.status, fields~, body=Chunked, keep_alive=reuse)
+  @http1.Response::of(answer.status, fields~, body=Chunked, keep_alive=false)
 }

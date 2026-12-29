@@ -99,7 +99,7 @@ async fn restart_supervised(target : @service.RestartTarget) -> ClientResult {
 }
 
 ///|
-async fn wait_supervised(
+pub async fn wait_supervised(
   intent : @service.SupervisorRestartIntent,
 ) -> ClientResult {
   @async.with_timeout_opt(12000, () => {

@@ -10,7 +10,6 @@ using @management {
   load_assets,
   selection,
   invalid_selection,
-  batch,
 }
 
 ///|
@@ -19,6 +18,7 @@ async fn run_router(
   sample : async () -> @model.SystemStatus,
 ) -> Unit {
   let hub = new_hub(sample)
+  let revision = @artifacts.revision(assets.html)
   let diagnostic_busy = Ref(false)
   if @router.restarting() {
     hub.publish_maintenance(Restarting)
@@ -65,6 +65,9 @@ async fn run_router(
             supervised_snapshot(lang, Manager)
           Read if call.target == @model.AdminAction::NetworkRestart.path() =>
             supervised_snapshot(lang, Network)
+          Read if call.target == @rescue.READY_PATH &&
+            call.origin == "https://rescue.local" =>
+            asset(@protocol.EVENT_STREAM, b"data: ready\n\n")
           Read if call.target == @rescue.LINUX_MEDIA_PATH =>
             @router.with_change(
               message(lang, 409, Busy),
@@ -85,7 +88,8 @@ async fn run_router(
               @utf8.encode(@json.to_json(@procfiles.sample(source)).stringify()),
             )
           Read => page(assets, sample, call.target, lang, gzip=call.gzip)
-          Observe | Poll => return @management.events(stream, call, hub, lang)
+          Observe =>
+            return @management.events(stream, call, hub, lang, revision)
           Change => {
             let body = @management.request_body(stream, call)
             if call.target == @probe.PATH {

@@ -69,7 +69,7 @@ async fn check_sample(page : @pw.Page, sample : Json) -> Unit {
       @async.sleep(50)
     }
   })
-  assert_true(selections(page) > count)
+  assert_eq(selections(page), count)
 }
 
 ///|
@@ -201,7 +201,11 @@ async fn recovery(manager : @runner.Fixture, browser : @pw.Browser) -> Unit {
   page.dispatch_event("html", "probe-silent")
   let last = page.read_global("dashboardReadings")
   wait_state(page, "stale")
-  assert_eq(page.read_global("silenceExpired"), true)
+  @async.with_timeout(8000, () => {
+    while page.read_global("silenceExpired") is False {
+      @async.sleep(50)
+    }
+  })
   assert_true(page.read_global("dashboardReadings") == last)
   let attempts = selections(page)
   page.dispatch_event("html", "probe-live")

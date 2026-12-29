@@ -35,7 +35,16 @@ async fn service_restart(
     _ => return message(lang, 400, SettingsFormat)
   }
   if query {
-    return restart_reply(lang, @restart.worker_result(intent))
+    let outcome = @async.with_timeout_opt(12000, () => {
+      for ;; {
+        match @restart.worker_result(intent) {
+          Unknown => @async.sleep(150)
+          result => return result
+        }
+      }
+      @restart.ClientResult::Unknown
+    })
+    return restart_reply(lang, outcome.unwrap_or(Unknown))
   }
   let result = execute(intent) catch {
     err if @async.is_being_cancelled() => raise err
@@ -105,7 +114,7 @@ async fn submit_supervised(
   query : Bool,
 ) -> @restart.ClientResult {
   if query {
-    return @restart.supervisor_request(intent, query=true)
+    return @restart.wait_supervised(intent)
   }
   @router.with_change(
     @restart.ClientResult::Result(Busy),

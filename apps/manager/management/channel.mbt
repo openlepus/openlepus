@@ -39,15 +39,15 @@ pub async fn events(
   call : @protocol.Call,
   hub : @feed.Hub,
   lang : @ui.Locale,
+  revision : String,
 ) -> Unit {
-  guard call.kind is (Observe | Poll) &&
+  guard call.kind is Observe &&
     call.origin == "https://" + call.host &&
     call.mime == "application/json" else {
     return respond(stream, message(lang, 403, LocalOnly))
   }
   match selection(request_body(stream, call)) {
     None => respond(stream, invalid_selection())
-    Some(choice) if call.kind is Observe => observe(stream, hub, choice)
-    Some(choice) => respond(stream, batch(hub, choice, lang))
+    Some(choice) => observe(stream, hub, choice, revision)
   }
 }

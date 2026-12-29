@@ -190,7 +190,7 @@ async test "manager EOF before a response becomes one uncacheable gateway error"
 }
 
 ///|
-async test "a second fragmented header after Poll checks the method independently" {
+async test "HTTP/1.1 forwards coalesced and fragmented live records until disconnect" {
   @async.with_timeout(3000, () => {
     let listener = @socket.TcpServer(@socket.Addr::parse("127.0.0.1:0"))
     defer listener.close()
@@ -198,33 +198,49 @@ async test "a second fragmented header after Poll checks the method independentl
       group.spawn_bg(() => {
         let manager = listener.accept()
         defer manager.close()
-        assert_eq(call(manager).kind, Poll)
+        assert_eq(call(manager).kind, Observe)
         assert_eq(manager.read_exactly(2), b"{}")
+        let packet = @protocol.event_packet(Heartbeat)
         manager.write(
-          @protocol.Answer::new(200, 1, mime=@protocol.EVENT_STREAM).encode() +
-          b"x",
+          @protocol.Answer::new(200, 0, mime=@protocol.EVENT_STREAM).encode() +
+          packet +
+          packet[:2].to_owned(),
         )
+        manager.write(packet[2:])
         assert_eq(manager.read(), None)
       })
-      let pieces = [
-        b"POST /api/v1/events HTTP/1.1\r\nHost: r\r\nOrigin: https://r\r\nContent-Length: 2\r\nContent-Type: application/json\r\n\r\n{}",
-        b"P", b"UT / HTTP/1.1\r\nHost: ", b"r\r\n\r\n",
-      ]
-      let pending = pieces.iter()
-      let output = Buffer()
+      let mut writes = 0
+      let mut first = true
       let client : Peer = {
-        read: () => pending.next(),
-        write: data => output.write_bytesview(data),
+        read: () => {
+          if first {
+            first = false
+            return Some(
+              b"POST /api/v1/events HTTP/1.1\r\nHost: r\r\nOrigin: https://r\r\nContent-Length: 2\r\nContent-Type: application/json\r\n\r\n{}",
+            )
+          }
+          while writes < 3 {
+            @async.sleep(1)
+          }
+          None
+        },
+        write: data => {
+          if writes == 0 {
+            assert_eq(@http1.response(data).0.status, 200)
+          } else {
+            assert_true(data.find(b"data:") is Some(_))
+          }
+          writes += 1
+        },
       }
-      exchange(client, "lan", trace=false, () => fixture(listener))
-      assert_eq(pending.next(), None)
-      let wire = output.to_bytes()
-      let (first, used) = @http1.response(wire)
-      assert_eq(first.status, 200)
-      let body = b"1\r\nx\r\n0\r\n\r\n"
-      assert_true(wire[used:].has_prefix(body))
-      let (second, _) = @http1.response(wire[used + body.length():])
-      assert_eq(second.status, 405)
+      exchange(
+        client,
+        "lan",
+        trace=false,
+        () => fixture(listener),
+        budget=Ref(0),
+      )
+      assert_eq(writes, 3)
     })
   })
 }

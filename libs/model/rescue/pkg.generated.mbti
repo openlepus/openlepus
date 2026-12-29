@@ -20,6 +20,8 @@ pub const LINUX_MEDIA_PATH : String = "/api/v1/diagnostics/media"
 
 pub const MAX_PACKAGE_BYTES : Int32 = 50331648
 
+pub const READY_PATH : String = "/api/v1/ready"
+
 pub const RECEIPT_SECTOR : Int32 = 11
 
 pub const RELEASE_END : Int32 = 136

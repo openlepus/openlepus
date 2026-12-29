@@ -12,17 +12,6 @@ let failures : Ref[Int32] = Ref(0)
 let blocked_until : Ref[Int64] = Ref(0L)
 
 ///|
-#borrow(buf)
-extern "C" fn copy_request(buf : Bytes) -> Unit = "copy_request"
-
-///|
-#borrow(buf)
-extern "C" fn store_header(buf : Bytes, size : Int32) -> Unit = "store_header"
-
-///|
-extern "C" fn payload_size(op : Int32) -> Int32 = "payload_size"
-
-///|
 extern "C" fn snapshot_hardware(
   leases : Int32,
   answers : Int32,
@@ -30,14 +19,12 @@ extern "C" fn snapshot_hardware(
 ) -> Unit = "snapshot_hardware"
 
 ///|
-fn decode(event : Int32, trial : Int32) -> Int32 {
-  let bytes = Bytes::make(event, 0)
-  copy_request(bytes)
-  let (r, n) = @http1.request(bytes[:], limits={ head: 1536, fields: 32, }) catch {
+fn decode(bytes : BytesView, trial : Int32) -> Int32 {
+  let (r, n) = @http1.request(bytes, limits={ head: 1536, fields: 32, }) catch {
     Partial => return -1
     _ => return 400
   }
-  if n != event || r.expects || r.version != "HTTP/1.1" {
+  if n != bytes.length() || r.expects || r.version != "HTTP/1.1" {
     return 400
   }
   match r.body {
@@ -52,8 +39,9 @@ fn decode(event : Int32, trial : Int32) -> Int32 {
     ("GET", "/mark.webp") => 12
     ("GET", "/state") => 3
     ("GET", "/events") => 4
+    ("GET", "/events?dashboard") => 17
     ("GET", "/hardware") => 8
-    ("GET", "/leases") => lease_page()
+    ("GET", "/leases") => 16
     ("POST", "/unlock") => if guarded_power() == 1 { 15 } else { 404 }
     ("POST", "/off") => 5
     ("POST", "/on") => 6
@@ -120,27 +108,20 @@ fn compressed(op : Int32) -> Bool {
 }
 
 ///|
-fn respond(op : Int32, _relay : Int32) -> Unit {
-  if op == -1 {
-    return
-  }
-  if op == 8 {
-    let (leases, answers, wan) = service_stats()
-    snapshot_hardware(leases, answers, wan)
-  }
+fn response_head(op : Int32, size : Int32) -> Bytes {
   let mime = match op {
     1 => "text/html; charset=utf-8"
     9 => "text/javascript; charset=utf-8"
     10 => "text/css; charset=utf-8"
     11 => "image/svg+xml"
     12 => "image/webp"
-    4 => "text/event-stream"
+    4 | 17 => "text/event-stream"
     15 => "text/plain"
     13 => "text/html; charset=utf-8"
     _ => "application/json"
   }
   let code = if op >= 400 { op } else { 200 }
-  let data = @http1.Response::of(
+  @http1.Response::of(
     code,
     fields=[
       @header.Header::of("content-type", mime),
@@ -158,8 +139,7 @@ fn respond(op : Int32, _relay : Int32) -> Unit {
       },
     ],
     reason=@http1.phrase(code),
-    body=if op == 4 { Closed } else { Sized(payload_size(op)) },
+    body=if op == 4 || op == 17 { Closed } else { Sized(size) },
     keep_alive=false,
   ).encode()
-  store_header(data, data.length())
 }

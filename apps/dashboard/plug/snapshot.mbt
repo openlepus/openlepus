@@ -86,27 +86,69 @@ fn valid_pool(pool : Json) -> Bool {
 }
 
 ///|
-fn read_snapshot(
-  initial : Bool,
-  ok : (Snapshot) -> Unit,
-  failed : () -> Unit,
-) -> Unit {
-  get_json("/hardware", 4000, data => {
-    guard data is Object(fields) &&
-      data is { "ms": Number(ms, ..), "rx": Array(_), "tx": Array(_), .. } &&
-      integer(ms) else {
-      return failed()
+fn receive_metrics(data : Json, pool : Json?) -> Unit {
+  guard data is Object(fields) &&
+    data is { "ms": Number(ms, ..), "rx": Array(_), "tx": Array(_), .. } &&
+    integer(ms) else {
+    return lost_metrics()
+  }
+  if pool is Some(value) {
+    fields["pool"] = if valid_pool(value) { value } else { @json.null }
+  }
+  show_metrics({ fields, })
+}
+
+///|
+/// Release the browser's
+/// automatic retry before scheduling our bounded backoff, including HTTP 503.
+fn bind_feed() -> Unit {
+  let stream = @browser.Scope::new()
+  let deadline = @browser.Scope::new()
+  let mut delay = 1000
+  fn close() {
+    deadline.clear()
+    stream.clear()
+    observe_relay(-1, false)
+  }
+  letrec connect = () => {
+    close()
+    fn lost() {
+      close()
+      lost_metrics()
+      stream.keep(@browser.timer(delay, connect))
+      delay = (delay * 2).min(15000)
     }
-    let details = @browser.by_id("lease-details")
-    if details.exists() && (initial || details.has_attr("open")) {
-      get_json("/leases", 2000, pool => {
-        fields["pool"] = if valid_pool(pool) { pool } else { @json.null }
-        ok({ fields, })
-      })
-    } else {
-      ok({ fields, })
+    fn arm() {
+      deadline.clear()
+      deadline.keep(@browser.timer(5000, lost))
     }
-  })
+    arm()
+    stream.keep(
+      @browser.events(
+        "/events?dashboard",
+        body => {
+          let data = decode_response(body)
+          match data {
+            { "hardware": hardware, .. } => {
+              arm()
+              delay = 1000
+              let pool = match data {
+                { "pool": value, .. } if hardware
+                  is { "profile": Number(n, ..), .. } &&
+                  n != 0.0 => Some(value)
+                _ => None
+              }
+              receive_metrics(hardware, pool)
+            }
+            _ => observe_relay(relay_state(data), false)
+          }
+        },
+        lost,
+      ),
+    )
+  }
+  @browser.page(_ => close(), connect) |> ignore
+  connect()
 }
 
 ///|

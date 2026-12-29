@@ -111,9 +111,9 @@ if(CONFIG_PARTITION_TABLE_CUSTOM)
 endif()
 set(gen "${out}/device_${VARIANT}.c")
 add_custom_command(OUTPUT ${gen}
-  COMMAND moonc build-package ${src}/device.mbt ${service} ${lan} ${trial} ${src}/${adapter} -pkg device ${flags_native} ${imports} -o device.core
+  COMMAND moonc build-package ${src}/device.mbt ${src}/web.mbt ${service} ${lan} ${trial} ${src}/${adapter} -pkg device ${flags_native} ${imports} -o device.core
   COMMAND moonc link-core ${libs_native} ${extra} device.core -main device -target native -exported_functions run_device -o ${gen}
-  DEPENDS device.mbt ${service} ${lan} ${trial} ${adapter} ${extra} ${libs_native} VERBATIM)
+  DEPENDS device.mbt web.mbt ${service} ${lan} ${trial} ${adapter} ${extra} ${libs_native} VERBATIM)
 set(rt "${sdk}/lib/runtime/runtime.c")
 set_source_files_properties(${gen} ${rt} PROPERTIES COMPILE_DEFINITIONS "MOONBIT_NATIVE_NO_SYS_HEADER"
   COMPILE_OPTIONS "-fno-strict-aliasing;-Wno-parentheses;-Wno-missing-braces;-Wno-unused-function;-Wno-unused-variable;-Wno-unused-but-set-variable")

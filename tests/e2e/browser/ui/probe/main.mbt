@@ -62,7 +62,7 @@ fn main {
         ])
       }),
     ])
-    result._call("then", [@js.from_fn1(admit)])
+    result
   })
 
   ignore(

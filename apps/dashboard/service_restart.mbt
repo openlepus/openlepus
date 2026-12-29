@@ -34,6 +34,7 @@ fn service_submit(
   ticket : Int32,
   linked : (Int32, String) -> Bool,
 ) -> Unit {
+  let before = service_epoch.val
   service_work.clear()
   service_work.keep(
     @transport.request(
@@ -55,14 +56,49 @@ fn service_submit(
           (!message.is_empty() && code != "service_restart_unknown") {
           done(ok, message)
         } else {
-          service_poll(
-            result_path,
-            body,
-            ticket,
-            @browser.monotonic() + 13000.0,
-            done,
-            linked,
+          // Wait for a new SSE reading before asking the replacement owner
+          // for the original receipt. Never replay the control request.
+          let deadline = @browser.monotonic() + 13000.0
+          service_work.keep(
+            @browser.timer(13000, () => {
+              if linked(ticket, "") {
+                receipt.val = None
+                service_work.clear()
+                done(false, "")
+              }
+            }),
           )
+          fn read() {
+            guard linked(ticket, "") else { return }
+            let remaining = (deadline - @browser.monotonic()).to_int()
+            guard remaining > 0 else { return }
+            service_work.keep(
+              @transport.request(
+                "POST",
+                result_path,
+                body,
+                remaining,
+                1048576,
+                (status, reply, code, _) => {
+                  guard linked(ticket, "") else { return }
+                  service_work.clear()
+                  done(
+                    status >= 200 && status < 300 && !code.is_empty(),
+                    if code.is_empty() {
+                      ""
+                    } else {
+                      reply
+                    },
+                  )
+                },
+              ),
+            )
+          }
+          if service_epoch.val != before && restart_view.val.ready {
+            read()
+          } else {
+            receipt.val = Some(read)
+          }
         }
       },
     ),
@@ -73,41 +109,10 @@ fn service_submit(
 let service_work : @browser.Scope = @browser.Scope::new()
 
 ///|
-/// Only query the receipt after a lost reply. Never repeat the command.
-fn service_poll(
-  path : String,
-  body : String,
-  ticket : Int32,
-  deadline : Double,
-  done : (Bool, String) -> Unit,
-  linked : (Int32, String) -> Bool,
-) -> Unit {
-  guard linked(ticket, "") else { return }
-  if @browser.monotonic() >= deadline {
-    done(false, "")
-    return
-  }
-  service_work.keep(
-    @browser.timer(400, () => {
-      guard linked(ticket, "") else { return }
-      service_work.keep(
-        @transport.request("POST", path, body, 1500, 1048576, (
-          status,
-          message,
-          code,
-          _,
-        ) => {
-          guard linked(ticket, "") else { return }
-          if !code.is_empty() && code != "service_restart_unknown" {
-            done(status >= 200 && status < 300, message)
-          } else {
-            service_poll(path, body, ticket, deadline, done, linked)
-          }
-        }),
-      )
-    }),
-  )
-}
+let service_epoch : Ref[Int32] = Ref(0)
+
+///|
+let receipt : Ref[(() -> Unit)?] = Ref(None)
 
 ///|
 priv struct RestartOptions {
@@ -246,6 +251,13 @@ fn open_service_review(review : ServiceReview, label : @ui.Message) -> Unit {
 /// A lost feed invalidates a review, including a snapshot still in flight.
 /// Keep any submitted request separate so reconnect never resubmits it.
 fn service_availability(sample : @model.Values?) -> Unit {
+  if sample is Some(_) {
+    service_epoch.val += 1
+  }
+  if sample is Some(_) && receipt.val is Some(read) {
+    receipt.val = None
+    read()
+  }
   let ready = sample is Some({ network: Some(net), maintenance, .. }) &&
     net.controller == Some(Current) &&
     net.deadline == 0 &&

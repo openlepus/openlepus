@@ -4,13 +4,13 @@ OpenLepus shares MoonBit services across targets. The build selects the applicat
 
 ![The router, Web Rescue and IoT smart plug run their own network services and share a portable MoonBit core.](diagrams/architecture-en.svg)
 
-The [ESP32-C2 plug](../platform/rtos/) runs a smaller FreeRTOS profile. Its MoonBit Native loop controls the relay (simulated by default) and polls bounded events. The [MoonBit JS dashboard](../apps/dashboard/plug/) polls device information over HTTP and receives relay updates over SSE. Its [relay controller](../apps/dashboard/plug/power.mbt) tracks relay state and pending commands. Setup uses the portable DHCPv4 and DNS rules. The [guarded APSTA profile](../platform/rtos/trial.md#simultaneous-ap-and-station-trial) connects to an upstream Wi-Fi network while serving clients on a separate access point.
+The [ESP32-C2 plug](../platform/rtos/) runs a smaller FreeRTOS profile. Its MoonBit Native loop controls the relay (simulated by default) and polls bounded events. The [MoonBit JS dashboard](../apps/dashboard/plug/) subscribes to relay state, hardware metrics and available leases over one SSE connection. Its [relay controller](../apps/dashboard/plug/power.mbt) tracks relay state and pending commands. Setup uses the portable DHCPv4 and DNS rules. The [guarded APSTA profile](../platform/rtos/trial.md#simultaneous-ap-and-station-trial) connects to an upstream Wi-Fi network while serving clients on a separate access point.
 
 ## Presentation
 
 The [dashboard](../apps/dashboard/) runs in the browser as MoonBit JS. It shares [typed models](../libs/model/) and validation with the device. The Web UI and [optional command line](../services/shell/) expose operations available to the caller. Maintenance commands can run directly or through the interactive `lsh` shell. The device checks access and validates requests against current state.
 
-Views subscribe to snapshots and changes. Reconnecting refreshes the view without replaying commands. A page owns drafts and language selection. The device owns configuration, deadlines and recovery.
+Each dashboard opens one SSE feed for the page. HTTP/1.1 and HTTP/2 deliver the initial snapshot and subsequent changes on the same response. Collapsing a panel keeps the subscription and history intact. The read-only demo shares matching subscriptions between tabs where Web Locks and BroadcastChannel are available. Reconnecting refreshes the view without replaying commands. A page owns drafts and language selection. The device owns configuration, deadlines and recovery.
 
 ## Application services
 

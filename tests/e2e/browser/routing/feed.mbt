@@ -375,9 +375,10 @@ async fn Reader::navigate(
             if frame["type"].to_string() == "snapshot" {
               phase = "wait for fresh dashboard"
               fresh()
-              // A completed HTTP/1.1 batch can already hold a valid snapshot.
               // The page must be fresh and this must still be its current feed.
-              if self.current is Some(current) && physical_equal(current, feed) {
+              if !feed.closed &&
+                self.current is Some(current) &&
+                physical_equal(current, feed) {
                 return { feed, data: frame["data"], }
               }
               break

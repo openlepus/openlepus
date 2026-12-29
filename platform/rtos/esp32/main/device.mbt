@@ -1,10 +1,4 @@
 ///|
-extern "C" fn take() -> Int32 = "take_event"
-
-///|
-extern "C" fn finish(route : Int32, state : Int32) -> Unit = "finish_event"
-
-///|
 extern "C" fn now() -> Int64 = "clock_ms"
 
 ///|
@@ -20,6 +14,9 @@ extern "C" fn guest() -> Int32 = "guest"
 extern "C" fn start_services() -> Unit = "start_services"
 
 ///|
+extern "C" fn report_memory(count : Int32) -> Unit = "report_memory"
+
+///|
 pub fn run_device() -> Unit {
   let mode = profile()
   let lab = guest() == 1
@@ -28,28 +25,38 @@ pub fn run_device() -> Unit {
     @plug.permits(mode, lab, 1, 53)
   guard (mode == 0 && client) ||
     (mode == 1 && servers) ||
-    ((mode == 2 || mode == 3) &&
+    (
+      (mode == 2 || mode == 3) &&
       client &&
       servers &&
       @plug.permits(mode, lab, 1, 0) &&
-      @plug.permits(mode, lab, 2, 0)) else {
+      @plug.permits(mode, lab, 2, 0)
+    ) else {
     return
   }
   let mut trial = prepare_trial()
   guard trial >= 2 else { return }
   start_services()
   let mut relay = gpio(0)
+  let web = Web::new()
+  let mut count = 0
+  let mut report = 0L
   let mut due = -1L
   while true {
-    let event = take()
+    let route = web.step(trial)
     poll_network(relay)
     let t = now()
     if due >= 0L && t >= due {
       due = -1L
       relay = gpio(1)
     }
-    if event != 0 {
-      let mut op = decode(event, trial)
+    if t >= report {
+      report_memory(count)
+      report = t + 2000L
+    }
+    if route != -1 {
+      count += 1
+      let mut op = route
       match op {
         14 => trial = 3
         5 | 6 => {
@@ -65,8 +72,8 @@ pub fn run_device() -> Unit {
       if relay < 0 || (op == 6 && relay != 1) {
         op = 503
       }
-      respond(op, relay)
-      finish(op, relay)
+      web.respond(op, relay, servers)
     }
+    web.publish(relay, now())
   }
 }

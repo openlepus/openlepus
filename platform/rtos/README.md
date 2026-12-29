@@ -22,7 +22,12 @@ The [Safeboot guide](trial.md) separates disposable QEMU media from a
 | ROUTER | C3 guest fixture only. Two virtual links, OpenLepus WAN DHCP client and a 16-entry lwIP NAPT table. | No Wi-Fi routing. Only test UDP and TCP handshake traffic to a fixed peer while the test lease is valid. |
 
 The [device loop](esp32/main/device.mbt) owns relay state and the simulated relay’s
-monotonic cycle timer. It checks the [proved policy](../../libs/model/plug/policy.mbt)
+monotonic cycle timer. The same MoonBit task runs the [Web state machine](esp32/main/web.mbt),
+the network services and the sample scheduler. The socket adapter waits for
+readiness for at most one RTOS tick. Each turn handles at most one HTTP I/O
+step, then services the network and timers. A partial request has two seconds
+to complete. A download advances by up to 4096 bytes per turn and closes
+after two seconds without progress. The device checks the [proved policy](../../libs/model/plug/policy.mbt)
 before starting services. The [physical Wi-Fi pump](esp32/main/wifi.mbt)
 shares mDNS and guarded BL0942 sampling across STA, SETUP and APSTA. A mode change requires a fresh build and boot.
 The [setup adapter](esp32/main/ap.c) requires WPA2 AP credentials,
@@ -33,12 +38,17 @@ decisions](esp32/main/lan.mbt). The proof assumes correct profile selection,
 interface identity and socket binding. It does not cover drivers or packet I/O.
 
 [HTTP](esp32/main/http.mbt) uses moonhttp with a 1536-byte input limit, one
-ordinary connection at a time, bodyless requests and one SSE subscriber. The
+ordinary connection at a time, bodyless requests and two SSE subscribers. The
 browser runs the [MoonBit JS dashboard](../../apps/dashboard/plug/). Disconnecting
 the browser does not stop a cycle. Use only an isolated lab.
 
-The page follows the browser language (Chinese or English). It reads
-`GET /hardware` independently of the relay stream. The next poll starts one second after the previous poll finishes.
+The page follows the browser language (Chinese or English). It opens one
+`GET /events?dashboard` stream. Relay changes are sent immediately. Hardware
+and available lease details share one sample per second across readers.
+The relay-only `/events` endpoint uses the same two slots. A slow reader is
+disconnected on a short write. Additional subscribers receive HTTP 503 and
+the dashboard retries with backoff up to 15 seconds. Commands use the
+ordinary HTTP slot.
 The profile number is 0 for STA, 1 for SETUP, 2 for ROUTER and 3 for APSTA. CPU frequency
 is in Hz and uptime in seconds. Flash size zero means unavailable. The
 8-bit heap counters report bytes, including minimum free space since ready
@@ -83,8 +93,8 @@ with the Linux dashboard. A lease is not an association or reachability
 check.
 
 On SETUP, APSTA and ROUTER, `GET /leases` returns the pool configuration
-and at most four unexpired bindings. STA returns 404. The page reads the
-pool on connection and refreshes details while expanded. Each row carries
+and at most four unexpired bindings. STA returns 404. The page receives the
+pool with each hardware sample. Each row carries
 IPv4 address, MAC address, remaining seconds and an optional hex-encoded
 hostname of at most 63 bytes. Missing, malformed or longer names display
 a dash. Client identifiers are omitted. As with `/hardware`, anyone with
@@ -135,6 +145,12 @@ delivery, C2 dynamic memory or electrical behavior is tested.
 )
 ```
 
+To test the dashboard on a fresh SETUP guest with its mock relay off, run
+`moon -C tests/e2e/browser run plug --target js` in another terminal after
+MEM ready. Set `OPENLEPUS_PLUG_PORT` if the forwarded port differs from 18184.
+Two pages observe a cycle while a third waits for a stream slot. After the
+first page closes, the third page connects and switches the mock relay off.
+
 After MEM ready, use another terminal at the repository root. Expect off,
 on, off and then on. Open http://127.0.0.1:18184/ in a browser.
 
@@ -155,7 +171,9 @@ gcc -Wall -Wextra -Werror tests/esp32/peer.c -o .local/peer
 timeout 35 .local/peer SETUP
 ```
 
-SETUP checks DHCP and DNS, wrong-link silence and absence of forwarding.
+SETUP keeps a fragmented HTTP request open while DHCP and DNS run, then
+checks that the completed response includes the new lease. It also checks
+wrong-link silence and absence of forwarding.
 ROUTER checks two clients using the same UDP source port, reversed replies,
 TCP SYN and SYN-ACK translation including both checksums, expiration of an
 unanswered SYN while retaining an answered mapping,
@@ -201,7 +219,7 @@ and request /hardware every five seconds.
 curl -fsS --max-time 3 --rate 10/s -o /dev/null -w '%{response_code}\n' 'http://127.0.0.1:18184/state#[1-140]'
 ```
 
-The table reports bytes. Low is the minimum free 8-bit heap observed by
+The table records earlier multi-task builds in bytes. Low is the minimum free 8-bit heap observed by
 ESP-IDF after the ready monitor started, sampled through the workload.
 These are short OpenETH measurements. Wi-Fi driver allocations, DMA
 capabilities, heap fragmentation over time and C2 ROM behavior can differ.
