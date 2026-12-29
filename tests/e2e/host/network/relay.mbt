@@ -2,7 +2,7 @@
 /// Keep the browser relay and independent packet client on one isolated LAN.
 pub async fn relay(
   group : @async.TaskGroup,
-  switch_port : String,
+  router : @socket.TcpServer,
   port : String,
   clients : Array[Bytes],
   check_lease~ : Bool = false,
@@ -10,7 +10,9 @@ pub async fn relay(
   on_line~ : (String) -> Unit = _ => (),
   run : async (@socket.Tcp, @lab.Console) -> Unit,
 ) -> Unit {
-  let up = @socket.Tcp::connect(@socket.Addr::parse("127.0.0.1:" + switch_port))
+  // The host owns the listening port from before QEMU starts. Never release
+  // an ephemeral port and ask the router to bind it later.
+  let up = @async.with_timeout(10000, () => router.accept())
   defer up.close()
   let listener = @socket.TcpServer(@socket.Addr::parse("127.0.0.1:0"))
   defer listener.close()

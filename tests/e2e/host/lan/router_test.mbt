@@ -42,7 +42,9 @@ async fn wired_session(
   run : async (@lab.Console, @network.Link, String) -> String,
 ) -> Unit {
   let port = @lab.free_port()
-  let switch_port = @lab.free_port()
+  let switch_listener = @socket.TcpServer(@socket.Addr::parse("127.0.0.1:0"))
+  defer switch_listener.close()
+  let switch_port = switch_listener.local_addr().port.to_string()
   let finish = @lab.timer("lan/" + scenario)
   defer finish()
   let args = router_args(
@@ -66,7 +68,7 @@ async fn wired_session(
     args,
     "switch",
     "02:01",
-    "server=on,addr.type=inet,addr.host=127.0.0.1,addr.port=" + switch_port,
+    "server=off,addr.type=inet,addr.host=127.0.0.1,addr.port=" + switch_port,
   )
   let router = @lab.console(group, args, on_line~)
   defer @async.protect_from_cancel(() => router.machine.stop())
@@ -104,7 +106,7 @@ async fn wired_session(
   }
   @network.relay(
     group,
-    switch_port,
+    switch_listener,
     port,
     clients.map(@network.client),
     check_lease~,

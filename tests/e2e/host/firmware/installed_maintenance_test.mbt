@@ -195,7 +195,9 @@ async test "production remains log-only after switching from a shell image" {
 ///|
 async fn shell_web(transition : Bool) -> Unit {
   installed_shell(if transition { 240000 } else { 150000 }, (b, uart) => {
-    let switch_port = @lab.free_port()
+    let switch_listener = @socket.TcpServer(@socket.Addr::parse("127.0.0.1:0"))
+    defer switch_listener.close()
+    let switch_port = switch_listener.local_addr().port.to_string()
     let router = b.boot("router", on_chunk=s => uart.append(s), switch_port~)
     // Charge cold boot to the router readiness deadline. The UART observer
     // retains an earlier prompt independently of the console line queue.
@@ -211,7 +213,7 @@ async fn shell_web(transition : Bool) -> Unit {
     let mut lease = ""
     @network.relay(
       b.group,
-      switch_port,
+      switch_listener,
       b.port,
       [@network.client(10)],
       installed=true,

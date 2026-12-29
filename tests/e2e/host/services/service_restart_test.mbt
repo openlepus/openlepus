@@ -103,7 +103,9 @@ async fn wait_for(condition : () -> Bool, timeout~ : Int32 = 10000) -> Unit {
 async fn restart_session(group : @async.TaskGroup, dir : String) -> Unit {
   let image = observed_init(dir)
   let port = @lab.free_port()
-  let switch_port = @lab.free_port()
+  let switch_listener = @socket.TcpServer(@socket.Addr::parse("127.0.0.1:0"))
+  defer switch_listener.close()
+  let switch_port = switch_listener.local_addr().port.to_string()
   let state : Census = {
     starts: [],
     exits: [],
@@ -123,7 +125,7 @@ async fn restart_session(group : @async.TaskGroup, dir : String) -> Unit {
       "-smp",
       @env.get_env_var("OPENLEPUS_ROUTER_CPUS").unwrap_or("1"),
       ..nic("wan", @lab.free_port(), "11:01"),
-      ..nic("switch", switch_port, "12:01"),
+      ..nic("switch", switch_port, "12:01", listen=false),
       "-drive",
       "file=" + dir + "/state.img,format=raw,if=none,id=state",
       "-device",
@@ -134,7 +136,10 @@ async fn restart_session(group : @async.TaskGroup, dir : String) -> Unit {
   defer @async.protect_from_cancel(() => router.machine.stop())
   ignore(router.until("^routing ready wan=eth1 lan=eth0$"))
   wait_for(() => !state.workers.is_empty())
-  @network.relay(group, switch_port, port, [@network.client(10)], (client, _) => {
+  @network.relay(group, switch_listener, port, [@network.client(10)], (
+    client,
+    _,
+  ) => {
     let link = @network.Link::new(
       client,
       b"\x52\x54\x00\x00\x12\x01",
