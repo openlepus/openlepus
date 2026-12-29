@@ -29,6 +29,12 @@ struct Server {
 }
 
 ///|
+/// The callback runs after UDP and TCP are bound to this address.
+pub fn Server::local_addr(self : Server) -> @socket.Addr {
+  self.listen
+}
+
+///|
 pub fn Server::stats(self : Server) -> @dns.Stats {
   self.forwarder.stats()
 }
