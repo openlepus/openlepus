@@ -1,4 +1,4 @@
-idf_component_register(SRCS entry.c PRIV_REQUIRES spi_flash esp_hw_support esp_eth esp_wifi nvs_flash esp_netif esp_timer)
+idf_component_register(SRCS entry.c PRIV_REQUIRES app_update bootloader_support mbedtls spi_flash esp_hw_support esp_eth esp_wifi nvs_flash esp_netif esp_timer)
 if(CMAKE_BUILD_EARLY_EXPANSION)
   return()
 endif()
@@ -73,13 +73,22 @@ if(NOT VARIANT STREQUAL "STA")
     set(service "${src}/ap.mbt")
   endif()
 endif()
+set(trial "${src}/no_trial.mbt")
+if(CONFIG_PARTITION_TABLE_CUSTOM)
+  set(trial "${src}/trial.mbt")
+endif()
 set(gen "${out}/device_${VARIANT}.c")
 add_custom_command(OUTPUT ${gen}
-  COMMAND moonc build-package ${src}/device.mbt ${service} ${lan} ${src}/${adapter} -pkg device ${flags_native} ${imports} -o device.core
+  COMMAND moonc build-package ${src}/device.mbt ${service} ${lan} ${trial} ${src}/${adapter} -pkg device ${flags_native} ${imports} -o device.core
   COMMAND moonc link-core ${libs_native} ${extra} device.core -main device -target native -exported_functions run_device -o ${gen}
-  DEPENDS device.mbt ${service} ${lan} ${adapter} ${extra} ${libs_native} VERBATIM)
+  DEPENDS device.mbt ${service} ${lan} ${trial} ${adapter} ${extra} ${libs_native} VERBATIM)
 set(rt "${sdk}/lib/runtime/runtime.c")
 set_source_files_properties(${gen} ${rt} PROPERTIES COMPILE_DEFINITIONS "MOONBIT_NATIVE_NO_SYS_HEADER"
   COMPILE_OPTIONS "-fno-strict-aliasing;-Wno-parentheses;-Wno-missing-braces;-Wno-unused-function;-Wno-unused-variable;-Wno-unused-but-set-variable")
 target_sources(${COMPONENT_LIB} PRIVATE ${gen} ${rt})
 target_include_directories(${COMPONENT_LIB} PRIVATE ${sdk}/include)
+if(CONFIG_PARTITION_TABLE_CUSTOM)
+  target_sources(${COMPONENT_LIB} PRIVATE trial.c)
+  target_compile_definitions(${COMPONENT_LIB} PRIVATE SAFEBOOT_TRIAL)
+  target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=esp_flash_read")
+endif()

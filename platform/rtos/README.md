@@ -5,10 +5,11 @@ This second hardware target is a cross-build and emulator experiment. The
 five-port switch guest and its VLAN management and flash scenarios are retired.
 The [portable switching tests](../../libs/model/switching/) remain independent.
 
-**Do not install these images.** The SDK uses a disposable 4 MiB layout with
+**Do not install these images.** The default build uses a disposable 4 MiB layout with
 its own bootloader and partition table. It does not preserve a plug's original
 firmware, calibration data or recovery partitions. The relay is a log entry.
-There is no authenticated management, credential enrollment or OTA recovery.
+There is no authenticated management, credential enrollment or production updater.
+The [Safeboot experiment](trial.md) uses separate build directories and virtual media.
 
 ## One profile per boot
 
