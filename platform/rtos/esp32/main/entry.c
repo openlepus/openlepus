@@ -181,7 +181,6 @@ int relay_write(int state) {
   return state;
 }
 extern const char _binary_index_html_gz_start[], _binary_index_html_gz_end[];
-extern const char _binary_ui_wasm_gz_start[], _binary_ui_wasm_gz_end[];
 extern const char _binary_app_js_gz_start[], _binary_app_js_gz_end[];
 extern const char _binary_style_css_gz_start[], _binary_style_css_gz_end[];
 extern const char _binary_icons_svg_gz_start[], _binary_icons_svg_gz_end[];
@@ -204,8 +203,6 @@ static const char *payload(int op, int state) {
   switch (op) {
   case 1:
     return _binary_index_html_gz_start;
-  case 2:
-    return _binary_ui_wasm_gz_start;
   case 9:
     return _binary_app_js_gz_start;
   case 10:
@@ -235,8 +232,6 @@ static const char *payload(int op, int state) {
 int payload_size(int op) {
   if (op == 1)
     return _binary_index_html_gz_end - _binary_index_html_gz_start;
-  if (op == 2)
-    return _binary_ui_wasm_gz_end - _binary_ui_wasm_gz_start;
   if (op == 9)
     return _binary_app_js_gz_end - _binary_app_js_gz_start;
   if (op == 10)

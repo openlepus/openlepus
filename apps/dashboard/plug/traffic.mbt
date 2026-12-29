@@ -21,8 +21,9 @@ let paused : Ref[Bool] = Ref(false)
 let selected_sample : Ref[Int32] = Ref(0)
 
 ///|
-extern "js" fn hundredths(n : Double) -> String =
-  #|n => n.toFixed(2)
+fn hundredths(n : Double) -> String {
+  fixed(n, 2)
+}
 
 ///|
 fn rate(kbps : Double) -> (String, String) {
@@ -120,25 +121,6 @@ fn draw(i : Int32) -> Unit {
 }
 
 ///|
-extern "js" fn bind_input(
-  toggle : () -> Unit,
-  inspect : (Int32) -> Unit,
-) -> Unit =
-  #|(toggle,inspect) => {
-  #| const plot=document.getElementById('traffic-plot')
-  #| const pause=document.getElementById('traffic-pause')
-  #| pause.disabled=false
-  #| pause.onclick=toggle
-  #| plot.onkeydown=e=>{
-  #|   const i=+plot.getAttribute('aria-valuenow')
-  #|   const target={Home:0,End:+plot.dataset.points-1,ArrowLeft:i-1,ArrowRight:i+1}[e.key]
-  #|   if(target!==undefined){e.preventDefault(); inspect(target)}
-  #| }
-  #| plot.onclick = e=>inspect(Math.round((e.clientX-plot.getBoundingClientRect().left)/plot.clientWidth*(plot.dataset.points-1)))
-  #| plot.onpointermove = e=>{if(pause.dataset.state==='held')plot.onclick(e)}
-  #|}
-
-///|
 fn bind_plot() -> Unit {
   fn toggle() {
     paused.val = !paused.val
@@ -225,4 +207,30 @@ fn sample(h : Snapshot, link : Int32) -> Unit {
     @browser.set_attr(key + "-area", "d", area)
   }
   draw(history.length() - 1)
+}
+
+///|
+fn bind_input(toggle : () -> Unit, inspect : (Int32) -> Unit) -> Unit {
+  let plot = @browser.by_id("traffic-plot")
+  @browser.set_disabled("traffic-pause", false)
+  @browser.by_id("traffic-pause").listen("click", _ => toggle()) |> ignore
+  plot.listen("keydown", e => {
+    let i = selected_sample.val
+    let target = match e.key() {
+      "Home" => 0
+      "End" => history.length() - 1
+      "ArrowLeft" => i - 1
+      "ArrowRight" => i + 1
+      _ => return
+    }
+    e.prevent()
+    inspect(target)
+  })
+  |> ignore
+  fn pick(e : @browser.Event) {
+    let x = (e.x() - plot.left()) / plot.width()
+    inspect((x * (history.length() - 1).to_double()).round().to_int())
+  }
+  plot.listen("click", pick) |> ignore
+  plot.listen("pointermove", e => if paused.val { pick(e) }) |> ignore
 }

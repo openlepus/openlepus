@@ -1,82 +1,4 @@
 ///|
-/// The firmware publishes integer byte counters. Use JS numbers so that
-/// sample differences do not wrap at the 32-bit boundary.
-#external
-type Snapshot
-
-///|
-extern "js" fn Snapshot::number(self : Snapshot, key : String) -> Double =
-  #|(h,k) => h[k]
-
-///|
-extern "js" fn Snapshot::label(self : Snapshot, key : String) -> String =
-  #|(h,k) => h[k]
-
-///|
-extern "js" fn Snapshot::counter(
-  self : Snapshot,
-  key : String,
-  link : Int32,
-) -> Double =
-  #|(h,k,i) => h[k][i]
-
-///|
-extern "js" fn Snapshot::guest(self : Snapshot) -> Bool =
-  #|h => h.guest
-
-///|
-extern "js" fn read_snapshot(
-  initial : Bool,
-  ok : (Snapshot) -> Unit,
-  failed : () -> Unit,
-) -> Unit =
-  #|(initial,ok,failed) => fetch('/hardware',{cache:'no-store',signal:AbortSignal.timeout(4000)})
-  #| .then(r => r.ok ? r.json() : Promise.reject())
-  #| .then(async h => {
-  #|   if(!Number.isSafeInteger(h?.ms)||!Array.isArray(h.rx)||!Array.isArray(h.tx))throw Error()
-  #|   const details=document.getElementById('lease-details')
-  #|   if(details && (initial || details.open)) {
-  #|     h.pool=null
-  #|     try {
-  #|       const r=await fetch('/leases',{signal:AbortSignal.timeout(2000)})
-  #|       const pool=r.ok ? await r.json() : null
-  #|       const rows=pool?.rows
-  #|       if([pool?.first,pool?.last,pool?.mask,pool?.gateway,pool?.dns].every(v=>typeof v==="string") &&
-  #|         Number.isInteger(pool.lease_s) && Array.isArray(rows) && rows.length<=4 && rows.every(l=>
-  #|         typeof l?.ip==='string' && typeof l.mac==='string' &&
-  #|         typeof l.name_hex==='string' && Number.isInteger(l.left_s) && l.left_s>0))
-  #|         h.pool=pool
-  #|     } catch {}
-  #|   }
-  #|   return h
-  #| }).then(ok).catch(failed)
-
-///|
-extern "js" fn decimal(value : Double) -> String =
-  #|n => n.toFixed(1)
-
-///|
-extern "js" fn local_time() -> String =
-  #|() => new Date().toLocaleTimeString()
-
-///|
-extern "js" fn chinese() -> Bool =
-  #|() => (localStorage.lang || navigator.language).startsWith('zh')
-
-///|
-extern "js" fn preferences(change : () -> Unit) -> Unit =
-  #|change => {
-  #|  const theme = document.getElementById('theme')
-  #|  function apply(value) {
-  #|    document.documentElement.dataset.theme = value
-  #|    theme.setAttribute('aria-pressed', value === 'dark')
-  #|  }
-  #|  apply(localStorage.theme || (matchMedia('(prefers-color-scheme:dark)').matches ? 'dark' : 'light'))
-  #|  theme.onclick = () => apply(localStorage.theme = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark')
-  #|  document.getElementById('language').onclick = change
-  #|}
-
-///|
 let zh : Ref[Bool] = Ref(false)
 
 ///|
@@ -96,7 +18,7 @@ fn change_language() -> Unit {
   let next = t("zh-CN", "en")
   if @browser.swap_language(next, "ltr") {
     zh.val = !zh.val
-    save_language(next)
+    ignore(@browser.save_local("lang", next))
     let (s, c, b) = current.val
     paint_relay(s, c, b)
     if latest.val is Some(h) {
@@ -114,17 +36,6 @@ fn change_language() -> Unit {
 }
 
 ///|
-extern "js" fn save_language(next : String) -> Unit =
-  #|next => localStorage.lang=next
-
-///|
-extern "js" fn titles(traffic : String, platform : String) -> Unit =
-  #|(traffic,platform) => {
-  #| document.getElementById('traffic-title').lastChild.textContent = traffic
-  #| document.querySelector('.system-info>p').textContent = platform
-  #|}
-
-///|
 fn kib(n : Double) -> String {
   decimal(n / 1024.0) + " KiB"
 }
@@ -135,14 +46,6 @@ fn pad(n : Int32) -> String {
 }
 
 ///|
-extern "js" fn meter_visible(enabled : Bool) -> Unit =
-  #|enabled => {document.getElementById('meter').hidden = !enabled}
-
-///|
-extern "js" fn reading(value : Double, digits : Int32) -> String =
-  #|(n,d) => (n/1000).toFixed(d)
-
-///|
 fn clear_meter() -> Unit {
   for key in ["mw", "mv", "ma", "mwh"] {
     @browser.set_text(key, "—")
@@ -151,7 +54,7 @@ fn clear_meter() -> Unit {
 
 ///|
 fn display(h : Snapshot) -> Unit {
-  meter_visible(h.number("meter") == 1.0)
+  @browser.by_id("meter").toggle_attr("hidden", h.number("meter") != 1.0)
   if h.number("fresh") == 1.0 {
     @browser.set_text("mw", reading(h.number("mw"), 2) + " W")
     @browser.set_text("mv", reading(h.number("mv"), 1) + " V")
@@ -190,7 +93,7 @@ fn display(h : Snapshot) -> Unit {
   )
   @widgets.panel_warning(
     "#lease-details > summary",
-    if row_count(h) == -1 {
+    if h.fields.get("pool") is Some(Null) {
       t("Lease table unavailable", "无法读取租约")
     } else if h.number("leases") >= 4.0 {
       t("Address pool full", "地址池已满")
@@ -510,7 +413,7 @@ fn main {
   }
   bind_plot()
   poll()
-  bind_relay(paint_relay)
+  bind_relay()
 }
 
 ///|

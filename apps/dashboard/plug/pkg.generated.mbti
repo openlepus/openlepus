@@ -6,7 +6,6 @@ package "openlepus/dashboard/plug"
 // Errors
 
 // Types and methods
-type Snapshot
 
 // Type aliases
 

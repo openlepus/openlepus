@@ -374,10 +374,9 @@ test "Luna classes are shared across locales and coexist with semantic hooks" {
 }
 
 ///|
-test "all dashboard variants load one application module" {
+test "all dashboard variants load the application script" {
   for (_, _, html) in dashboard_assets().0 {
     assert_true(html.contains("/app.js"))
-    assert_false(html.contains(".wasm"))
   }
 }
 

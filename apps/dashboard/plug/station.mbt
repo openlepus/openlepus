@@ -1,18 +1,4 @@
 ///|
-extern "js" fn station_ssid(h : Snapshot) -> String =
-  #|h => {
-  #| const raw=h.ssid_hex||''
-  #| if(!/^(?:[\da-f]{2}){1,32}$/.test(raw)) return '—'
-  #| try { return new TextDecoder('utf-8',{fatal:true}).decode(
-  #|   Uint8Array.from(raw.match(/../g),x=>parseInt(x,16))) }
-  #| catch { return '0x'+raw }
-  #|}
-
-///|
-extern "js" fn station_value(h : Snapshot, key : String) -> String =
-  #|(h,k) => h[k] && h[k]!=='0.0.0.0' ? h[k] : '—'
-
-///|
 fn lease_duration(seconds : Double) -> String {
   if !(seconds > 0.0) {
     return "—"
@@ -104,4 +90,38 @@ fn display_client(h : Snapshot, up : Bool) -> Unit {
       "—"
     },
   )
+}
+
+///|
+fn hex_bytes(raw : String, limit : Int32) -> Bytes? {
+  let n = raw.length()
+  guard n > 0 && n <= limit * 2 && n % 2 == 0 else { return None }
+  let out : FixedArray[Byte] = FixedArray::make(n / 2, 0)
+  for i in 0..<n {
+    let c = raw[i].to_int()
+    let digit = match c {
+      48..<=57 => c - 48
+      97..<=102 => c - 87
+      _ => return None
+    }
+    out[i / 2] = ((out[i / 2].to_int() << 4) + digit).to_byte()
+  }
+  Some(Bytes::from_array(out))
+}
+
+///|
+fn station_ssid(h : Snapshot) -> String {
+  let raw = h.label("ssid_hex")
+  guard hex_bytes(raw, 32) is Some(data) else { return "—" }
+  @utf8.decode(data) catch {
+    _ => "0x" + raw
+  }
+}
+
+///|
+fn station_value(h : Snapshot, key : String) -> String {
+  match h.label(key) {
+    "" | "0.0.0.0" => "—"
+    s => s
+  }
 }

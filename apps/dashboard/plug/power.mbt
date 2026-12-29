@@ -1,12 +1,4 @@
 ///|
-extern "js" fn mount_relay(html : String, select : (Int32) -> Unit) -> Unit =
-  #|(html,select)=>{
-  #| document.getElementById('resources').open=true
-  #| document.getElementById('power-panel').insertAdjacentHTML('beforeend',html)
-  #| document.getElementById('metric').onchange=e=>select(e.target.selectedIndex)
-  #|}
-
-///|
 fn mount_power() -> Unit {
   let mut digits = ""
   for i in 0..<6 {
@@ -42,143 +34,161 @@ fn mount_power() -> Unit {
     #|<path id="meter-fill" fill="currentColor" opacity=".09"/>
     #|<path id="meter-line" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" vector-effect="non-scaling-stroke"/></svg>
     #|<div class="meter-axis"><span>−60 s</span><span data-l-0="现在">Now</span></div></div>
-  mount_relay(relay + meter, i => {
+  @browser.by_id("resources").toggle_attr("open", true)
+  ignore(
+    @js.any(@browser.by_id("power-panel"))._call("insertAdjacentHTML", [
+      @js.any("beforeend"),
+      @js.any(relay + meter),
+    ]),
+  )
+  let picker = @browser.by_id("metric")
+  picker.listen("change", _ => {
+    let i : Int32 = @js.any(picker)["selectedIndex"].cast()
     metric.val = i
     draw_meter()
   })
+  |> ignore
 }
 
 ///|
-extern "js" fn bind_relay(paint : (Int32, Int32, Int32) -> Unit) -> Unit =
-  #|paint => {
-  #| const el = id => document.getElementById(id)
-  #| const dlg=el('unlock'), pins=Array.from(el('pin').children)
-  #| const t=(en,cn)=>document.documentElement.lang.startsWith('zh')?cn:en
-  #| const note=el('power-note'), error=el('access')
-  #| const clearPin=()=>{for(const p of pins)p.value=''}
-  #| const focusDigit=i=>{pins[i].focus();pins[i].select()}
-  #| pins.forEach((p,i)=>{
-  #|   p.onfocus=()=>p.select()
-  #|   p.oninput=()=>{
-  #|     p.value=p.value.replace(/[^0-9]/g,'')
-  #|     if(p.value && i<5)focusDigit(i+1)
-  #|     verify()
-  #|   }
-  #|   p.onkeydown=e=>{
-  #|     if(e.key==='Backspace' && !p.value && i>0){
-  #|       e.preventDefault();pins[i-1].value='';focusDigit(i-1)
-  #|     }else if(e.key==='ArrowLeft' && i>0){e.preventDefault();focusDigit(i-1)}
-  #|     else if(e.key==='ArrowRight' && i<5){e.preventDefault();focusDigit(i+1)}
-  #|   }
-  #|   p.onpaste=e=>{
-  #|     e.preventDefault()
-  #|     const text=e.clipboardData.getData('text').trim()
-  #|     if(!/^[0-9]{1,6}$/.test(text))return
-  #|     const start=text.length===6?0:i
-  #|     if(start+text.length>6)return
-  #|     for(let j=0;j<text.length;j++)pins[start+j].value=text[j]
-  #|     focusDigit(Math.min(5,start+text.length))
-  #|     verify()
-  #|   }
-  #| })
-  #| let revision=0,token='',pending=null,app
-  #| const guarded=()=>el('cycle').hidden
-  #| function promptPin(){
-  #|     pending={wasOn:el('toggle').getAttribute('aria-checked')==='true'}
-  #|     for(const p of pins)p.disabled=false
-  #|     el('pin-hint').textContent=pending.wasOn?t('Enter the 6-digit PIN to turn off immediately.','输入 6 位 PIN，验证通过后立即关闭电源。'):t('Enter the 6-digit PIN to turn on immediately.','输入 6 位 PIN，验证通过后立即开启电源。')
-  #|     el('pin-title').textContent=el('toggle').title+t(' · Power control',' · 电源控制')
-  #|     dlg.showModal();focusDigit(0)
-  #| }
-  #| const send=(path,value)=>fetch(path,{method:'POST',headers:value?{'X-OpenLepus-Power':value}:{},redirect:'error',signal:AbortSignal.timeout(4000)})
-  #| const forget=()=>{token='';pending=null;clearPin();dlg.close()}
-  #| addEventListener('pagehide',forget)
-  #| el('cancel-pin').onclick=()=>dlg.close()
-  #| dlg.onclose=()=>{pending=null;clearPin();error.textContent=''}
-  #| el('pin-form').onsubmit=e=>e.preventDefault()
-  #| const apply=intent=>{
-  #|   if(!dlg.open || !intent?.key || pending!==intent)return
-  #|   dlg.close()
-  #|   if(el('toggle').disabled || intent.wasOn!==(el('toggle').getAttribute('aria-checked')==='true')){
-  #|     note.textContent=t('State changed. Check before switching.','状态已变化，请核对后重新操作。')
-  #|     return
-  #|   }
-  #|   token=intent.key
-  #|   app.command(0)
-  #| }
-  #| async function verify(){
-  #|   const intent=pending
-  #|   if(!intent || intent.busy || !pins.every(p=>/^[0-9]$/.test(p.value)))return
-  #|   intent.busy=true
-  #|   error.textContent=t('Verifying…','正在验证…')
-  #|   try{
-  #|     const request=send('/unlock',pins.map(p=>p.value).join(''))
-  #|     clearPin()
-  #|     for(const p of pins)p.disabled=true
-  #|     const r=await request
-  #|     const key=await r.text()
-  #|     if(!dlg.open || pending!==intent)return
-  #|     if(!r.ok || !/^[a-f0-9]{32}$/.test(key)){
-  #|       error.textContent=r.status===429?t('Too many attempts. Wait 60 seconds.','尝试次数过多，请等待 60 秒。'):t('Incorrect PIN','PIN 不正确')
-  #|       return
-  #|     }
-  #|     intent.key=key
-  #|     apply(intent)
-  #|   }catch{
-  #|     if(pending===intent)error.textContent=t('Unable to verify','无法验证，请检查连接')
-  #|   }finally{
-  #|     if(dlg.open && pending===intent && !intent.key){
-  #|       intent.busy=false
-  #|       for(const p of pins)p.disabled=false
-  #|       focusDigit(0)
-  #|     }
-  #|   }
-  #| }
-  #| WebAssembly.instantiateStreaming(fetch('/ui.wasm'), {ui:{
-  #|   paint,
-  #|   async post(op) {
-  #|     revision++
-  #|     try {
-  #|       const r=await send(['/off','/on','/cycle'][op],token)
-  #|       if(r.status===403 && guarded() && op<2){
-  #|         token=''
-  #|         const current=await fetch('/state',{signal:AbortSignal.timeout(4000)})
-  #|         if(!current.ok)throw Error()
-  #|         const state=(await current.json()).on
-  #|         if(state!==0 && state!==1)throw Error()
-  #|         app.observe(state,1)
-  #|         if(state!==op)promptPin()
-  #|         return
-  #|       }
-  #|       if(!r.ok) throw Error()
-  #|       note.textContent=''
-  #|       const state=(await r.json()).on
-  #|       revision++;app.observe(state,1)
-  #|     } catch {note.textContent=t('Check output before retrying','操作未确认，请先核对输出');app.observe(-1,1)}
-  #|   }
-  #| }}).then(({instance})=>{
-  #|   app=instance.exports
-  #|   el('toggle').onclick=()=>{
-  #|     if(!guarded() || token)return app.command(0)
-  #|     promptPin()
-  #|   }
-  #|   el('cycle').onclick=()=>app.command(1)
-  #|   const feed=new EventSource('/events')
-  #|   feed.onmessage=e=>{revision++;app.observe(JSON.parse(e.data).on,0)}
-  #|   // Only one event stream fits on the device. Other tabs can still read state.
-  #|   feed.onerror=()=>{
-  #|     feed.close()
-  #|     app.observe(-1,0)
-  #|     async function read(){
-  #|       const start=revision
-  #|       try{
-  #|         const r=await fetch('/state',{signal:AbortSignal.timeout(3000)})
-  #|         const state=r.ok?(await r.json()).on:-1
-  #|         if(start===revision)app.observe(state===0||state===1?state:-1,0)
-  #|       }catch{if(start===revision)app.observe(-1,0)}
-  #|       setTimeout(read,1500)
-  #|     }
-  #|     read()
-  #|   }
-  #| }).catch(()=>paint(0,0,1))
-  #|}
+fn next_relay(
+  view : (Int32, Int32, Int32),
+  state : Int32,
+  ack : Bool,
+) -> (Int32, Int32, Int32) {
+  let (previous, _, pending) = view
+  let busy = if ack { 0 } else { pending }
+  match state {
+    0 | 1 => (state, 1, busy)
+    _ => (previous, 0, busy)
+  }
+}
+
+///|
+fn relay_request(view : (Int32, Int32, Int32), cycle : Bool) -> Int32? {
+  guard view is (state, 1, 0) else { return None }
+  Some(if cycle { 2 } else { 1 - state })
+}
+
+///|
+fn observe_relay(state : Int32, ack : Bool) -> Unit {
+  let (s, c, b) = next_relay(current.val, state, ack)
+  paint_relay(s, c, b)
+}
+
+///|
+fn command_relay(cycle : Bool, post : (Int32) -> Unit) -> Unit {
+  guard relay_request(current.val, cycle) is Some(op) else { return }
+  let (state, _, _) = current.val
+  paint_relay(state, 1, 1)
+  post(op)
+}
+
+///|
+fn relay_state(data : Json) -> Int32 {
+  match data {
+    { "on": 0, .. } => 0
+    { "on": 1, .. } => 1
+    _ => -1
+  }
+}
+
+///|
+fn power_post(
+  path : String,
+  key : String,
+  done : (Int32, String) -> Unit,
+) -> Unit {
+  let req = @browser.request("POST", path)
+  if !key.is_empty() {
+    req.header("X-OpenLepus-Power", key)
+  }
+  req.send("", 4000, 256, (r, body, ok) => {
+    done(if ok { r.status() } else { 0 }, body)
+  })
+  |> ignore
+}
+
+///|
+fn bind_relay() -> Unit {
+  let mut revision = 0
+  let mut token = ""
+  fn guarded() {
+    @browser.by_id("cycle").has_attr("hidden")
+  }
+  let prompt = bind_pin()
+  letrec authorized = (key : String) => {
+    token = key
+    command_relay(false, post)
+  }
+  and post = (op : Int32) => {
+    revision += 1
+    fn failed() {
+      @browser.set_text(
+        "power-note",
+        t(
+          "Check output before retrying", "操作未确认，请先核对输出",
+        ),
+      )
+      observe_relay(-1, true)
+    }
+    power_post(["/off", "/on", "/cycle"][op], token, (status, body) => {
+      if status == 403 && guarded() && op < 2 {
+        token = ""
+        get_json("/state", 4000, data => {
+          let state = relay_state(data)
+          guard state >= 0 else { return failed() }
+          revision += 1
+          observe_relay(state, true)
+          if state != op {
+            prompt(authorized)
+          }
+        })
+        return
+      }
+      guard status == 200 else { return failed() }
+      let state = relay_state(decode_response(body))
+      guard state >= 0 else { return failed() }
+      @browser.set_text("power-note", "")
+      revision += 1
+      observe_relay(state, true)
+    })
+  }
+  @browser.on_window("pagehide", _ => token = "") |> ignore
+  @browser.by_id("toggle").listen("click", _ => {
+    if guarded() && token.is_empty() {
+      prompt(authorized)
+    } else {
+      command_relay(false, post)
+    }
+  })
+  |> ignore
+  @browser.by_id("cycle").listen("click", _ => command_relay(true, post))
+  |> ignore
+
+  // The device has one event stream. Other tabs use one read at a time.
+  fn read() {
+    let start = revision
+    get_json("/state", 3000, data => {
+      if start == revision {
+        observe_relay(relay_state(data), false)
+      }
+      @browser.timer(1500, read) |> ignore
+    })
+  }
+  let stream = @browser.Scope::new()
+  stream.keep(
+    @browser.events(
+      "/events",
+      body => {
+        revision += 1
+        observe_relay(relay_state(decode_response(body)), false)
+      },
+      () => {
+        stream.clear()
+        observe_relay(-1, false)
+        read()
+      },
+    ),
+  )
+}

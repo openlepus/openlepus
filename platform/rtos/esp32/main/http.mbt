@@ -46,7 +46,6 @@ fn decode(event : Int32, trial : Int32) -> Int32 {
   }
   let op = match (r.verb, r.target) {
     ("GET", "/") => 1
-    ("GET", "/ui.wasm") => 2
     ("GET", "/app.js") => 9
     ("GET", "/style.css") => 10
     ("GET", "/icons.svg") => 11
@@ -117,7 +116,7 @@ fn decode(event : Int32, trial : Int32) -> Int32 {
 
 ///|
 fn compressed(op : Int32) -> Bool {
-  op == 1 || op == 2 || (op >= 9 && op <= 12)
+  op == 1 || (op >= 9 && op <= 12)
 }
 
 ///|
@@ -131,7 +130,6 @@ fn respond(op : Int32, _relay : Int32) -> Unit {
   }
   let mime = match op {
     1 => "text/html; charset=utf-8"
-    2 => "application/wasm"
     9 => "text/javascript; charset=utf-8"
     10 => "text/css; charset=utf-8"
     11 => "image/svg+xml"
