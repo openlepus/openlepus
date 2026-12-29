@@ -10,6 +10,7 @@ fn local_peer(src : UInt32, ip : UInt32, mask : UInt32) -> Bool {
 ///|
 fn poll_network(output : Int32) -> Unit {
   wifi_poll(output, if profile() == 3 { 2 } else { 1 })
+  poll_resolver()
   for service in [67, 53] {
     guard @plug.permits(profile(), false, 1, service) else { continue }
     let n = wifi_read(service, buf)
@@ -36,8 +37,7 @@ fn poll_network(output : Int32) -> Unit {
         body.length(),
       )
     } else if service == 53 && port > 0 {
-      guard resolve(src, p[6:]) is Some(body) else { continue }
-      wifi_write(53, src, port, body, body.length())
+      answer_query(src, port, p[6:])
     }
   }
 }

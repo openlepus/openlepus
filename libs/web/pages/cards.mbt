@@ -92,6 +92,9 @@ fn Dashboard::content(self : Dashboard) -> View {
   if self.mode is Some(_) {
     controls.push(self.power_panel())
     controls.push(self.link_panel())
+    if self.mode is Some(Dual) {
+      details.push(self.nat_panel())
+    }
   }
   div(
     "dashboard console",

@@ -38,16 +38,6 @@ fn lease(src : UInt32, body : BytesView, seconds : UInt64) -> @dhcp.Outbound? {
 }
 
 ///|
-fn resolve(src : UInt32, body : BytesView) -> Bytes? {
-  guard src >= pool.first && src <= pool.last else { return None }
-  let reply = @dns.local_reply(body, records[:], tcp=false)
-  if reply is Some(_) {
-    answers.val += 1
-  }
-  reply
-}
-
-///|
 let answers : Ref[Int32] = Ref(0)
 
 ///|

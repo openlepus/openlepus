@@ -284,6 +284,25 @@ fn display(h : Snapshot) -> Unit {
   }
   if dual {
     @browser.set_text("hotspot", h.label("hotspot"))
+    let limit = h.number("nat_max")
+    if limit > 0.0 {
+      let tcp = h.number("nat_tcp").to_int()
+      let udp = h.number("nat_udp").to_int()
+      @browser.set_text(
+        "nat-used",
+        (tcp + udp).to_string() + " / " + limit.to_int().to_string(),
+      )
+      @browser.set_text("nat-tcp", tcp.to_string())
+      @browser.set_text("nat-udp", udp.to_string())
+      @browser.set_text(
+        "nat-evicted",
+        h.number("nat_evicted").to_int().to_string(),
+      )
+    } else {
+      for id in ["nat-used", "nat-tcp", "nat-udp", "nat-evicted"] {
+        @browser.set_text(id, "—")
+      }
+    }
   }
   if lab || dual {
     @browser.set_text(

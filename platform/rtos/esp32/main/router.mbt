@@ -126,9 +126,31 @@ fn poll_network(_output : Int32) -> Unit {
   guard n >= 29 && frame[1] == 0x45 else { return }
   let port = frame[0].to_int()
   let p = Bytes::makei(n - 1, i => frame[i + 1])
-  guard @packet.valid_udp4(p[:]) else { return }
   let src = ip_at(p, 12)
   let dst = ip_at(p, 16)
+  let permitted = @plug.permits(profile(), true, port, 0) &&
+    uplink.address is Some(wan) &&
+    (
+      (port == 1 && src >= pool.first && src <= pool.last && dst == 0xc6336402U) ||
+      (port == 2 && src == 0xc6336402U && dst == wan)
+    )
+  if p[9] == 6 {
+    // Only bare SYN and SYN-ACK frames in the isolated wire test.
+    guard permitted &&
+      p.length() == 40 &&
+      @packet.pair(p[:], 2) == 40 &&
+      @packet.pair(p[:], 6) == 0 &&
+      p[8] > 0 &&
+      p[32] == 0x50 &&
+      ((port == 1 && p[33] == 2) || (port == 2 && p[33] == 18)) &&
+      @packet.sum_words(p[:20], 0) == 65535 &&
+      @packet.sum_words(p[20:], @packet.sum_words(p[12:20], 26)) == 65535 else {
+      return
+    }
+    forward_frame(port, p, p.length())
+    return
+  }
+  guard @packet.valid_udp4(p[:]) else { return }
   let sport = @packet.pair(p[:], 20)
   let dport = @packet.pair(p[:], 22)
   let seconds = t / 1000UL
@@ -154,12 +176,7 @@ fn poll_network(_output : Int32) -> Unit {
     guard resolve(src, p[28:]) is Some(body) else { return }
     let answer = udp(dst, src, 53, sport, body)
     ignore(send_frame(1, answer, answer.length()))
-  } else if @plug.permits(profile(), true, port, 0) &&
-    uplink.address is Some(wan) &&
-    (
-      (port == 1 && src >= pool.first && src <= pool.last && dst == 0xc6336402U) ||
-      (port == 2 && src == 0xc6336402U && dst == wan)
-    ) {
+  } else if permitted {
     forward_frame(port, p, p.length())
   }
 }
