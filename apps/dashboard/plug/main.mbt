@@ -126,20 +126,24 @@ fn layout() -> Unit {
     ignore(@browser.swap_language("zh-CN", "ltr"))
   }
   preferences(t("zh", "en"))
+  let mut digits = ""
+  for i in 0..<6 {
+    let n = i + 1
+    let label = t("PIN digit \{n} of 6", "PIN 第 \{n} 位，共 6 位")
+    digits += "<input aria-label=\"\{label}\" inputmode=\"numeric\" pattern=\"[0-9]\" maxlength=\"1\" required type=\"password\" autocomplete=\"off\">"
+  }
   let relay = "<div class=\"relay\"><div><strong id=\"relay-state\">—</strong><small id=\"relay-kind\">" +
     t("Mock relay", "模拟继电器") +
     "</small></div><button id=\"cycle\" disabled>" +
     t("Cycle for 1 s", "断电 1 秒后恢复") +
-    "</button><button id=\"toggle\" disabled>—</button></div>" +
-    "<dialog id=\"unlock\" aria-labelledby=\"pin-title\"><form id=\"pin-form\"><h2 id=\"pin-title\"></h2><p>" +
-    t(
-      "Enter the 6-digit PIN to unlock power controls on this page.", "输入 6 位 PIN，本页内再次操作无需验证。",
-    ) +
-    "</p><input id=\"pin\" aria-label=\"PIN\" inputmode=\"numeric\" pattern=\"[0-9]{6}\" maxlength=\"6\" required type=\"password\" autocomplete=\"off\" autofocus>" +
+    "</button><button id=\"toggle\" role=\"switch\" aria-checked=\"false\" aria-describedby=\"relay-state relay-kind\" aria-label=\"" +
+    t("Power output", "电源输出") +
+    "\" disabled></button></div>" +
+    "<dialog id=\"unlock\" aria-labelledby=\"pin-title\"><form id=\"pin-form\"><h2 id=\"pin-title\"></h2><p id=\"pin-hint\"></p><div id=\"pin\" dir=\"ltr\">" +
+    digits +
+    "</div>" +
     "<div id=\"access\" role=\"alert\"></div><div class=\"pin-actions\"><button type=\"button\" id=\"cancel-pin\">" +
     t("Cancel", "取消") +
-    "</button><button id=\"submit-pin\">" +
-    t("Confirm", "确认") +
     "</button></div></form></dialog><small id=\"power-note\" role=\"status\"></small>"
   mount(
     section("activity", t("Power", "电源控制"), relay) +
@@ -415,49 +419,103 @@ fn display(h : Snapshot) -> Unit {
 extern "js" fn bind_relay(paint : (Int32, Int32, Int32) -> Unit) -> Unit =
   #|paint => {
   #| const el = id => document.getElementById(id)
-  #| const dlg=el('unlock'), pin=el('pin'), submit=el('submit-pin')
+  #| const dlg=el('unlock'), pins=Array.from(el('pin').children)
   #| const t=(en,cn)=>document.documentElement.lang.startsWith('zh')?cn:en
   #| const note=el('power-note'), error=el('access')
+  #| const clearPin=()=>{for(const p of pins)p.value=''}
+  #| const focusDigit=i=>{pins[i].focus();pins[i].select()}
+  #| pins.forEach((p,i)=>{
+  #|   p.onfocus=()=>p.select()
+  #|   p.oninput=()=>{
+  #|     p.value=p.value.replace(/[^0-9]/g,'')
+  #|     if(p.value && i<5)focusDigit(i+1)
+  #|     verify()
+  #|   }
+  #|   p.onkeydown=e=>{
+  #|     if(e.key==='Backspace' && !p.value && i>0){
+  #|       e.preventDefault();pins[i-1].value='';focusDigit(i-1)
+  #|     }else if(e.key==='ArrowLeft' && i>0){e.preventDefault();focusDigit(i-1)}
+  #|     else if(e.key==='ArrowRight' && i<5){e.preventDefault();focusDigit(i+1)}
+  #|   }
+  #|   p.onpaste=e=>{
+  #|     e.preventDefault()
+  #|     const text=e.clipboardData.getData('text').trim()
+  #|     if(!/^[0-9]{1,6}$/.test(text))return
+  #|     const start=text.length===6?0:i
+  #|     if(start+text.length>6)return
+  #|     for(let j=0;j<text.length;j++)pins[start+j].value=text[j]
+  #|     focusDigit(Math.min(5,start+text.length))
+  #|     verify()
+  #|   }
+  #| })
   #| let token='',pending=null,app
-  #| const locked=()=>el('cycle').hidden
+  #| const guarded=()=>el('cycle').hidden
+  #| function promptPin(){
+  #|     pending={wasOn:el('toggle').getAttribute('aria-checked')==='true'}
+  #|     for(const p of pins)p.disabled=false
+  #|     el('pin-hint').textContent=pending.wasOn?t('Enter the 6-digit PIN to turn off immediately.','输入 6 位 PIN，验证通过后立即关闭电源。'):t('Enter the 6-digit PIN to turn on immediately.','输入 6 位 PIN，验证通过后立即开启电源。')
+  #|     el('pin-title').textContent=el('toggle').title+t(' · Power control',' · 电源控制')
+  #|     dlg.showModal();focusDigit(0)
+  #| }
   #| const send=(path,value)=>fetch(path,{method:'POST',headers:value?{'X-OpenLepus-Power':value}:{},redirect:'error',signal:AbortSignal.timeout(4000)})
-  #| const forget=()=>{token='';pending=null;pin.value='';dlg.close()}
+  #| const forget=()=>{token='';pending=null;clearPin();dlg.close()}
   #| addEventListener('pagehide',forget)
   #| el('cancel-pin').onclick=()=>dlg.close()
-  #| dlg.onclose=()=>{pending=null;pin.value='';error.textContent=''}
-  #| el('pin-form').onsubmit=async e=>{
-  #|   e.preventDefault()
+  #| dlg.onclose=()=>{pending=null;clearPin();error.textContent=''}
+  #| el('pin-form').onsubmit=e=>e.preventDefault()
+  #| const apply=intent=>{
+  #|   if(!dlg.open || !intent?.key || pending!==intent)return
+  #|   dlg.close()
+  #|   if(el('toggle').disabled || intent.wasOn!==(el('toggle').getAttribute('aria-checked')==='true')){
+  #|     note.textContent=t('State changed. Check before switching.','状态已变化，请核对后重新操作。')
+  #|     return
+  #|   }
+  #|   token=intent.key
+  #|   app.command(0)
+  #| }
+  #| async function verify(){
   #|   const intent=pending
-  #|   if(!intent || submit.disabled)return
-  #|   submit.disabled=true
-  #|   error.textContent=''
+  #|   if(!intent || intent.busy || !pins.every(p=>/^[0-9]$/.test(p.value)))return
+  #|   intent.busy=true
+  #|   error.textContent=t('Verifying…','正在验证…')
   #|   try{
-  #|     const request=send('/unlock',pin.value)
-  #|     pin.value=''
+  #|     const request=send('/unlock',pins.map(p=>p.value).join(''))
+  #|     clearPin()
+  #|     for(const p of pins)p.disabled=true
   #|     const r=await request
   #|     const key=await r.text()
   #|     if(!dlg.open || pending!==intent)return
   #|     if(!r.ok || !/^[a-f0-9]{32}$/.test(key)){
   #|       error.textContent=r.status===429?t('Too many attempts. Wait 60 seconds.','尝试次数过多，请等待 60 秒。'):t('Incorrect PIN','PIN 不正确')
-  #|       pin.focus()
   #|       return
   #|     }
-  #|     token=key
-  #|     dlg.close()
-  #|     if(el('toggle').disabled || intent.state!==el('relay-state').textContent){
-  #|       note.textContent=t('State changed. Check before switching.','状态已变化，请核对后重新操作。')
-  #|       return
+  #|     intent.key=key
+  #|     apply(intent)
+  #|   }catch{
+  #|     if(pending===intent)error.textContent=t('Unable to verify','无法验证，请检查连接')
+  #|   }finally{
+  #|     if(dlg.open && pending===intent && !intent.key){
+  #|       intent.busy=false
+  #|       for(const p of pins)p.disabled=false
+  #|       focusDigit(0)
   #|     }
-  #|     app.command(0)
-  #|   }catch{error.textContent=t('Unable to verify','无法验证，请检查连接')}
-  #|   finally{submit.disabled=false}
+  #|   }
   #| }
   #| WebAssembly.instantiateStreaming(fetch('/ui.wasm'), {ui:{
   #|   paint,
   #|   async post(op) {
   #|     try {
   #|       const r=await send(['/off','/on','/cycle'][op],token)
-  #|       if(r.status===403)token=''
+  #|       if(r.status===403 && guarded() && op<2){
+  #|         token=''
+  #|         const current=await fetch('/state',{signal:AbortSignal.timeout(4000)})
+  #|         if(!current.ok)throw Error()
+  #|         const state=(await current.json()).on
+  #|         if(state!==0 && state!==1)throw Error()
+  #|         app.observe(state,1)
+  #|         if(state!==op)promptPin()
+  #|         return
+  #|       }
   #|       if(!r.ok) throw Error()
   #|       note.textContent=''
   #|       app.observe((await r.json()).on,1)
@@ -466,10 +524,8 @@ extern "js" fn bind_relay(paint : (Int32, Int32, Int32) -> Unit) -> Unit =
   #| }}).then(({instance})=>{
   #|   app=instance.exports
   #|   el('toggle').onclick=()=>{
-  #|     if(!locked() || token)return app.command(0)
-  #|     pending={state:el('relay-state').textContent}
-  #|     el('pin-title').textContent=el('toggle').textContent+t(' · Power control',' · 电源控制')
-  #|     dlg.showModal()
+  #|     if(!guarded() || token)return app.command(0)
+  #|     promptPin()
   #|   }
   #|   el('cycle').onclick=()=>app.command(1)
   #|   const feed=new EventSource('/events')
@@ -532,8 +588,18 @@ fn main {
         "stale"
       },
     )
-    @browser.set_text(
+    @browser.set_attr(
       "toggle",
+      "aria-checked",
+      if c == 1 && s == 1 {
+        "true"
+      } else {
+        "false"
+      },
+    )
+    @browser.set_attr(
+      "toggle",
+      "title",
       if c == 0 {
         "—"
       } else if s == 1 {

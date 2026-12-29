@@ -156,8 +156,11 @@ node -p "require('node:crypto').randomInt(1000000).toString().padStart(6,'0')" >
 
 Add `-DPOWER_PIN_FILE="$PWD/.local/trial.pin"` to the physical STA
 build above. Use a fresh PIN and image for each run. The first power
-command opens a dialog. Canceling leaves the output unchanged. The
-device verifies the PIN on POST /unlock. Five consecutive wrong PINs
+action or a rejected session prompts for a PIN in either direction.
+The sixth digit triggers POST /unlock. After verification, the requested action
+runs immediately if the observed state still matches. Canceling the
+dialog before verification leaves the output unchanged. Subsequent actions in
+the authorized page need no prompt. Five consecutive wrong PINs
 block new unlocks for 60 seconds. A successful unlock replaces the
 previous session with a random 128-bit token. The page holds it in
 memory only. Reloading or leaving discards the browser copy. A valid
