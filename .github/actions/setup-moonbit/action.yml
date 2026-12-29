@@ -1,9 +1,5 @@
 name: Install MoonBit
 description: Install the pinned Linux SDK and bundle the application and script targets.
-inputs:
-  browser:
-    description: Install the JS bundler and Playwright for Web builds and tests
-    default: "true"
 runs:
   using: composite
   steps:
@@ -13,7 +9,7 @@ runs:
       with:
         key: moon-sdk-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/install-moonbit.sh') }}
         path: ${{ runner.temp }}/moon-setup
-    - name: Install MoonBit 0.1.20261218 with Native, JS and Wasm
+    - name: Install the pinned MoonBit SDK with Native, JS and Wasm
       shell: bash
       env:
         SDK_HIT: ${{ steps.sdk.outputs.cache-hit }}
@@ -41,9 +37,3 @@ runs:
         path: |
           ${{ runner.temp }}/moon/registry/cache
           ${{ runner.temp }}/moon/cache/deps
-    - name: Install the pinned JS bundler and Playwright
-      if: inputs.browser == 'true'
-      shell: bash
-      run: |
-        npm ci --prefix tests/e2e --ignore-scripts --no-audit --no-fund
-        echo "$GITHUB_WORKSPACE/tests/e2e/node_modules/.bin" >> "$GITHUB_PATH"

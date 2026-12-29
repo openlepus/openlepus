@@ -50,7 +50,7 @@ moon run tools/build.mbtx -- qemu
 JOBS=6 moon run tools/build.mbtx -- kernel
 moon run tools/build.mbtx -- arm64 guest
 moon run tools/image.mbtx -- lab
-npm ci --prefix tests/e2e --ignore-scripts --no-audit --no-fund
+bash tools/install-web.sh
 ```
 
 Rebuilding the lab replaces test identities. Stop guests first and rebuild dependent firmware afterward.
@@ -91,7 +91,7 @@ moon run tools/build.mbtx -- --jobs 6 kernel bpi-r3
 moon run tools/build.mbtx -- --jobs 5 arm64 device
 moon run tools/image.mbtx -- device
 moon run tools/image.mbtx -- bpi-r3
-npm ci --prefix tests/e2e --ignore-scripts --no-audit --no-fund
+bash tools/install-web.sh
 moon run tools/e2e.mbtx -- board
 ```
 

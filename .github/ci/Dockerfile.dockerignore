@@ -1,6 +1,12 @@
 **
+!.github/
+!.github/ci/
+!.github/ci/install-image-packages.sh
 !tools/
+!tools/versions.sh
 !tools/install-moonbit.sh
+!tools/install-web.sh
+!tools/ubuntu-host.sh
 !tools/ubuntu-packages.sh
 !tools/alpine-packages.sh
 !platform/

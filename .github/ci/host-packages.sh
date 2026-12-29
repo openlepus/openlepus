@@ -5,30 +5,8 @@ cache="$RUNNER_TEMP/host-debs"
 apt=(bash .github/ci/ubuntu-apt.sh)
 if [[ $1 == plan ]]; then
   mkdir -p "$work"
-  packages=(clang-21 lld-21 llvm-21 cpio)
-  case "$PROFILE" in
-    toolchain) ;;
-    board)
-      packages+=(libatomic1 libfdt1 libglib2.0-0t64 libslirp0 zlib1g device-tree-compiler
-        gdisk e2fsprogs gzip libarchive-tools squashfs-tools u-boot-tools) ;;
-    guest)
-      packages+=(qemu-system-arm libarchive-tools squashfs-tools)
-      case "$SUITE" in
-        smoke|network|native|services|first-https|all) packages+=(tcpdump) ;;
-      esac
-      case "$SUITE" in
-        efi|all) packages+=(mtools fdisk qemu-efi-aarch64 unzip) ;;
-        rescue) packages+=(qemu-efi-aarch64 unzip) ;;
-        boot|media|media-*|install) packages+=(fdisk qemu-efi-aarch64 unzip) ;;
-      esac
-      case "$SUITE" in
-        boot|media|media-*|install|all|rescue)
-          packages+=(bison flex libssl-dev device-tree-compiler) ;;
-      esac
-      ;;
-    *) exit 1 ;;
-  esac
-  printf '%s\n' "${packages[@]}" > "$work/packages"
+  bash tools/ubuntu-host.sh "$PROFILE" > "$work/packages"
+  mapfile -t packages < "$work/packages"
   "${apt[@]}" update -qq
   # Resolve against signed metadata before restoring any bytes.
   "${apt[@]}" --print-uris -o Acquire::ForceHash=sha256 install -y --no-install-recommends "${packages[@]}" |

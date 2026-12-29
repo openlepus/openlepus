@@ -48,7 +48,7 @@ env:
 
 jobs:
   plan:
-    runs-on: ubuntu-26.04
+    runs-on: &runner ubuntu-26.04
     timeout-minutes: 5
     outputs:
       mode: ${{ steps.plan.outputs.full_trials == 'true' && 'full' || steps.plan.outputs.mode }}
@@ -85,12 +85,12 @@ jobs:
   rescue:
     needs: plan
     if: needs.plan.outputs.rescue == 'true' && !inputs.bpi_r3_rescue
-    runs-on: ubuntu-26.04
+    runs-on: *runner
     timeout-minutes: 45
     env:
       SUITE: rescue
       MODE: ${{ needs.plan.outputs.mode }}
-      OPENLEPUS_RESCUE_FIRMWARE: /usr/share/AAVMF/AAVMF_CODE.fd
+      OPENLEPUS_RESCUE_FIRMWARE: &rescue-firmware /usr/share/AAVMF/AAVMF_CODE.fd
     defaults:
       run:
         shell: bash
@@ -100,8 +100,9 @@ jobs:
         name: Prepare build tools for this suite
         uses: ./.github/actions/host-packages
         with:
-          profile: guest
+          profile: guest-${{ env.SUITE }}
       - uses: ./.github/actions/setup-moonbit
+      - uses: ./.github/actions/setup-web
       - uses: ./.github/actions/arm64-inputs
         with:
           profile: efi
@@ -141,7 +142,7 @@ jobs:
 
   kernel:
     if: ${{ !inputs.bpi_r3_rescue }}
-    runs-on: ubuntu-26.04
+    runs-on: *runner
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -151,44 +152,26 @@ jobs:
         with:
           profile: toolchain
       - &toolchain
-        name: Prepare the shared Linux toolchain
+        name: Fingerprint Linux build inputs
         id: tools
         if: ${{ !inputs.clean_kernel }}
-        run: &fingerprint |
-          digest=$(dpkg-query -W clang-21 lld-21 llvm-21 libc6 | sha256sum)
-          echo "digest=${digest%% *}" >> "$GITHUB_OUTPUT"
-      - &recipes
-        name: Fingerprint shared and target-specific build inputs
-        id: recipes
-        shell: bash
-        run: |
-          # Reject missing or reordered boundaries instead of reusing a partial key.
-          sections=$(awk '/^\/\/ CI: / { if (NF != 3) exit 1; print $3 }' tools/build.mbtx | paste -sd' ')
-          [[ "$sections" == 'qemu kernel arm64 filogic-kernel board shared tests' ]]
-          for target in kernel arm64 filogic-kernel; do
-            digest=$(awk -v target="$target" '/^\/\/ CI: / { section=$3 }
-              !section || section=="shared" || section==target ||
-              (target=="filogic-kernel" && section=="kernel")' tools/build.mbtx | sha256sum)
-            echo "$target=${digest%% *}" >> "$GITHUB_OUTPUT"
-          done
+        run: &virt-inputs bash .github/ci/build-inputs.sh virt >> "$GITHUB_OUTPUT"
       - name: Share the exact kernel outputs across suites
         if: steps.tools.outputs.digest != ''
         id: kernel
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          key: &kernel-key linux-virt-v2-ubuntu26-${{ runner.arch }}-${{ steps.tools.outputs.digest }}-${{ steps.recipes.outputs.kernel }}-${{ hashFiles('platform/boards/virt/linux.config') }}
+          key: &kernel-key linux-virt-v2-${{ steps.tools.outputs.ubuntu }}-${{ runner.arch }}-${{ steps.tools.outputs.digest }}-${{ steps.tools.outputs.kernel }}-${{ hashFiles('platform/boards/virt/linux.config') }}
           path: &kernel-path |
             ${{ env.OPENLEPUS_BUILD_DIR }}/kernel/out/arch/arm64/boot/Image
             ${{ env.OPENLEPUS_BUILD_DIR }}/kernel/out/usr/gen_init_cpio
             ${{ env.OPENLEPUS_BUILD_DIR }}/kernel/out/.config
       - uses: ./.github/actions/setup-moonbit
-        with:
-          browser: "false"
         if: steps.tools.outputs.digest != '' && steps.kernel.outputs.cache-hit != 'true'
       - name: Build Linux once before starting independent suites
         if: steps.tools.outputs.digest != '' && steps.kernel.outputs.cache-hit != 'true'
         run: &build-kernel |
-          bash .github/ci/ubuntu-apt.sh install -y --no-install-recommends bc bison flex libelf-dev libssl-dev
+          bash .github/ci/ubuntu-apt.sh add kernel
           JOBS=$(nproc) moon run tools/build.mbtx -- kernel
           echo "Linux build including source preparation took ${SECONDS}s." >> "$GITHUB_STEP_SUMMARY"
       - name: Verify kernel outputs before sharing them
@@ -203,7 +186,7 @@ jobs:
           echo "Kernel cache $CACHE_RESULT" | tee -a "$GITHUB_STEP_SUMMARY"
 
   userspace:
-    runs-on: ubuntu-26.04
+    runs-on: *runner
     timeout-minutes: 20
     outputs:
       userspace: ${{ steps.sources.outputs.native }}
@@ -213,7 +196,6 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - *llvm-packages
       - *toolchain
-      - *recipes
       # Share public package inputs, programs and pages before provisioning.
       # Never cache a generated image, credentials or a provisioned disk.
       - &alpine-packages
@@ -226,7 +208,7 @@ jobs:
         shell: bash
         run: |
           bash .github/ci/test-userspace-inputs.sh
-          prefix="userspace-v4-ubuntu26-$RUNNER_ARCH-${{ steps.tools.outputs.digest }}-${{ steps.recipes.outputs.arm64 }}"
+          prefix="userspace-v4-${{ steps.tools.outputs.ubuntu }}-$RUNNER_ARCH-${{ steps.tools.outputs.digest }}-${{ steps.tools.outputs.arm64 }}"
           bash .github/ci/userspace-inputs.sh | sed "s/=/=$prefix-/" >> "$GITHUB_OUTPUT"
       - name: Reuse ARM64 programs
         id: userspace
@@ -268,7 +250,9 @@ jobs:
             ${{ env.OPENLEPUS_BUILD_DIR }}/pages/device.list
             ${{ env.OPENLEPUS_BUILD_DIR }}/pages/tf.list
       - uses: ./.github/actions/setup-moonbit
-        if: steps.tools.outputs.digest != '' && (steps.userspace.outputs.cache-hit != 'true' || steps.web.outputs.cache-hit != 'true')
+        if: &build-userspace steps.tools.outputs.digest != '' && (steps.userspace.outputs.cache-hit != 'true' || steps.web.outputs.cache-hit != 'true')
+      - uses: ./.github/actions/setup-web
+        if: *build-userspace
       - uses: ./.github/actions/arm64-inputs
         if: steps.sources.outputs.native != '' && steps.userspace.outputs.cache-hit != 'true'
         with:
@@ -289,45 +273,37 @@ jobs:
       PREPARE_ONLY: 'true'
     needs: plan
     if: needs.plan.outputs.board == 'true'
-    runs-on: ubuntu-26.04
+    runs-on: *runner
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-      - *recipes
       - &board-packages
         uses: ./.github/actions/host-packages
         with:
           profile: board
       - &board-tools
-        name: Identify the board toolchain
+        name: Fingerprint board build inputs
         id: tools
-        run: |
-          packages=$(dpkg-query -W clang-21 lld-21 llvm-21 libc6)
-          digest=$(echo "$packages" | sha256sum)
-          kernel=$({ echo "$packages"; dpkg-query -W device-tree-compiler; } | sha256sum)
-          echo "digest=${digest%% *}" >> "$GITHUB_OUTPUT"
-          echo "kernel=${kernel%% *}" >> "$GITHUB_OUTPUT"
+        run: bash .github/ci/build-inputs.sh board >> "$GITHUB_OUTPUT"
       - &board-cache
         name: Restore only the BPI-R3 kernel and SD boot artifacts
         if: ${{ !inputs.clean_kernel }}
         id: kernel
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          key: linux-bpi-r3-v1-ubuntu26-${{ runner.arch }}-${{ steps.tools.outputs.kernel }}-${{ steps.recipes.outputs.filogic-kernel }}-${{ hashFiles('platform/boards/bpi-r3/linux.config') }}
+          key: linux-bpi-r3-v1-${{ steps.tools.outputs.ubuntu }}-${{ runner.arch }}-${{ steps.tools.outputs.board }}-${{ steps.tools.outputs.filogic-kernel }}-${{ hashFiles('platform/boards/bpi-r3/linux.config') }}
           path: |
             ${{ env.OPENLEPUS_BUILD_DIR }}/bpi-r3/kernel/out/arch/arm64/boot/Image
             ${{ env.OPENLEPUS_BUILD_DIR }}/bpi-r3/kernel/out/arch/arm64/boot/dts/mediatek/mt7986a-bananapi-bpi-r3-sd.dtb
             ${{ env.OPENLEPUS_BUILD_DIR }}/bpi-r3/kernel/out/usr/gen_init_cpio
             ${{ env.OPENLEPUS_BUILD_DIR }}/bpi-r3/kernel/out/.config
       - uses: ./.github/actions/setup-moonbit
-        with:
-          browser: "false"
         if: steps.kernel.outputs.cache-hit != 'true' && !inputs.clean_kernel
       - &board-build
         name: Compile the BPI-R3 kernel on a cache miss or a clean run
         if: steps.kernel.outputs.cache-hit != 'true' && (!inputs.clean_kernel || env.PREPARE_ONLY != 'true')
         run: |
-          bash .github/ci/ubuntu-apt.sh install -y --no-install-recommends bc bison flex libelf-dev libssl-dev
+          bash .github/ci/ubuntu-apt.sh add kernel
           JOBS=$(nproc) moon run tools/build.mbtx -- kernel bpi-r3
       - &board-verify
         name: Verify the ARM64 Image and BPI-R3 SD tree
@@ -359,11 +335,10 @@ jobs:
     env:
       ARM64_TARGET: device
       E2E_PROFILE: bpi-r3-${{ matrix.profile }}
-    runs-on: ubuntu-26.04
+    runs-on: *runner
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-      - *recipes
       - *board-packages
       - *board-tools
       - name: Cache the BPI-R3 release archive
@@ -374,6 +349,7 @@ jobs:
           path: ${{ env.OPENLEPUS_BUILD_DIR }}/bpi-r3/qemu/openlepus-emulator-v*-linux-x86_64.tar.gz
       - *board-cache
       - uses: ./.github/actions/setup-moonbit
+      - uses: ./.github/actions/setup-web
       - uses: ./.github/actions/arm64-inputs
         if: matrix.profile != 'hardware'
         with:
@@ -481,59 +457,7 @@ jobs:
       - name: Install from the browser on an isolated MT7986 LAN
         if: matrix.profile != 'hardware'
         timeout-minutes: 15
-        run: |
-          umask 077
-          bash .github/ci/ubuntu-apt.sh install -y --no-install-recommends busybox-static libnss3-tools iproute2
-          # Extract the mDNS client without installing or starting a host service.
-          mkdir "$RUNNER_TEMP/mdns"
-          (
-            cd "$RUNNER_TEMP/mdns"
-            apt-get download libnss-mdns avahi-daemon libavahi-core7 libavahi-common3 libdaemon0
-            for package in *.deb; do dpkg-deb -x "$package" .; done
-          )
-          moon run tools/showcase.mbtx -- prepare
-          moon run tools/showcase.mbtx -- qemu
-          moon -C tests/e2e/browser build compact --target js --deny-warn
-          # Only the disposable network and mount namespaces see this resolver.
-          # The browser, emulator and MoonBit client run as the runner user.
-          parent=$(readlink /proc/self/ns/net)
-          for scenario in exercise fault retry fallback; do
-            locale=en
-            if [[ "$scenario" == retry ]]; then locale=zh-CN; fi
-            sudo unshare --mount --net --fork --kill-child bash -euc '
-              mount -t tmpfs tmpfs /run
-              install -d -o "$1" -g "$2" /run/avahi-daemon
-              # Avahi checks the owner of its socket directory by account name.
-              # Map it to the unprivileged runner only in this private mount namespace.
-              sed "/^avahi:/d" /etc/passwd > /run/passwd
-              echo "avahi:x:$1:$2:mDNS client:/run/avahi-daemon:/usr/sbin/nologin" >> /run/passwd
-              sed "/^avahi:/d" /etc/group > /run/group
-              echo "avahi:x:$2:" >> /run/group
-              # sudo can inherit the private build umask. Only the resolver
-              # configuration and account maps are public inside the lab.
-              chmod 0644 /run/passwd /run/group
-              mount --bind /run/passwd /etc/passwd
-              mount --bind /run/group /etc/group
-              printf "[server]\nuse-ipv6=no\nenable-dbus=no\nallow-interfaces=lab0\n[publish]\ndisable-publishing=yes\n" >/run/avahi.conf
-              sed "s/^hosts:.*/hosts: files mdns4/" /etc/nsswitch.conf > /run/nsswitch.conf
-              chmod 0644 /run/avahi.conf /run/nsswitch.conf
-              mount --bind /run/nsswitch.conf /etc/nsswitch.conf
-              libs="$8/usr/lib/x86_64-linux-gnu"
-              setpriv --reuid="$1" --regid="$2" --clear-groups env LD_LIBRARY_PATH="$libs" \
-                "$8/usr/sbin/avahi-daemon" --no-drop-root --no-chroot --no-rlimits -f /run/avahi.conf >/run/mdns.log 2>&1 &
-              resolver=$!
-              trap "kill $resolver || true" EXIT
-              for i in {1..50}; do
-                kill -0 "$resolver" || { head -1 /run/mdns.log; exit 1; }
-                if test -S /run/avahi-daemon/socket; then break; fi
-                sleep 0.1
-              done
-              test -S /run/avahi-daemon/socket
-              setpriv --reuid="$1" --regid="$2" --clear-groups --inh-caps=+net_admin,+net_raw --ambient-caps=+net_admin,+net_raw \
-                env LD_LIBRARY_PATH="$libs" HOME="$3" PATH="$4" MOON_HOME="$5" OPENLEPUS_BUILD_DIR="$6" OPENLEPUS_PARENT_NET="$7" \
-                OPENLEPUS_LOCALE="${10}" moon run tools/showcase.mbtx -- "$9"
-            ' lab "$(id -u)" "$(id -g)" "$HOME" "$PATH" "$MOON_HOME" "$OPENLEPUS_BUILD_DIR" "$parent" "$RUNNER_TEMP/mdns" "$scenario" "$locale"
-          done
+        run: bash .github/ci/board-showcase.sh
       - name: Restore the independent client kernel
         if: matrix.profile != 'hardware' && !inputs.clean_kernel
         id: peer-kernel
@@ -548,7 +472,6 @@ jobs:
         if: matrix.profile != 'hardware'
         run: |
           umask 077
-          bash .github/ci/ubuntu-apt.sh install -y --no-install-recommends qemu-system-arm
           peer="$OPENLEPUS_BUILD_DIR/peer"
           mkdir -p "$peer/packages"
           bash tools/alpine-packages.sh "$peer" "$peer/packages" busybox musl
@@ -574,8 +497,8 @@ jobs:
       ARM64_TARGET: guest-files
       SUITE: ${{ matrix.suite }}
       MODE: ${{ needs.plan.outputs.mode }}
-      OPENLEPUS_RESCUE_FIRMWARE: /usr/share/AAVMF/AAVMF_CODE.fd
-    runs-on: ubuntu-26.04
+      OPENLEPUS_RESCUE_FIRMWARE: *rescue-firmware
+    runs-on: *runner
     # A clean build runs every Linux suite in sequence without the kernel cache.
     timeout-minutes: ${{ matrix.suite == 'all' && 180 || 45 }}
     defaults:
@@ -585,11 +508,11 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - *guest-tools
       - uses: ./.github/actions/setup-moonbit
+      - uses: ./.github/actions/setup-web
       - *qemu
-      - name: Fingerprint the kernel toolchain
+      - name: Fingerprint Linux build inputs
         id: tools
-        run: *fingerprint
-      - *recipes
+        run: *virt-inputs
       - name: Restore exact kernel outputs
         id: kernel
         if: ${{ !inputs.clean_kernel }}
@@ -685,7 +608,7 @@ jobs:
         run: |
           moon run tools/image.mbtx -- factory --direct --lab-reference
           moon run tools/image.mbtx -- update test-2 --direct --lab-reference
-          export OPENLEPUS_EFI=/usr/share/AAVMF/AAVMF_CODE.fd OPENLEPUS_DIRECT_EFI="$OPENLEPUS_BUILD_DIR/direct.efi" PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH"
+          export OPENLEPUS_EFI="$OPENLEPUS_RESCUE_FIRMWARE" OPENLEPUS_DIRECT_EFI="$OPENLEPUS_BUILD_DIR/direct.efi" PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH"
           OPENLEPUS_LAB_REFERENCE=1 OPENLEPUS_UPDATE=1 OPENLEPUS_RECOVERY=1 moon run tools/e2e.mbtx -- lab-reference
       - name: Check offline EFI installation and repair on disposable media
         if: startsWith(matrix.suite, 'media') || matrix.suite == 'all'
@@ -713,7 +636,7 @@ jobs:
         run: |
           moon run tools/image.mbtx -- update test-2 --direct --pad-test
           moon run tools/run.mbtx -- probe recovery
-          export OPENLEPUS_EFI=/usr/share/AAVMF/AAVMF_CODE.fd OPENLEPUS_DIRECT_EFI="$OPENLEPUS_BUILD_DIR/recovery.efi" PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH"
+          export OPENLEPUS_EFI="$OPENLEPUS_RESCUE_FIRMWARE" OPENLEPUS_DIRECT_EFI="$OPENLEPUS_BUILD_DIR/recovery.efi" PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH"
           OPENLEPUS_RESCUE_DEDICATED=1 moon run tools/e2e.mbtx -- dedicated-rescue
           OPENLEPUS_BROWSER_INSTALL=1 OPENLEPUS_UPDATE=1 moon run tools/e2e.mbtx -- firmware
       - *e2e-evidence

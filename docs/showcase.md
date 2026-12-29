@@ -75,7 +75,7 @@ Run `showcase_lab manual` in the same shell. Allow up to 15 minutes including bo
 Install browser dependencies before entering the namespace. The automated client selects the same file, confirms the disk write and checks the dashboard in Chrome. No display or interactive confirmation is required.
 
 ```sh
-npm ci --prefix tests/e2e --ignore-scripts --no-audit --no-fund
+bash tools/install-web.sh
 moon -C tests/e2e/browser build compact --target js --deny-warn
 showcase_lab exercise
 ```

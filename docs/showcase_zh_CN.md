@@ -75,7 +75,7 @@ showcase_lab() (
 进入隔离网络前安装浏览器依赖。自动客户端会在 Chrome 中选择同一个包、确认写盘并检查管理页，无需显示器或人工确认。
 
 ```sh
-npm ci --prefix tests/e2e --ignore-scripts --no-audit --no-fund
+bash tools/install-web.sh
 moon -C tests/e2e/browser build compact --target js --deny-warn
 showcase_lab exercise
 ```

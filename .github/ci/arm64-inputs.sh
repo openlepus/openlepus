@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+set -euo pipefail
+source tools/versions.sh
+if [[ "$HIT" != true ]] || ! (cd "$STORE" && sha256sum --check --status SHA256SUMS); then
+  if [[ -e "$STORE" ]]; then mv "$STORE" "$(mktemp -d)/incomplete"; fi
+  if [[ "$PROFILE" == alpine ]]; then
+    mkdir -p "$STORE/files/"{root,apk}
+    mapfile -t packages < platform/linux/lab.packages
+    # Avoid pulling the image for every target. Retry transport failures
+    # before invoking the unchanged, signature-checking package recipe.
+    image="alpine:$ALPINE_VERSION"
+    if ! docker image inspect "$image" >/dev/null 2>&1; then
+      docker pull "$image" || docker pull "$image"
+    fi
+    bash tools/alpine-packages.sh "$STORE/files/root" "$STORE/files/apk" "${packages[@]}"
+  else
+    bash tools/ubuntu-packages.sh "$PROFILE" "$STORE/files"
+  fi
+  (cd "$STORE" && find files -type f -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+  HIT=false
+fi
+case "$PROFILE" in
+  alpine)
+    while read -r package; do
+      test -s "$STORE/files/apk/$package.apk"
+    done < platform/linux/lab.packages
+    test -d "$STORE/files/root/usr"
+    echo "OPENLEPUS_ALPINE_STORE=$STORE/files" >> "$GITHUB_ENV" ;;
+  sysroot)
+    test -s "$STORE/files/libclang_rt.builtins-aarch64.a"
+    test -s "$STORE/files/usr/lib/aarch64-linux-musl/libc.a"
+    echo "OPENLEPUS_ARM64_SYSROOT=$STORE/files" >> "$GITHUB_ENV" ;;
+  efi)
+    test -s "$STORE/files/usr/include/efi/efi.h"
+    echo "OPENLEPUS_EFI_HEADERS=$STORE/files" >> "$GITHUB_ENV" ;;
+  *) exit 2 ;;
+esac
+echo "ARM64 $PROFILE cache hit: $HIT" >> "$GITHUB_STEP_SUMMARY"

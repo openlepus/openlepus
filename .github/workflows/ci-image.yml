@@ -6,6 +6,9 @@ on:
       - '.github/ci/Dockerfile'
       - '.github/ci/Dockerfile.dockerignore'
       - .github/ci/build-images.sh
+      - .github/ci/run-images.sh
+      - .github/ci/install-image-packages.sh
+      - tools/versions.sh
       - tests/e2e/package.json
       - tests/e2e/package-lock.json
       - '.github/ci/image-check.sh'
@@ -16,6 +19,8 @@ on:
       - 'tools/build.mbtx'
       - '.github/workflows/ci-image.yml'
       - 'tools/install-moonbit.sh'
+      - 'tools/install-web.sh'
+      - 'tools/ubuntu-host.sh'
   push:
     branches: [main]
     paths: *inputs
@@ -26,7 +31,7 @@ permissions:
 
 jobs:
   images:
-    runs-on: ubuntu-26.04
+    runs-on: &runner ubuntu-26.04
     timeout-minutes: 35
     outputs:
       key: ${{ steps.recipe.outputs.key }}
@@ -41,24 +46,26 @@ jobs:
         id: cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ${{ runner.temp }}/ci-images.tar
+          path: &archive ${{ runner.temp }}/ci-images.tar
           key: ${{ steps.recipe.outputs.key }}
           lookup-only: true
       - name: Build once and export shared layers once
         if: steps.cache.outputs.cache-hit != 'true'
+        env:
+          ARCHIVE: *archive
         run: |
           bash .github/ci/build-images.sh
-          docker save -o "$RUNNER_TEMP/ci-images.tar" openlepus-ci:build openlepus-ci:browser
+          docker save -o "$ARCHIVE" openlepus-ci:build openlepus-ci:browser
       - name: Share only the tool images
         if: steps.cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ${{ runner.temp }}/ci-images.tar
+          path: *archive
           key: ${{ steps.recipe.outputs.key }}
 
   verify:
     needs: images
-    runs-on: ubuntu-26.04
+    runs-on: *runner
     timeout-minutes: 90
     strategy:
       fail-fast: false
@@ -70,22 +77,15 @@ jobs:
         id: cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ${{ runner.temp }}/ci-images.tar
+          path: *archive
           key: ${{ needs.images.outputs.key }}
       - name: Load images or rebuild after cache eviction
         env:
+          ARCHIVE: *archive
           HIT: ${{ steps.cache.outputs.cache-hit }}
         run: |
-          if [[ "$HIT" != true ]] || ! docker load -i "$RUNNER_TEMP/ci-images.tar"; then
+          if [[ "$HIT" != true ]] || ! docker load -i "$ARCHIVE"; then
             bash .github/ci/build-images.sh
           fi
-      - name: Compile and package without Chrome
-        run: |
-          docker run --rm --init \
-            --volume "$GITHUB_WORKSPACE:/workspace" --workdir /workspace \
-            openlepus-ci:build bash .github/ci/${{ matrix.suite }}.sh build
-      - name: Exercise the same workspace with Chrome
-        run: |
-          docker run --rm --init --shm-size 1g \
-            --volume "$GITHUB_WORKSPACE:/workspace" --workdir /workspace \
-            openlepus-ci:browser bash .github/ci/${{ matrix.suite }}.sh browser
+      - name: Build without Chrome and test the same workspace in the browser image
+        run: bash .github/ci/run-images.sh "${{ matrix.suite }}"
