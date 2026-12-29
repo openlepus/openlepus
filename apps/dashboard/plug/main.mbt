@@ -262,14 +262,18 @@ fn display(h : Snapshot) -> Unit {
       },
     )
     @browser.set_text("wan-flow", flow(if lab { 2 } else { 0 }))
-    @browser.set_text(
-      "client",
-      if up {
-        t("Bound", "已获取地址")
-      } else {
-        t("Waiting", "等待租约")
-      },
-    )
+    if sta {
+      display_station(h, up)
+    } else {
+      @browser.set_text(
+        "client",
+        if up {
+          t("Bound", "已获取地址")
+        } else {
+          t("Waiting", "等待租约")
+        },
+      )
+    }
   }
   if lab {
     @browser.set_text("lan-link", t("Virtual", "虚拟链路"))

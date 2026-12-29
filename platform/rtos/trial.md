@@ -295,3 +295,25 @@ profile. SETUP shows AP traffic, STA shows the uplink and the router
 fixture includes both ports. The browser keeps at most 61 electrical
 samples over 60 seconds. Switching languages preserves the page session.
 A second tab can read relay state without reserving another event stream.
+
+## Station discovery and metering
+
+The unconfirmed C2 station image (663,872 bytes, static D/IRAM 97,080
+bytes) joined an existing Wi-Fi network. Three multicast queries resolved
+`plug.local`. A client loaded the compressed dashboard at the resolved
+address with the hostname in the Host header. The workstation browser
+used the address directly because local multicast resolution was disabled.
+The unloaded relay switched and the meter reported zero power at rest.
+
+The 8-bit heap held 161,872 bytes with 90,192 bytes free at ready. Across
+216 samples from seconds 60 through 299, median free space was 78,660
+bytes and the median largest block was 73,728 bytes. The low since ready
+was 62,236 bytes. Factory recovery was reachable 308 seconds after upload.
+The restored boot, recovery and application images matched their backups.
+
+The subsequent station dashboard reads the current AP and DHCP client
+state. The remaining lease is an estimate from the stack's lease timer.
+The revised C2 image uses 666,000 bytes and 97,400 bytes of static D/IRAM.
+The QEMU OpenETH client obtained a 24-hour lease. Missing radio readings
+remain blank (—). Live radio fields and heap for this revision still need
+a physical trial. SETUP and STA remain separate builds.

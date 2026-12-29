@@ -276,7 +276,7 @@ fn Dashboard::view(self : Dashboard) -> View {
       el(Title, [
         Text(
           if self.router {
-            lang.text(NetworkOverview) + " · OpenLepus Router"
+            self.overview_title() + " · OpenLepus Router"
           } else {
             lang.text(PageTitle)
           },
@@ -361,16 +361,7 @@ pub fn plug_assets(mode~ : PlugMode = Lab) -> (String, String) {
       tf: false,
       scope: "ESP32",
       cards: match mode {
-        Station =>
-          [
-            Throughput,
-            Interface(Wan),
-            Device,
-            Memory,
-            Diagnostics,
-            Dns,
-            Clients,
-          ]
+        Station => [Throughput, Interface(Wan), Device, Memory, Dns, Clients]
         Setup => [Throughput, Device, Memory, Diagnostics, Dns, Clients]
         Lab =>
           [
