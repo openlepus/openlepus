@@ -337,7 +337,7 @@ fn dashboard_stylesheet(styles : StyleRegistry) -> String {
     #|.allocation{margin-inline:0px;gap:6%}
     #|}
     #|@media (max-width:800px){.wrap{width:calc(100% - 24px)}
-    #|header .wrap{min-height:52px}
+    #|header .wrap{min-height:52px;flex-wrap:wrap;gap:4px 8px}
     #|.brand{font-size:18px;gap:6px}
     #|.brand img{width:29px;height:29px}
     #|.heading>.ui-split-row{min-height:50px;gap:1px 8px}
@@ -397,7 +397,9 @@ fn dashboard_stylesheet(styles : StyleRegistry) -> String {
     #|@media (max-width:420px){*:lang(en) .ui-port .ui-split-row{flex-direction:column;align-items:flex-start}
     #|}
     #|@media (max-width:374px){.ui-port .ui-split-row{flex-direction:column;align-items:flex-start}
-    #|.brand{font-size:16px}
+    #|.brand{font-size:15px;gap:4px;line-height:1.1}
+    #|.brand-product{display:block}
+    #|header .ui-actions{gap:2px}
     #|h1{font-size:18px}
     #|.ui-form-grid{grid-template-columns:minmax(0,1fr)}
     #|.segments button{padding:0px 5px}
