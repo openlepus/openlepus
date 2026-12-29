@@ -59,3 +59,17 @@ pub fn trial_confirmed(
 } {
   state == 2 && accepted && selected && persisted
 }
+
+///|
+/// Only direct, authenticated writes can reach the guarded output.
+pub fn power_allowed(
+  state : Int32,
+  op : Int32,
+  authenticated : Bool,
+) -> Bool where {
+  proof_ensure: ok => {
+    ok == (state == 2 && authenticated && (op == 5 || op == 6))
+  },
+} {
+  state == 2 && authenticated && (op == 5 || op == 6)
+}

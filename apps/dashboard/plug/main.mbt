@@ -126,11 +126,14 @@ fn layout() -> Unit {
     ignore(@browser.swap_language("zh-CN", "ltr"))
   }
   preferences(t("zh", "en"))
-  let relay = "<div class=\"relay\"><span>" +
+  let relay = "<div class=\"relay\"><span id=\"relay-kind\">" +
     t("Mock relay", "模拟继电器") +
     "</span><button id=\"cycle\" disabled>" +
     t("Cycle for 1 s", "断电 1 秒后恢复") +
-    "</button><button id=\"toggle\" disabled>—</button></div>"
+    "</button><button id=\"toggle\" disabled>—</button></div>" +
+    "<div id=\"unlock\" style=\"display:none\"><input id=\"tickets\" type=\"password\" autocomplete=\"off\" placeholder=\"" +
+    t("Paste trial key", "粘贴试运行密钥") +
+    "\"><span id=\"access\" role=\"status\"></span></div>"
   mount(
     section("activity", t("Power", "电源控制"), relay) +
     section(
@@ -172,8 +175,8 @@ fn layout() -> Unit {
     t("Processor", "处理器"),
     row("Flash", "flash") + row("ESP-IDF", "idf"),
     t(
-      "STA counts this device only. Lab links exclude management traffic. The relay is simulated.",
-      "STA 仅统计本机收发。实验链路不含管理流量。继电器为模拟设备。",
+      "STA counts this device only. Lab links exclude management traffic. Check the relay type before switching.",
+      "STA 仅统计本机收发。实验链路不含管理流量。操作前请核对继电器类型。",
     ),
     t(
       "Rates use successive byte counters. Pause to inspect up to 60 seconds of samples.",
@@ -201,6 +204,18 @@ fn pad(n : Int32) -> String {
 
 ///|
 fn display(h : Snapshot) -> Unit {
+  if h.number("guarded") == 1.0 {
+    @browser.set_text(
+      "relay-kind",
+      if h.guest() {
+        t("Mock relay", "模拟继电器")
+      } else {
+        t("Live output · GPIO6", "真实输出 · GPIO6")
+      },
+    )
+    @browser.set_attr("cycle", "style", "display:none")
+    @browser.set_attr("unlock", "style", "display:block")
+  }
   let sta = h.number("profile") == 0.0
   let setup = h.number("profile") == 1.0
   let lab = !sta && !setup
@@ -394,11 +409,31 @@ fn display(h : Snapshot) -> Unit {
 extern "js" fn bind_relay(paint : (Int32, Int32, Int32) -> Unit) -> Unit =
   #|paint => {
   #| const el = id => document.getElementById(id)
+  #| const input=el('tickets'), status=el('access')
+  #| const msg=(en,cn)=>status.textContent=document.documentElement.lang.startsWith('zh')?cn:en
+  #| let codes=[[],[]]
+  #| input.oninput=()=>{
+  #|   const key=input.value.trim()
+  #|   if(!/^[0-9a-f]{1024}$/.test(key))return msg('Paste the entire key','请粘贴完整密钥')
+  #|   input.value=''
+  #|   codes=[[],[]]
+  #|   key.match(/.{32}/g).forEach((v,i)=>codes[i%2].push(v))
+  #|   msg('Key loaded · checked on use','密钥已载入，操作时验证')
+  #| }
   #| WebAssembly.instantiateStreaming(fetch('/ui.wasm'), {ui:{
   #|   paint,
   #|   async post(op) {
   #|     try {
-  #|       const r=await fetch(['/off','/on','/cycle'][op],{method:'POST'})
+  #|       const headers={}
+  #|       if(el('unlock').style.display==='block'){
+  #|         if(op===1 && !codes[0].length){input.focus();msg('Load key before switching on','开启前请载入密钥');throw Error()}
+  #|         const code=codes[op]?.shift()
+  #|         if(!code){input.focus();msg('Trial key required','请先粘贴试运行密钥');throw Error()}
+  #|         headers['X-OpenLepus-Power']=code
+  #|       }
+  #|       const r=await fetch(['/off','/on','/cycle'][op],{method:'POST',headers,redirect:'error',signal:AbortSignal.timeout(4000)})
+  #|       if(r.status===403)msg('Invalid or spent ticket','操作码错误或已使用')
+  #|       if(r.ok)status.textContent=''
   #|       if(!r.ok) throw Error()
   #|       app.observe((await r.json()).on,1)
   #|     } catch {app.observe(-1,1)}

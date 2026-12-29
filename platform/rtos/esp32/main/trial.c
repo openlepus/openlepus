@@ -1,3 +1,4 @@
+#include "power.h"
 #include "esp_flash.h"
 #include "esp_ota_ops.h"
 #include "esp_random.h"
@@ -93,6 +94,9 @@ int trial_verify(void) {
 }
 
 int trial_receipt(void) {
+#ifdef POWER_TRIAL
+  return 0;
+#endif
   nvs_handle_t h;
   if (nvs_flash_init() != ESP_OK ||
       nvs_open("ol_trial", NVS_READONLY, &h) != ESP_OK)
@@ -113,6 +117,9 @@ static bool recover(void) {
 }
 
 static void expire(void *arg) {
+#ifdef POWER_TRIAL
+  power_stop();
+#endif
   puts("TRIAL expired");
   esp_restart();
 }
@@ -132,7 +139,7 @@ int trial_arm(void) {
 
 int64_t trial_elapsed(void) { return esp_timer_get_time() - start; }
 int trial_nonce(void) {
-#ifdef TRIAL_SAVED_STA
+#if defined(TRIAL_SAVED_STA) || defined(POWER_TRIAL)
   // This profile always returns to factory, even on a shared LAN.
   return 0;
 #else

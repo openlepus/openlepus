@@ -1,4 +1,11 @@
 ///|
+extern "C" fn guarded_power() -> Int32 = "guarded_power"
+
+///|
+#borrow(ticket)
+extern "C" fn spend_ticket(op : Int32, ticket : Bytes) -> Int32 = "spend_ticket"
+
+///|
 #borrow(buf)
 extern "C" fn copy_request(buf : Bytes) -> Unit = "copy_request"
 
@@ -56,6 +63,21 @@ fn decode(event : Int32, trial : Int32) -> Int32 {
     }
     _ => 404
   }
+  if op >= 5 && op <= 7 && guarded_power() == 1 {
+    let mut ticket = b""
+    for field in r.fields {
+      if field.name == b"x-openlepus-power" {
+        if ticket.length() != 0 || field.value.length() != 32 {
+          return 403
+        }
+        ticket = field.value
+      }
+    }
+    let valid = ticket.length() == 32 && spend_ticket(op, ticket) == 1
+    if !@plug.power_allowed(trial, op, valid) {
+      return 403
+    }
+  }
   if compressed(op) {
     for field in r.fields {
       let (name, value) = field.ascii()
@@ -98,6 +120,7 @@ fn respond(op : Int32, _relay : Int32) -> Unit {
     fields=[
       @header.Header::of("content-type", mime),
       @header.Header::of("cache-control", "no-store"),
+      @header.Header::of("x-frame-options", "DENY"),
       ..if compressed(op) {
         [@header.Header::of("content-encoding", "gzip")]
       } else {

@@ -7,8 +7,9 @@ The [portable switching tests](../../libs/model/switching/) remain independent.
 
 **Do not install these images.** The default build uses a disposable 4 MiB layout with
 its own bootloader and partition table. It does not preserve a plug's original
-firmware, calibration data or recovery partitions. The relay is a log entry.
-There is no authenticated management, credential enrollment or production updater.
+firmware, calibration data or recovery partitions. The default relay is simulated. The [guarded power trial](trial.md#guarded-power-trial)
+uses a separate, board-specific build.
+The default build has no authenticated management, credential enrollment or production updater.
 The [Safeboot experiment](trial.md) separates disposable QEMU media from a
 [physical STA trial](trial.md#physical-sta-trial) on one verified plug.
 

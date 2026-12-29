@@ -54,6 +54,48 @@ async fn hardware() -> Unit {
 }
 
 ///|
+async fn power() -> Unit {
+  let url = "http://127.0.0.1:18687"
+  let off = "X-OpenLepus-Power: 00000000000000000000000000000001"
+  let on = "X-OpenLepus-Power: 00000000000000000000000000000002"
+  async fn post(path : String, headers : Array[String]) -> String {
+    let args = [
+      "--noproxy",
+      "*",
+      "-sS",
+      "-X",
+      "POST",
+      "-w",
+      "%{response_code}",
+      url + path,
+    ]
+    for h in headers {
+      args.push("-H")
+      args.push(h)
+    }
+    run("curl", args)
+  }
+  assert_eq(
+    run("curl", ["--noproxy", "*", "-fsS", url + "/state"]),
+    "{\"on\":0}",
+  )
+  for path in ["/off", "/on", "/cycle", "/trial/confirm"] {
+    assert_eq(post(path, []), "{}403")
+  }
+  assert_eq(post("/on", [off]), "{}403")
+  assert_eq(post("/on", [on, on]), "{}403")
+  assert_eq(post("/cycle", [on]), "{}403")
+  assert_eq(post("/on", [on]), "{\"on\":1}200")
+  assert_eq(post("/off", [off]), "{\"on\":0}200")
+  assert_eq(post("/on", [on]), "{}403")
+  assert_eq(post("/off", [off]), "{}403")
+  assert_eq(
+    run("curl", ["--noproxy", "*", "-fsS", url + "/state"]),
+    "{\"on\":0}",
+  )
+}
+
+///|
 async fn confirm() -> Unit {
   let url = "http://127.0.0.1:18687/trial"
   let page = run("curl", ["--noproxy", "*", "-fsS", url])
@@ -87,6 +129,7 @@ async fn boot(
   marker : String,
   offline~ : Bool = false,
   commit~ : Bool = false,
+  guarded~ : Bool = false,
   timeout~ : Bool = false,
 ) -> Bytes {
   let media = dir + "/nor.bin"
@@ -95,7 +138,7 @@ async fn boot(
   @fs.write_binary(log, b"")
   let net = if offline {
     "none"
-  } else if commit {
+  } else if commit || guarded {
     "user,model=open_eth,restrict=on,hostfwd=tcp:127.0.0.1:18687-:80"
   } else {
     "user,model=open_eth,restrict=on"
@@ -136,6 +179,10 @@ async fn boot(
       if timeout {
         assert_true(uart.contains("TRIAL expired"))
       }
+      if guarded {
+        hardware()
+        power()
+      }
       if commit {
         hardware()
         confirm()
@@ -161,8 +208,8 @@ async fn main {
   guard @env.args()[1:] is [build, .. options] else {
     fail("C3 build directory required")
   }
-  guard options is [] || options is ["--timeout"] else {
-    fail("expected --timeout")
+  guard options is [] || options is ["--timeout"] || options is ["--power"] else {
+    fail("expected --timeout or --power")
   }
   let dir = run("mktemp", ["-d", ".local/trial.XXXXXXXX"]).trim().to_owned()
   defer @fs.remove(dir, recursive=true)
@@ -211,6 +258,11 @@ async fn main {
   let broken = replace_at(seed, 0x10000, b"\x00")
   let rejected = boot(dir, broken, "Returned from app_main")
   assert_true(broken == rejected)
+  if options is ["--power"] {
+    let pending = boot(dir, seed, "MEM ready", guarded=true)
+    ignore(boot(dir, pending, recovery))
+    return
+  }
   let saved = boot(dir, seed, "MEM ready", commit=true)
   ignore(boot(dir, saved, "TRIAL confirmed boot"))
   // Power cut after selecting app0 but before recording its digest.

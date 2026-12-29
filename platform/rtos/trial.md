@@ -132,3 +132,47 @@ After a separate restoration, the bootloader and table, full Safeboot
 partition and original main image matched their reference hashes. The
 relay reported off. This check excludes mutable data such as NVS, where
 earlier diagnostic builds recorded numeric station failure codes.
+
+## Guarded power trial
+
+Only the opt-in physical STA build with a fresh private ticket file drives
+the non-inverted GPIO6 relay of the verified board. All other boards and
+the guest keep simulated output. Check the board mapping first and leave
+the outlet empty throughout the test. The [driver](esp32/main/power.c)
+sets the output latch low before enabling the pin at application startup.
+The timer locks out writes and deasserts the pin before restart. This
+cannot guarantee the electrical state during ROM boot, a crash or factory
+recovery. The reported state reflects the GPIO readback at command time.
+There is no independent contact or voltage sensor in this build.
+
+For a single lab run, generate a new private file with
+`(umask 077 && openssl rand -hex 512 >.local/power.key)` and add
+`-DPOWER_TICKETS="$PWD/.local/power.key"` to the physical STA build
+above. Keep the file and build directory private. The image contains
+only SHA-256 digests. Never reuse this image or key. The consumed ticket
+mask is volatile and starts empty on a fresh boot.
+
+Check the device and network before pasting the entire line into the
+Power field. The page holds 16 pairs of independent 128-bit tickets in
+memory and sends one per direct command. The device checks the command,
+ticket and trial state. Missing, incorrect, repeated and duplicate
+credentials fail with 403. The cycle and firmware confirmation operations
+are disabled. A reload loses the browser cursor. A spent ticket stays
+invalid on the device. Never retry a write automatically.
+
+Read access remains public. HTTP does not authenticate the server or
+protect the dashboard against modification. Use only a trusted isolated
+lab network. This is unsuitable for unattended or remote switching.
+
+For the C3 fixture only, use a separate disposable build directory and
+the public test data below. Add `-DPOWER_TICKETS="$PWD/.local/guest.key"`
+to the C3 trial configuration and build as above.
+
+```sh
+printf '%032d' {1..32} >.local/guest.key
+moon run tests/esp32/trial.mbtx --target native --deny-warn -- .local/idf-c3 --power
+```
+
+The fixture checks initial off, permitted on and off, wrong direction,
+duplicate headers, replay, denied cycle and confirmation, and factory
+selection after reset. It does not test the physical GPIO.

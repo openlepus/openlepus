@@ -13,3 +13,12 @@ test "trial admission and persistence boundaries" {
   assert_false(@plug.trial_confirmed(2, true, true, false))
   assert_true(@plug.trial_confirmed(2, true, true, true))
 }
+
+///|
+test "trial power rejects cycles, unarmed and unauthenticated writes" {
+  assert_true(@plug.power_allowed(2, 5, true))
+  assert_true(@plug.power_allowed(2, 6, true))
+  assert_false(@plug.power_allowed(2, 7, true))
+  assert_false(@plug.power_allowed(3, 6, true))
+  assert_false(@plug.power_allowed(2, 6, false))
+}
