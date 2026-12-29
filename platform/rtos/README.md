@@ -33,6 +33,14 @@ ordinary connection at a time, bodyless requests and one SSE subscriber. The
 browser runs the embedded [Wasm-GC client](esp32/main/ui.mbt). Disconnecting
 the browser does not stop a cycle. Use only an isolated lab.
 
+The page follows the browser language (Chinese or English). It reads
+`GET /hardware` every five seconds independently of the relay stream. The
+profile number is 0 for STA, 1 for SETUP and 2 for ROUTER. CPU frequency
+is in Hz and uptime in seconds. Flash size zero means unavailable. The
+8-bit heap counters report bytes, including minimum free space since ready
+and the largest free block. QEMU reports the simulated CPU and virtual flash
+with the C2 heap budget. These values do not describe a physical plug.
+
 ## Build from the repository root
 
 Use a private copy of the [pinned SDK](../../docs/development.md#moonbit-nightly)
@@ -64,11 +72,11 @@ the bootloader and partitions.
 
 | Build | Application bytes | Static D/IRAM bytes | C3 free 8-bit heap at ready |
 | --- | ---: | ---: | ---: |
-| C2 STA | 648096 | 91780 | — |
-| C2 SETUP | 669856 | 91876 | — |
-| C3 STA | 341296 | — | 106140 |
-| C3 SETUP | 371488 | — | 103612 |
-| C3 ROUTER | 376832 | — | 103612 |
+| C2 STA | 653040 | 91844 | — |
+| C2 SETUP | 674832 | 91940 | — |
+| C3 STA | 352368 | — | 106076 |
+| C3 SETUP | 382576 | — | 103548 |
+| C3 ROUTER | 387936 | — | 103548 |
 
 ## Run only the C3 guest
 
@@ -142,9 +150,10 @@ cmake -S platform/rtos/esp32 -B "$b" -DGUEST_STRESS=ON
 ninja -C "$b" -j5
 ```
 
-On a clean guest, fetch /ui.wasm, subscribe to /events for 17 seconds
+On a clean guest, read /hardware, fetch /ui.wasm, subscribe to /events for 17 seconds
 and start the matching peer if applicable. Turn on and cycle the mock relay.
-During the subscription, read state 140 times at ten requests per second.
+During the subscription, read state 140 times at ten requests per second
+and request /hardware every five seconds.
 
 ```sh
 curl -fsS --max-time 3 --rate 10/s -o /dev/null -w '%{response_code}\n' 'http://127.0.0.1:18184/state#[1-140]'
@@ -157,9 +166,9 @@ capabilities, heap fragmentation over time and C2 ROM behavior can differ.
 
 | Profile | Model heap | Model low | Stress heap | Stress low |
 | --- | ---: | ---: | ---: | ---: |
-| STA | 167468 | 93072 | 99552 | 25676 |
-| SETUP | 167372 | 89772 | 99456 | 21960 |
-| ROUTER | 167372 | 87328 | 99456 | 19940 |
+| STA | 167404 | 93008 | 99488 | 25612 |
+| SETUP | 167308 | 88408 | 99392 | 21896 |
+| ROUTER | 167308 | 87232 | 99392 | 21424 |
 
 All six runs returned 140 HTTP 200 responses each. The SSE stream showed
 off, on, off and on. The SETUP and ROUTER peers passed under both limits.

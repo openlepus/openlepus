@@ -1,6 +1,9 @@
+#include "esp_chip_info.h"
 #include "esp_event.h"
+#include "esp_flash.h"
 #include "esp_heap_caps.h"
 #include "esp_netif.h"
+#include "esp_private/esp_clk.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
@@ -10,9 +13,9 @@
 #include <stdlib.h>
 #include <string.h>
 #if CONFIG_IDF_TARGET_ESP32C3
+#include "budget.inc"
 #include "esp_eth.h"
 #include "esp_eth_mac_openeth.h"
-#include "budget.inc"
 #else
 #include "esp_wifi.h"
 #include "nvs_flash.h"
@@ -93,12 +96,15 @@ extern const char _binary_ui_wasm_start[], _binary_ui_wasm_end[],
 static SemaphoreHandle_t ready, done;
 static int event, route;
 static _Atomic int relay;
+static char input[1536], header[256];
 static const char *payload(int op, int state) {
   switch (op) {
   case 1:
     return _binary_index_html_start;
   case 2:
     return _binary_ui_wasm_start;
+  case 8:
+    return input;
   case 4:
     return state ? "retry: 1000\ndata: {\"on\":1}\n\n"
                  : "retry: 1000\ndata: {\"on\":0}\n\n";
@@ -137,7 +143,6 @@ void finish_event(int op, int state) {
     requests++;
   xSemaphoreGive(done);
 }
-static char input[1536], header[256];
 static int hlen;
 void copy_request(void *ptr) { memcpy(ptr, input, event); }
 void store_header(const void *ptr, int n) {
@@ -247,4 +252,29 @@ void app_main(void) {
   stats("boot");
   moonbit_init();
   run_device();
+}
+
+// The HTTP worker has handed the slot to the owner. Once parsing completes,
+// reuse the request buffer for one immutable response until the send finishes.
+void snapshot_hardware(void) {
+  esp_chip_info_t chip;
+  esp_chip_info(&chip);
+  uint32_t flash = 0;
+  if (esp_flash_get_size(NULL, &flash) != ESP_OK)
+    flash = 0;
+  int n = snprintf(input, sizeof(input),
+                   "{\"chip\":\"" CONFIG_IDF_TARGET
+                   "\",\"guest\":%s,\"profile\":%d,"
+                   "\"cores\":%u,\"cpu_hz\":%d,\"flash_bytes\":%u,"
+                   "\"heap_bytes\":%u,\"free_bytes\":%u,\"low_bytes\":%u,"
+                   "\"largest_bytes\":%u,\"uptime_s\":%u}",
+                   guest() ? "true" : "false", profile(), (unsigned)chip.cores,
+                   esp_clk_cpu_freq(), (unsigned)flash,
+                   (unsigned)heap_caps_get_total_size(MALLOC_CAP_8BIT),
+                   (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),
+                   (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_8BIT),
+                   (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT),
+                   (unsigned)(clock_ms() / 1000));
+  if (n < 0 || n >= sizeof(input))
+    strcpy(input, "{}");
 }

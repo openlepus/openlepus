@@ -10,6 +10,9 @@ extern "C" fn store_header(buf : Bytes, size : Int32) -> Unit = "store_header"
 extern "C" fn payload_size(op : Int32) -> Int32 = "payload_size"
 
 ///|
+extern "C" fn snapshot_hardware() -> Unit = "snapshot_hardware"
+
+///|
 fn decode(event : Int32) -> Int32 {
   let bytes = Bytes::make(event, 0)
   copy_request(bytes)
@@ -29,6 +32,7 @@ fn decode(event : Int32) -> Int32 {
     ("GET", "/ui.wasm") => 2
     ("GET", "/state") => 3
     ("GET", "/events") => 4
+    ("GET", "/hardware") => 8
     ("POST", "/off") => 5
     ("POST", "/on") => 6
     ("POST", "/cycle") => 7
@@ -40,6 +44,9 @@ fn decode(event : Int32) -> Int32 {
 fn respond(op : Int32, _relay : Int32) -> Unit {
   if op == -1 {
     return
+  }
+  if op == 8 {
+    snapshot_hardware()
   }
   let mime = match op {
     1 => "text/html"

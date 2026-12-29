@@ -1,8 +1,8 @@
 # ESP-IDF 5.5.2 C2. Use SETUP as the proxy for the guest-only router.
 # Defaults come from the pinned build. A fresh C2 map accounts for drift.
-set(heap_start 0x3fcb66f0)
+set(heap_start 0x3fcb6730)
 if(VARIANT STREQUAL "STA")
-  set(heap_start 0x3fcb6690)
+  set(heap_start 0x3fcb66d0)
 endif()
 set(C2_MAP "" CACHE FILEPATH "Matching C2 plug.map for the C3 heap model")
 if(C2_MAP)
