@@ -43,7 +43,7 @@ with the C2 heap budget. These values do not describe a physical plug.
 
 The [shared dashboard renderer](../../libs/web/pages/page.mbt) generates
 the network view, system information and styles for both devices. The
-[plug adapter](esp32/main/app.js) uses the embedded Wasm-GC relay controller
+[plug adapter](../../apps/dashboard/plug/) uses the embedded Wasm-GC relay controller
 and keeps at most 61 samples in the browser. Static responses use prebuilt
 gzip streams. Use `curl --compressed` for those files. Clients that explicitly
 exclude gzip receive 406. JSON and events remain uncompressed.
@@ -68,7 +68,7 @@ packages directly. The workspace LLVM and JS targets are unchanged.
 
 ```sh
 export OPENLEPUS_BUILD_DIR="$PWD/.local/build"
-moon build apps/dashboard --target js --release --deny-warn --target-dir "$OPENLEPUS_BUILD_DIR"
+moon build apps/dashboard apps/dashboard/plug --target js --release --deny-warn --target-dir "$OPENLEPUS_BUILD_DIR"
 moon run apps/manager/build_pages --target-dir "$OPENLEPUS_BUILD_DIR"
 moon -C "$MOON_HOME/lib/core" bundle --target native,wasm-gc
 target=c3
@@ -87,18 +87,18 @@ wc -c "$b/plug.bin"
 
 Use distinct directories per variant. For C2 select c2 and stop after sizing.
 Regenerate the pages after editing shared components. The six embedded
-resources (HTML, CSS, JS, Wasm, icons and logo) occupy 20,730 compressed
-bytes, down from 60,077 bytes before compression. Static D/IRAM includes IRAM code.
+resources (HTML, CSS, JS, Wasm, icons and logo) occupy 22,948 compressed
+bytes, down from 66,263 bytes before compression. Static D/IRAM includes IRAM code.
 These figures exclude runtime allocations and the application size excludes
 the bootloader and partitions.
 
 | Build | Application bytes | Static D/IRAM bytes | C3 free 8-bit heap at ready |
 | --- | ---: | ---: | ---: |
-| C2 STA | 672416 | 91992 | — |
-| C2 SETUP | 695440 | 92068 | — |
-| C3 STA | 362384 | — | 105884 |
-| C3 SETUP | 395120 | — | 103356 |
-| C3 ROUTER | 400688 | — | 103356 |
+| C2 STA | 674640 | 91992 | — |
+| C2 SETUP | 697664 | 92068 | — |
+| C3 STA | 364608 | — | 105884 |
+| C3 SETUP | 397328 | — | 103356 |
+| C3 ROUTER | 402912 | — | 103356 |
 
 ## Run only the C3 guest
 
@@ -188,9 +188,9 @@ capabilities, heap fragmentation over time and C2 ROM behavior can differ.
 
 | Profile | Model heap | Model low | Stress heap | Stress low |
 | --- | ---: | ---: | ---: | ---: |
-| STA | 167260 | 92816 | 99344 | 25420 |
-| SETUP | 167180 | 88464 | 99264 | 21280 |
-| ROUTER | 167180 | 87092 | 99264 | 19440 |
+| STA | 167260 | 92816 | 99344 | 23640 |
+| SETUP | 167180 | 89348 | 99264 | 21276 |
+| ROUTER | 167180 | 87908 | 99264 | 20524 |
 
 All six runs returned 140 HTTP 200 responses each. The SSE stream showed
 off, on, off and on. The SETUP and ROUTER peers passed under both limits.

@@ -42,7 +42,14 @@ function(embed name source)
 endfunction()
 embed(index.html "${pages}/plug.html")
 embed(ui.wasm "${ui}")
-embed(app.js "${src}/app.js")
+set(plug_js "${pages}/../js/release/build/openlepus/dashboard/plug/plug.js")
+set(host "${repo}/.mooncakes/openlepus/ui/browser/internal")
+file(GLOB host_modules CONFIGURE_DEPENDS "${host}/*.js")
+add_custom_command(OUTPUT "${out}/app.js"
+  COMMAND esbuild "${plug_js}" --bundle --minify --format=iife --platform=browser
+          "--alias:openlepus-ui-host=${host}/exports.js" "--outfile=${out}/app.js"
+  DEPENDS "${plug_js}" ${host_modules} VERBATIM)
+embed(app.js "${out}/app.js")
 embed(style.css "${pages}/plug.css")
 embed(icons.svg "${repo}/apps/dashboard/public/icons.svg")
 embed(mark.webp "${repo}/apps/dashboard/public/mark.webp")
