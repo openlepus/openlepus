@@ -538,6 +538,7 @@ pub(all) enum Message {
   Review(Editor)
   DeadlineShort(seconds~ : String)
   Loading
+  DashboardUpdated
   Admin
   Guest
   Host

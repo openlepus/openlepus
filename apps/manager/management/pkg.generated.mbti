@@ -42,6 +42,7 @@ pub async fn selection(&@io.BinaryReader) -> @model.Selection?
 
 // Types and methods
 pub(all) struct Assets {
+  paths : Map[String, String]
   compressed : Map[String, Bytes]
   app : Bytes
   html : Bytes

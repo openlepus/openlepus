@@ -5,10 +5,7 @@ async fn rescue_assets(
   _dedicated : Bool,
 ) -> Unit {
   for
-    (name, mime, cache) in [
-      ("mark.webp", "image/webp", None),
-      ("app.js", "text/javascript", Some("no-store")),
-    ] {
+    (name, mime) in [("mark.webp", "image/webp"), ("app.js", "text/javascript")] {
     let url = origin + "/" + name
     let expected = @hex.decode(option(name))
     for suffix in ["", "?v=1", "/missing"] {
@@ -16,7 +13,7 @@ async fn rescue_assets(
       if suffix != "/missing" {
         assert_eq(reply.status(), 200)
         assert_eq(reply.headers()["content-type"], mime)
-        assert_eq(reply.headers().get("cache-control"), cache)
+        assert_eq(reply.headers().get("cache-control"), Some("no-store"))
         assert_true(reply.body() == expected)
       } else {
         assert_eq(reply.status(), 404)

@@ -20,7 +20,7 @@ async fn main {
   println("const MARK_PATH : Bytes = \{@utf8.encode(@assets.MARK_PATH)}")
   println("const SCRIPT_PATH : Bytes = \{@utf8.encode(@assets.SCRIPT_PATH)}")
   let mark_header = @utf8.encode(
-    "HTTP/1.0 200 OK\r\nContent-Type: \{@assets.WEBP}\r\nConnection: close\r\n\r\n",
+    "HTTP/1.0 200 OK\r\nContent-Type: \{@assets.WEBP}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
   )
   let script_header = @utf8.encode(
     "HTTP/1.0 200 OK\r\nContent-Encoding: gzip\r\nContent-Type: \{@assets.JAVASCRIPT}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",

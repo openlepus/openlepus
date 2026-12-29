@@ -1,4 +1,5 @@
 import {
+  "openlepus/manager/internal/artifacts",
   "moonbitlang/core/async",
   "moonbitlang/core/async/fs",
   "moonbitlang/core/async/raw_fd",

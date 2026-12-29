@@ -4070,7 +4070,14 @@ async test "language changes retain the editor, paused chart and running trial" 
         "en"
       },
     )
-    same(vector(requests.filter(r => r != "GET /icons.svg")), items([]))
+    same(
+      vector(
+        requests.filter(r => {
+          !(r.has_prefix("GET /assets/") && r.has_suffix("/icons.svg"))
+        }),
+      ),
+      items([]),
+    )
     network["deadline"] = @js.any(130)
     network["trial_id"] = @js.any("trial")
     d.push()

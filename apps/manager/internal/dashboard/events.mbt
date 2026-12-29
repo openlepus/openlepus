@@ -13,6 +13,7 @@ async fn local_events(
   conn : @http.ServerConnection,
   address : @socket.Addr,
   hub : @feed.Hub,
+  revision : String,
 ) -> Unit {
   if req.meth != Post {
     return reply(req, conn, 405, Method)
@@ -27,5 +28,5 @@ async fn local_events(
     Some(choice) => batch(hub, choice, locale(req))
     None => invalid_selection()
   }
-  respond(conn, req.path, result)
+  respond(conn, req.path, result, revision~)
 }

@@ -54,6 +54,7 @@ fn dashboard_stylesheet(styles : StyleRegistry) -> String {
     #|#live{color:var(--positive);gap:7px;font-weight:600}
     #|#live::before,.review::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
     #|#status:not([data-state="fresh"]) #live,#feedback:empty,.review,.reviews:not(:has([data-state="pending"])),#status:not([data-state="fresh"]) .reviews{display:none}
+    #|.ui-revision{color:var(--warn);padding-block:8px}
     #|#feedback:not(*:empty){color:var(--warn);font-weight:600}
     #|#controller:empty,#storage:empty,#status:not([data-state="fresh"]) :is(#controller,#storage){display:none}
     #|#controller,#storage{background:var(--negative);color:var(--warn);font-weight:600;padding:8px 10px}

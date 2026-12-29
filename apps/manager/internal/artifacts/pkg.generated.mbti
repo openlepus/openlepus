@@ -2,7 +2,15 @@
 package "openlepus/manager/internal/artifacts"
 
 // Values
+pub fn fingerprint(Bytes) -> String
+
 pub fn path(String) -> String
+
+pub fn revision(Bytes) -> String
+
+pub fn stamp(String, String) -> String
+
+pub fn versioned(String, Bytes) -> String
 
 // Errors
 

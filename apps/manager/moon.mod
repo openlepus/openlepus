@@ -9,6 +9,7 @@ preferred_target = "native"
 supported_targets = "native"
 
 import {
+  "gmlewis/sha256@0.18.3",
   "openlepus/ui@0.3.0",
   "moonbitstack/moonhttp@0.16.4",
   "openlepus/daemons@0.1.0",

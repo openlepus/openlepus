@@ -247,6 +247,7 @@ pub(all) enum Message {
   Review(Editor)
   DeadlineShort(seconds~ : String)
   Loading
+  DashboardUpdated
   Admin
   Guest
   Host
@@ -1090,6 +1091,14 @@ fn Message::entry(self : Message) -> (String, (String, String)) {
       ("deadline_short", ("\{seconds} 秒", "\{seconds} s"))
     Overview => ("overview", ("系统概览", "Overview"))
     Loading => ("loading", ("正在加载", "Loading…"))
+    DashboardUpdated =>
+      (
+        "dashboard_updated",
+        (
+          "管理界面已更新。请先处理未保存的更改，再刷新页面。",
+          "The dashboard has changed. Review unsaved changes before reloading.",
+        ),
+      )
     Admin => ("admin", ("局域网管理", "LAN admin"))
     Guest => ("guest", ("客体只读", "Guest view"))
     Host => ("host", ("本机只读", "Host view"))

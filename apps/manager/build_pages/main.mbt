@@ -4,7 +4,24 @@
 async fn main {
   let root = @artifacts.path("pages/")
   @fs.mkdir(root, recursive=true, allow_existing=true)
-  @fs.write_text(root + "app.js", @scripts.dashboard())
+  let paths : Map[String, String] = Map([])
+  for name in ["/icons.svg", "/gateway.webp", "/mark.webp"] {
+    paths[name] = @artifacts.versioned(
+      name,
+      @fs.read_binary("apps/dashboard/public" + name),
+    )
+  }
+  // Resolve leaf URLs before fingerprinting scripts and styles.
+  fn link_assets(source : String) {
+    let mut output = source
+    for path, url in paths {
+      output = output.replace_all(old=path, new=url)
+    }
+    output
+  }
+  let script = link_assets(@scripts.dashboard())
+  @fs.write_text(root + "app.js", script)
+  paths["/app.js"] = @artifacts.versioned("/app.js", @utf8.encode(script))
   let manifest = StringBuilder()
   let device = StringBuilder()
   let tf = StringBuilder()
@@ -42,9 +59,22 @@ async fn main {
     }
   }
   let (pages, css) = @pages.dashboard_assets()
-  emit("style.css", css, true)
+  let sheet = link_assets(css)
+  emit("style.css", sheet, true)
+  paths["/style.css"] = @artifacts.versioned("/style.css", @utf8.encode(sheet))
+  // Both languages must signal the same revision after a language switch.
+  let revisions : Map[String, String] = Map([])
+  for (profile, _, source) in pages {
+    let key = profile.filename(En)
+    revisions[key] = revisions.get(key).unwrap_or("") +
+      @artifacts.fingerprint(@utf8.encode(link_assets(source)))
+  }
   for item in pages {
-    let (profile, lang, html) = item
+    let (profile, lang, source) = item
+    let revision = @artifacts.fingerprint(
+      @utf8.encode(revisions[profile.filename(En)]),
+    )
+    let html = @artifacts.stamp(link_assets(source), revision)
     let name = profile.filename(lang)
     if profile is Host {
       @fs.write_text(root + name, html)
