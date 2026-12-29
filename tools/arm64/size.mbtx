@@ -147,7 +147,9 @@ async fn main {
     ["--compare", path] => (false, Some(path))
     ["--tf-local", "--compare", path] => (true, Some(path))
     _ =>
-      fail("Usage: moon run tools/size.mbtx -- [--tf-local] [--compare REPORT]")
+      fail(
+        "Usage: moon run tools/arm64/size.mbtx -- [--tf-local] [--compare REPORT]",
+      )
   }
   let baseline = match reference {
     Some(path) => Some(parse_report(@fs.read_text(path), tf_local))

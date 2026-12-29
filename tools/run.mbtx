@@ -747,9 +747,11 @@ fn ntp_fixture(probe~ : String = "") -> Plan {
     )
     let root = dir + "/root.sqfs"
     ignore(
-      @process.run("moon", ["run", "tools/rootfs.mbtx", "--", root, image], accepted_exit_code=c => {
-        c == 0
-      }),
+      @process.run(
+        "moon",
+        ["run", "tools/arm64/rootfs.mbtx", "--", root, image],
+        accepted_exit_code=c => c == 0,
+      ),
     )
     let log = if probe == "" {
       build_dir + "/ntp-test.log"

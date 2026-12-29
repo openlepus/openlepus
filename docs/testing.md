@@ -47,14 +47,14 @@ moon run tools/e2e.mbtx -- --timeout-ms 30000 guest-plan
 
 The paths below use the [default build directory](development.md#build-directory) `_build/`. If you followed the SDK setup, read `_build/` as `$OPENLEPUS_BUILD_DIR/` and keep that variable set for both builds and tests.
 
-Install `qemu-system-arm`, Clang, LLD, the LLVM tools including `llvm-ar` and `llvm-strip`, GNU Make, binutils, GNU cpio, `libarchive-tools`, `squashfs-tools`, GNU tar, xz, patch, bc, bison, flex, OpenSSL, libelf and OpenSSL development headers, e2fsprogs and a browser test environment. The [host profiles](../tools/ubuntu-host.sh) list the Ubuntu packages for the lab and firmware builds. First builds download source archives and target packages.
+Install `qemu-system-arm`, Clang, LLD, the LLVM tools including `llvm-ar` and `llvm-strip`, GNU Make, binutils, GNU cpio, `libarchive-tools`, `squashfs-tools`, GNU tar, xz, patch, bc, bison, flex, OpenSSL, libelf and OpenSSL development headers, e2fsprogs and a browser test environment. The [host profiles](../tools/setup/ubuntu-host.sh) list the Ubuntu packages for the lab and firmware builds. First builds download source archives and target packages.
 
 ```sh
 moon run tools/build.mbtx -- qemu
 JOBS=6 moon run tools/build.mbtx -- kernel
 moon run tools/build.mbtx -- arm64 guest
 moon run tools/image.mbtx -- lab
-bash tools/install-web.sh
+bash tools/setup/install-web.sh
 ```
 
 Rebuilding the lab replaces test identities. Stop guests first and rebuild dependent firmware afterward.
@@ -95,7 +95,7 @@ moon run tools/build.mbtx -- --jobs 6 kernel bpi-r3
 moon run tools/build.mbtx -- --jobs 5 arm64 device
 moon run tools/image.mbtx -- device
 moon run tools/image.mbtx -- bpi-r3
-bash tools/install-web.sh
+bash tools/setup/install-web.sh
 moon run tools/e2e.mbtx -- board
 ```
 

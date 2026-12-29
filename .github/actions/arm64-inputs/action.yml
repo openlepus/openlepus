@@ -11,8 +11,8 @@ runs:
       shell: bash
       env:
         PROFILE: ${{ inputs.profile }}
-        ACTION: ${{ hashFiles('.github/actions/arm64-inputs/action.yml', '.github/ci/arm64-inputs.sh', 'tools/versions.sh') }}
-        RECIPE: ${{ inputs.profile == 'alpine' && hashFiles('tools/alpine-packages.sh', 'platform/linux/lab.packages') || hashFiles('tools/ubuntu-packages.sh') }}
+        ACTION: ${{ hashFiles('.github/actions/arm64-inputs/action.yml', '.github/ci/arm64-inputs.sh', 'tools/setup/versions.sh') }}
+        RECIPE: ${{ inputs.profile == 'alpine' && hashFiles('tools/setup/alpine-packages.sh', 'platform/linux/lab.packages') || hashFiles('tools/setup/ubuntu-packages.sh') }}
       run: |
         echo "key=arm64-$PROFILE-$ACTION-$RECIPE-$(date -u +%F)" >> "$GITHUB_OUTPUT"
         echo "path=$RUNNER_TEMP/arm64-$PROFILE" >> "$GITHUB_OUTPUT"

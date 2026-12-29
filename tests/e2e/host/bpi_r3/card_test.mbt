@@ -76,7 +76,7 @@ async fn overlay(dir : String, fixture : String) -> Unit {
   ignore(
     run("moon", [
       "run",
-      "tools/rootfs.mbtx",
+      "tools/arm64/rootfs.mbtx",
       "--",
       out,
       @lab.artifact(profile + "/boot.cpio"),

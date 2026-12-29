@@ -553,7 +553,7 @@ async fn listing(
           "moon",
           [
             "run",
-            "tools/command-registry.mbtx",
+            "tools/check/command-registry.mbtx",
             "--target",
             "native",
             "--deny-warn",
@@ -682,7 +682,7 @@ fn packages(build : String, work : String, names : Array[String]) -> Plan raise 
     return setup + (copy & archives)
   }
   let install = sh["Extract Alpine packages"] <+
-    "bash tools/alpine-packages.sh \{work}/lab \{build}/apk \{names}"
+    "bash tools/setup/alpine-packages.sh \{work}/lab \{build}/apk \{names}"
   setup + install
 }
 
@@ -832,7 +832,7 @@ fn device_pipeline(
   let pack = (unpack & files) +
     archive(build, work, list, image, gen~) +
     (sh["Pack read-only root"] <+
-      "moon run tools/rootfs.mbtx -- \{wired}/root.sqfs \{image}")
+      "moon run tools/arm64/rootfs.mbtx -- \{wired}/root.sqfs \{image}")
   let finish = task("Restrict device image", () => {
     @fs.chmod(image, 0o600)
     @fs.rename(wired, work + "/" + name)
@@ -871,7 +871,7 @@ fn lab_pipeline(
   let peer_image = (list_peers & unpack) +
     archive(build, work, peers, work + "/lab.cpio") +
     (sh["Pack peer SquashFS"] <+
-      "moon run tools/rootfs.mbtx -- \{work}/lab.sqfs \{work}/lab.cpio")
+      "moon run tools/arm64/rootfs.mbtx -- \{work}/lab.sqfs \{work}/lab.cpio")
   let lab_card = task("Create lab identity", identity(admin, "Lab"))
   let lab_files = (lab_card & list_peers) +
     task("List router files", () => {
@@ -880,7 +880,7 @@ fn lab_pipeline(
   let router = (unpack & lab_files) +
     archive(build, work, admin + "/list", admin + "/router.cpio") +
     (sh["Pack router SquashFS"] <+
-      "moon run tools/rootfs.mbtx -- \{admin}/root.sqfs \{admin}/router.cpio")
+      "moon run tools/arm64/rootfs.mbtx -- \{admin}/root.sqfs \{admin}/router.cpio")
   let wired_card = task("Create wired identity", identity(wired, "Wired"))
   let wired_files = wired_card +
     task("List wired files", () => {
@@ -899,7 +899,7 @@ fn lab_pipeline(
     )
   let joined = (wired_router & credentials) +
     (sh["Pack wired SquashFS"] <+
-      "moon run tools/rootfs.mbtx -- \{wired}/root.sqfs \{wired}/router.cpio \{wired}/identity.cpio")
+      "moon run tools/arm64/rootfs.mbtx -- \{wired}/root.sqfs \{wired}/router.cpio \{wired}/identity.cpio")
   let private_archives = task("Restrict private archives", () => {
     for
       path in [
@@ -1022,7 +1022,8 @@ fn update_pipeline(
       ),
     ),
     archive(build, work, work + "/list", cpio, lab=build),
-    sh["Pack slot SquashFS"] <+ "moon run tools/rootfs.mbtx -- \{root} \{cpio}",
+    sh["Pack slot SquashFS"] <+
+      "moon run tools/arm64/rootfs.mbtx -- \{root} \{cpio}",
   ]
   if pad {
     steps.push(
@@ -1182,7 +1183,7 @@ fn factory_pipeline(
   let seed = @sh.par([admin, files, signing + public_key]) +
     archive(build, work, list, device + ".cpio") +
     (sh["Pack identity SquashFS"] <+
-      "moon run tools/rootfs.mbtx -- --identity \{device} \{device}.cpio") +
+      "moon run tools/arm64/rootfs.mbtx -- --identity \{device} \{device}.cpio") +
     check
   let system = update_pipeline(
     build,

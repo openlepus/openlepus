@@ -16,7 +16,7 @@ pub async fn pack_root(output : String, layers : Array[String]) -> String {
   ignore(
     @process.run(
       "moon",
-      ["run", "tools/rootfs.mbtx", "--", output, ..layers],
+      ["run", "tools/arm64/rootfs.mbtx", "--", output, ..layers],
       cwd=root,
       accepted_exit_code=c => c == 0,
     ),

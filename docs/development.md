@@ -10,20 +10,20 @@ Use the smallest setup for the task. Run the commands below from the repository 
 
 | Task | Entry point | Scope |
 | --- | --- | --- |
-| Install the compiler | [install-moonbit.sh](../tools/install-moonbit.sh) | Pinned SDK and Core bundles |
-| Bundle pages or test in Chrome | [install-web.sh](../tools/install-web.sh) | Locked esbuild and Playwright packages in `tests/e2e` |
-| List Ubuntu host dependencies | [ubuntu-host.sh](../tools/ubuntu-host.sh) | Combine profiles and print a deduplicated list without installing packages |
-| Prepare ARM64 inputs | [ubuntu-packages.sh](../tools/ubuntu-packages.sh) and [alpine-packages.sh](../tools/alpine-packages.sh) | Linux sysroot, EFI headers and guest packages |
+| Install the compiler | [install-moonbit.sh](../tools/setup/install-moonbit.sh) | Pinned SDK and Core bundles |
+| Bundle pages or test in Chrome | [install-web.sh](../tools/setup/install-web.sh) | Locked esbuild and Playwright packages in `tests/e2e` |
+| List Ubuntu host dependencies | [ubuntu-host.sh](../tools/setup/ubuntu-host.sh) | Combine profiles and print a deduplicated list without installing packages |
+| Prepare ARM64 inputs | [ubuntu-packages.sh](../tools/setup/ubuntu-packages.sh) and [alpine-packages.sh](../tools/setup/alpine-packages.sh) | Linux sysroot, EFI headers and guest packages |
 | Build both CI images | [build-images.sh](../.github/ci/build-images.sh) | Pass pinned image contexts and the LLVM path to Docker BuildKit |
 
 For example, inspect the host packages for a fresh kernel build or an EFI guest job.
 
 ```sh
-bash tools/ubuntu-host.sh toolchain kernel
-bash tools/ubuntu-host.sh guest-efi
+bash tools/setup/ubuntu-host.sh toolchain kernel
+bash tools/setup/ubuntu-host.sh guest-efi
 ```
 
-Update Ubuntu, Alpine and LLVM in [versions.sh](../tools/versions.sh). Update each workflow’s runner label separately when changing the runner OS. Keep SDK checksums with the SDK installer and Web dependency versions in the [npm lockfile](../tests/e2e/package-lock.json).
+Update Ubuntu, Alpine and LLVM in [versions.sh](../tools/setup/versions.sh). Update each workflow’s runner label separately when changing the runner OS. Keep SDK checksums with the SDK installer and Web dependency versions in the [npm lockfile](../tests/e2e/package-lock.json).
 
 Add shared package groups to the host list. Select them in the relevant runner or image profile. The [host action](../.github/actions/host-packages/action.yml) owns APT caching. Jobs install the extra kernel group only on a cache miss or a clean build. [MoonBit](../.github/actions/setup-moonbit/action.yml) and [Web setup](../.github/actions/setup-web/action.yml) run independently.
 
@@ -47,7 +47,7 @@ unset MOON_TOOLCHAIN_ROOT MOONC_OVERRIDE
 Skip this step if the pinned SDK and core are already installed in `$MOON_HOME`. The commands stop if the directory exists or either archive fails its SHA-256 check.
 
 ```sh
-bash tools/install-moonbit.sh "$MOON_HOME"
+bash tools/setup/install-moonbit.sh "$MOON_HOME"
 ```
 
 #### Verify the compiler
@@ -60,18 +60,18 @@ grep '^version' "$MOON_HOME/lib/core/moon.mod"
 moon build apps/manager --target-dir "$OPENLEPUS_BUILD_DIR"
 ```
 
-Verify the compiler and Core versions above and look for `openlepus/manager` with target `native`. The [ARM64 driver](../tools/driver.mbtx) uses Clang and LLD for static musl binaries. Only the production service C file gets `-Os`. PID 1 and the runtime keep `-O2`. The [firmware build](../tools/firmware.mbtx) uses `-Oz` for generated C and extracts the heap-free loader entry from Clang bitcode.
+Verify the compiler and Core versions above and look for `openlepus/manager` with target `native`. The [ARM64 driver](../tools/arm64/driver.mbtx) uses Clang and LLD for static musl binaries. Only the production service C file gets `-Os`. PID 1 and the runtime keep `-O2`. The [firmware build](../tools/firmware.mbtx) uses `-Oz` for generated C and extracts the heap-free loader entry from Clang bitcode.
 
 ### LLVM 21
 
 Use Clang, LLD and LLVM 21 for ARM64 Linux, BPI-R3 and firmware. Keep `clang`, `llvm-extract` and `llc` on the same major version for the EFI loader. The host demo only needs a C compiler.
 
-The [CI runners](../.github/ci/host-packages.sh) and [build image](../.github/ci/Dockerfile) use Ubuntu 26.04’s default LLVM major version. They install versioned packages from Ubuntu’s own repositories. The [sysroot recipe](../tools/ubuntu-packages.sh) also uses Ubuntu’s `libclang-rt-21-dev:arm64`.
+The [CI runners](../.github/ci/host-packages.sh) and [build image](../.github/ci/Dockerfile) use Ubuntu 26.04’s default LLVM major version. They install versioned packages from Ubuntu’s own repositories. The [sysroot recipe](../tools/setup/ubuntu-packages.sh) also uses Ubuntu’s `libclang-rt-21-dev:arm64`.
 
 With the versioned packages `clang-21`, `lld-21` and `llvm-21` installed, select them in the build shell.
 
 ```bash
-source tools/versions.sh
+source tools/setup/versions.sh
 export PATH="$LLVM_BIN:$PATH"
 ```
 
@@ -82,7 +82,7 @@ Use a fresh build directory and regenerate any custom `OPENLEPUS_ARM64_SYSROOT` 
 After [selecting the pinned SDK](#moonbit-sdk), install the pinned esbuild with Node.js 22 or newer and npm. All builds that render browser assets need esbuild on PATH. Firmware also needs gzip to fit each minified script into a single response.
 
 ```sh
-bash tools/install-web.sh
+bash tools/setup/install-web.sh
 export PATH="$PWD/tests/e2e/node_modules/.bin:$PATH"
 moon run tools/run.mbtx -- demo
 ```
@@ -100,10 +100,17 @@ For a host task with several steps, use a standalone `.mbtx` script and [Moonsh 
 | Task | Script | Operations |
 | --- | --- | --- |
 | Prepare dependencies and build ARM64 programs | [build.mbtx](../tools/build.mbtx) | `root`, `fetch`, `qemu`, `qemu bpi-r3`, `kernel`, `kernel bpi-r3`, `arm64`, `arm64 device`, `arm64 observer`, `arm64 probe`, `arm64 ntp`, `board-check` |
-| Generate command metadata | [command-registry.mbtx](../tools/command-registry.mbtx) | `generate`, `check`, `links`, `archive`, `imports`, `dispatch`, `help` |
 | Build and test firmware | [firmware.mbtx](../tools/firmware.mbtx) | `loader`, `rescue`, `http`, `dns` |
 | Package releases, guests and updates | [image.mbtx](../tools/image.mbtx) | `release`, `device`, `bpi-r3`, `lab`, `factory`, `update`, `identity`, `provision`, `sign` |
 | Run guests and tests | [run.mbtx](../tools/run.mbtx) | `demo`, `guest`, `wired`, `test`, `probe`, [`ntp`](testing.md#ntp-correction), [`coverage`](#moonbit-coverage) |
+| Select a test suite | [e2e.mbtx](../tools/e2e.mbtx) | Use `--help` to see usage or `--preview` before a suite to inspect its commands. |
+| Rehearse first use and recovery | [showcase.mbtx](../tools/showcase.mbtx) | Follow the [QEMU walkthrough](showcase.md) with a private build directory. |
+
+Use the top-level commands for routine work. Helpers are grouped by task.
+
+- [setup](../tools/setup/) contains the [environment recipes](#environment-setup) shared by local builds and CI.
+- [arm64](../tools/arm64/) installs the cross-compiler driver, packs SquashFS and reports device size. Use [size.mbtx](../tools/arm64/size.mbtx) with `--tf-local` for a TF-local build. Add `--compare REPORT` to compare with a saved report for the same profile.
+- [check](../tools/check/) generates and verifies the [command registry](../tools/check/command-registry.mbtx), checks the [native boundary](../tools/check/native-boundary.mbtx) and runs [proofs](../tools/check/prove.mbtx).
 
 Local ARM64 device and guest builds group the production ELF by service.
 For a release, prepare the virt kernel and QEMU with the build tool. Run
@@ -139,8 +146,8 @@ root with the [pinned SDK](#moonbit-sdk), `curl`, `sha256sum` and `unzip`.
 Both archives target x86-64 Linux. The Z3 build targets glibc 2.35.
 
 ```sh
-moon run tools/prove.mbtx --target native --deny-warn -- z3
-moon run tools/prove.mbtx --target native --deny-warn -- cvc5
+moon run tools/check/prove.mbtx --target native --deny-warn -- z3
+moon run tools/check/prove.mbtx --target native --deny-warn -- cvc5
 ```
 
 ### Verification inventory
@@ -182,7 +189,7 @@ Install Node.js 22 or newer, npm and the stable Chrome channel, then run the com
 Use [Playwright](../tests/e2e/browser/moon.mod) for browser operations such as viewport and navigation measurements. When an assertion needs several DOM values from one instant, register a named function in a [MoonBit probe](../tests/e2e/browser/routing/probe/observations.mbt). Build the probe before the scenario, install it before navigation and pass data through `call_probe` or `wait_for_probe`. Keep inline JavaScript out of the tests.
 
 ```sh
-bash tools/install-web.sh
+bash tools/setup/install-web.sh
 build_dir=$(moon run tools/build.mbtx -- root)
 export PATH="$PWD/tests/e2e/node_modules/.bin:$PATH"
 moon build apps/dashboard apps/dashboard/diagnostics apps/dashboard/recovery --target js --release --target-dir "$build_dir"

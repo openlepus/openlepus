@@ -5,7 +5,7 @@ cache="$RUNNER_TEMP/host-debs"
 apt=(bash .github/ci/ubuntu-apt.sh)
 if [[ $1 == plan ]]; then
   mkdir -p "$work"
-  bash tools/ubuntu-host.sh "$PROFILE" > "$work/packages"
+  bash tools/setup/ubuntu-host.sh "$PROFILE" > "$work/packages"
   mapfile -t packages < "$work/packages"
   "${apt[@]}" update -qq
   # Resolve against signed metadata before restoring any bytes.

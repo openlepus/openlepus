@@ -18,7 +18,7 @@ async fn drivers(dir : String, name : String) -> Unit {
       "moon",
       [
         "run",
-        "tools/driver.mbtx",
+        "tools/arm64/driver.mbtx",
         "--target",
         "native",
         "--",

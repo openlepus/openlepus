@@ -10,7 +10,12 @@ async fn run(program : String, args : Array[String]) -> Unit {
 /// the executable in the test image.
 async fn client(dir : String) -> String {
   @fs.mkdir(dir + "/packages")
-  run("bash", ["tools/alpine-packages.sh", dir, dir + "/packages", "busybox"])
+  run("bash", [
+    "tools/setup/alpine-packages.sh",
+    dir,
+    dir + "/packages",
+    "busybox",
+  ])
   "file /bin/busybox " +
   dir +
   "/bin/busybox 0755 0 0\nslink /bin/sh busybox 0777 0 0\n"

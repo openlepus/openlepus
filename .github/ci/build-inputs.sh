@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Emit cache inputs for the shared userspace and the requested kernel.
 set -euo pipefail
-source tools/versions.sh
+source tools/setup/versions.sh
 
 fingerprint() {
   local name=$1 digest

@@ -54,7 +54,7 @@ case "$1" in
     umask 077
     peer="$OPENLEPUS_BUILD_DIR/peer"
     mkdir -p "$peer/packages"
-    bash tools/alpine-packages.sh "$peer" "$peer/packages" busybox musl
+    bash tools/setup/alpine-packages.sh "$peer" "$peer/packages" busybox musl
     moon run tools/showcase.mbtx -- peer
     ;;
   uboot)

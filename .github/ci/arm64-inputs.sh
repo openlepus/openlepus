@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-source tools/versions.sh
+source tools/setup/versions.sh
 if [[ "$HIT" != true ]] || ! (cd "$STORE" && sha256sum --check --status SHA256SUMS); then
   if [[ -e "$STORE" ]]; then mv "$STORE" "$(mktemp -d)/incomplete"; fi
   if [[ "$PROFILE" == alpine ]]; then
@@ -12,9 +12,9 @@ if [[ "$HIT" != true ]] || ! (cd "$STORE" && sha256sum --check --status SHA256SU
     if ! docker image inspect "$image" >/dev/null 2>&1; then
       docker pull "$image" || docker pull "$image"
     fi
-    bash tools/alpine-packages.sh "$STORE/files/root" "$STORE/files/apk" "${packages[@]}"
+    bash tools/setup/alpine-packages.sh "$STORE/files/root" "$STORE/files/apk" "${packages[@]}"
   else
-    bash tools/ubuntu-packages.sh "$PROFILE" "$STORE/files"
+    bash tools/setup/ubuntu-packages.sh "$PROFILE" "$STORE/files"
   fi
   (cd "$STORE" && find files -type f -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
   HIT=false

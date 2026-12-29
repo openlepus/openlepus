@@ -31,7 +31,7 @@ async fn main {
     [
       "grep", "-oE", "#export_name[[:space:]]*(\\(\"[^\"]*\"\\))?|exports[[:space:]]*[:=]|-exported_functions[[:space:]]*[^-\"]*",
       "--", "*.mbt", "*.mbtx", "*CMakeLists.txt", "*.cmake", "*Makefile", "*.yml",
-      "*moon.pkg*", ":!tools/native-boundary.mbtx",
+      "*moon.pkg*", ":!tools/check/native-boundary.mbtx",
     ],
     stdout=Collect,
   ).stdout_text()
