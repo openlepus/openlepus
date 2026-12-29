@@ -362,7 +362,15 @@ pub fn plug_assets(mode~ : PlugMode = Lab) -> (String, String) {
       scope: "ESP32",
       cards: match mode {
         Station =>
-          [Throughput, Interface(Wan), Device, Memory, Diagnostics, Clients]
+          [
+            Throughput,
+            Interface(Wan),
+            Device,
+            Memory,
+            Diagnostics,
+            Dns,
+            Clients,
+          ]
         Setup => [Throughput, Device, Memory, Diagnostics, Dns, Clients]
         Lab =>
           [

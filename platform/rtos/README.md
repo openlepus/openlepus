@@ -18,14 +18,15 @@ The [Safeboot experiment](trial.md) separates disposable QEMU media from a
 
 | Build | Network roles | Exclusions |
 | --- | --- | --- |
-| STA (default) | Station with ESP-IDF DHCP client. Connect only with a saved SSID. | No AP fallback, DHCP server, DNS server, packet fixture or forwarding. |
+| STA (default) | Station with ESP-IDF DHCP client. Connect only with a saved SSID. The C2 advertises plug.local via IPv4 mDNS after acquiring an address. | No AP fallback, DHCP server, DNS server, packet fixture or forwarding. |
 | SETUP | AP only. OpenLepus leases 192.0.2.100–103 for 60 seconds and answers openlepus.plug at 192.0.2.1. The physical AP also claims plug.local via IPv4 mDNS. | No default gateway option, station, uplink or forwarding. |
 | ROUTER | C3 guest fixture only. Two virtual links, OpenLepus WAN DHCP client and a 16-entry lwIP NAPT table. | No Wi-Fi routing. Only test UDP traffic to a fixed peer while the test lease is valid. |
 
 The [device loop](esp32/main/device.mbt) owns the mock relay and its monotonic
 cycle timer. It checks the [proved policy](../../libs/model/plug/policy.mbt)
-before starting services. A mode change requires a fresh build and boot.
-The [C2 adapter](esp32/main/ap.c) requires WPA2 AP credentials,
+before starting services. The [physical Wi-Fi pump](esp32/main/wifi.mbt)
+shares mDNS and guarded BL0942 sampling across STA and SETUP. A mode change requires a fresh build and boot.
+The [setup adapter](esp32/main/ap.c) requires WPA2 AP credentials,
 disables the SDK DHCP server before creating the AP and binds both UDP sockets
 to that interface. Without AP credentials startup fails closed. The socket
 adapter and [guest fixture](esp32/main/router.mbt) share [lease and DNS
@@ -57,7 +58,7 @@ IDF and FreeRTOS versions describe the linked build. The `rx` and `tx` arrays
 hold byte counts for the SDK interface, virtual LAN and virtual WAN in that
 order. The first uses ESP-NETIF events, which can be dropped under load.
 Guest link counts use IP record lengths, excluding the management transport.
-STA measures this device only. SETUP plots LAN, and ROUTER plots virtual WAN.
+STA measures this device only. SETUP plots AP traffic, and ROUTER plots virtual WAN.
 The DHCP count includes unexpired leases. DNS counts generated replies.
 Unavailable gateway and interface addresses display a dash.
 

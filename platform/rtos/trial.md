@@ -254,14 +254,18 @@ their reference hashes. The restored relay reported off.
 
 ## Local discovery and meter trial
 
-The C2 setup adapter binds UDP 5353 to the AP and uses the shared
-[mDNS responder](../../libs/model/service/dns/mdns.mbt) to probe and
-announce the IPv4 address of `plug.local`. It only accepts queries from
-the setup pool. A client with several addresses on one interface may
-need to select the leased source address for its multicast query.
-STA and the virtual router do not advertise this name.
+The [physical adapter](esp32/main/wifi.c) binds UDP 5353 to the sole
+Wi-Fi interface and uses the shared [mDNS responder](../../libs/model/service/dns/mdns.mbt)
+to probe and announce the current IPv4 address of `plug.local`.
+The AP accepts queries from the setup pool. STA accepts other unicast
+hosts on its current subnet. A client with several addresses on one
+interface may need to select the leased source for multicast.
+The device samples link addressing every 500 ms and closes the old socket
+when it observes loss or replacement of the address. It probes again
+after joining the new group. A conflicting name stops advertisements.
+The C3 guest does not claim this name.
 
-The guarded setup trial uses UART1 at 4800 8N1 on the verified board
+The guarded STA and setup trials use UART1 at 4800 8N1 on the verified board
 (TX GPIO18, RX GPIO10). Every 500 ms the device requests a BL0942 frame.
 The [decoder](../../libs/model/plug/meter.mbt) checks the header and checksum
 and uses the board's voltage, current and power divisors of 15187, 251213

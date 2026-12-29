@@ -17,6 +17,7 @@ pub fn permits(
         (profile == 1 || (profile == 2 && guest))
       ) ||
       (link == 1 && profile == 1 && !guest && service == 5353) ||
+      (link == 2 && profile == 0 && !guest && service == 5353) ||
       (link == 2 && service == 68 && (profile == 0 || (profile == 2 && guest))) ||
       (service == 0 && (link == 1 || link == 2) && profile == 2 && guest)
     )
@@ -28,8 +29,22 @@ pub fn permits(
     (profile == 1 && !guest && service == 5353) ||
     (lab && service == 0)
   } else if link == 2 {
-    ((profile == 0 || lab) && service == 68) || (lab && service == 0)
+    ((profile == 0 || lab) && service == 68) ||
+    (profile == 0 && !guest && service == 5353) ||
+    (lab && service == 0)
   } else {
     false
   }
+}
+
+///|
+/// Only admit another unicast host on the station's current IPv4 subnet.
+pub fn station_peer(src : UInt32, ip : UInt32, mask : UInt32) -> Bool {
+  mask != 0U &&
+  ip != 0U &&
+  src != ip &&
+  src < 0xe0000000U &&
+  (src & mask) == (ip & mask) &&
+  (src & mask) != src &&
+  (src | mask) != 0xffffffffU
 }

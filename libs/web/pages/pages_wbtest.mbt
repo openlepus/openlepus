@@ -392,10 +392,13 @@ test "plug compositions include only supported interfaces and service panels" {
     assert_eq(has("wan-ip"), mode is (Station | Lab))
     assert_eq(has("ap-ip"), mode is Setup)
     assert_eq(has("client"), mode is (Station | Lab))
-    for id in ["pool", "leases", "record", "answers", "mdns"] {
+    for id in ["pool", "leases", "record", "answers"] {
       assert_eq(has(id), mode is (Setup | Lab))
     }
-    for id in ["processor", "power-panel", "bar", "traffic-plot", "management"] {
+    for
+      id in [
+        "mdns", "processor", "power-panel", "bar", "traffic-plot", "management",
+      ] {
       assert_true(has(id))
     }
     assert_false(has("hostname"))

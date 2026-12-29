@@ -62,11 +62,21 @@ fn Dashboard::diagnostic_panel(self : Dashboard) -> View {
 
 ///|
 fn Dashboard::dns_panel(self : Dashboard) -> View {
-  plug_panel(self.label("DNS service", "DNS 服务"), "globe", [
-    (self.label("Local record", "本地记录"), "record"),
-    (self.label("Replies generated", "已生成应答"), "answers"),
-    ("mDNS", "mdns"),
-  ])
+  plug_panel(
+    self.label("DNS service", "DNS 服务"),
+    "globe",
+    [
+      ..if self.mode is Some(Setup | Lab) {
+        [
+          (self.label("Local record", "本地记录"), "record"),
+          (self.label("Replies generated", "已生成应答"), "answers"),
+        ]
+      } else {
+        []
+      },
+      ("mDNS", "mdns"),
+    ],
+  )
 }
 
 ///|

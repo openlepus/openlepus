@@ -36,6 +36,9 @@ static void stats(const char *phase) {
 // One event-loop writer per physical interface. The device task samples
 // both directions together. Guest fixtures count IP bytes outside OpenETH.
 static esp_netif_t *iface;
+#if CONFIG_IDF_TARGET_ESP32C2
+esp_netif_t *management_netif(void) { return iface; }
+#endif
 static portMUX_TYPE lock = portMUX_INITIALIZER_UNLOCKED;
 static uint64_t rx[3], tx[3];
 void link_bytes(int link, int outgoing, unsigned size) {

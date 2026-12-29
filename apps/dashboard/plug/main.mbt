@@ -276,25 +276,25 @@ fn display(h : Snapshot) -> Unit {
     @browser.set_text("lan-ip", "192.0.2.1")
     @browser.set_text("lan-flow", flow(1))
   }
+  @browser.set_text(
+    "mdns",
+    if h.number("mdns") == 2.0 {
+      h.label("mdns_name") + " · " + t("Published", "已发布")
+    } else if h.number("mdns") == 1.0 {
+      t("Probing", "探测中")
+    } else if h.number("mdns") == 3.0 {
+      t("Name conflict", "名称冲突")
+    } else {
+      off
+    },
+  )
+
   if !sta {
     @browser.set_text("pool", "192.0.2.100 – 192.0.2.103")
     @browser.set_text(
       "leases",
       h.number("leases").to_int().to_string() + " / 4",
     )
-    @browser.set_text(
-      "mdns",
-      if h.number("mdns") == 2.0 {
-        h.label("mdns_name") + " · " + t("Published", "已发布")
-      } else if h.number("mdns") == 1.0 {
-        t("Probing", "探测中")
-      } else if h.number("mdns") == 3.0 {
-        t("Name conflict", "名称冲突")
-      } else {
-        off
-      },
-    )
-
     @browser.set_text("record", "openlepus.plug → 192.0.2.1")
     @browser.set_text("answers", h.number("answers").to_int().to_string())
   }
