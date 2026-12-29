@@ -16,7 +16,7 @@ import {
   "moonbitlang/core/async",
 } for "test"
 
-supported_targets = "llvm"
+supported_targets = "native"
 
 import {
   "moonbitlang/core/async",

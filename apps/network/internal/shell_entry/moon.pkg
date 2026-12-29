@@ -5,4 +5,4 @@ import {
   "moonbitlang/core/env",
 }
 
-supported_targets = "llvm"
+supported_targets = "native"

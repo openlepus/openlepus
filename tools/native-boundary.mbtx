@@ -9,6 +9,9 @@ import {
 async fn main {
   let expected : Map[String, Int32] = {
     // Startup and runtime initialization.
+    "platform/efi/rescue/runtime.c:moonbit_init": 2,
+    "platform/uboot/runtime.c:moonbit_init": 2,
+    "platform/rtos/esp32/main/entry.c:moonbit_init": 2,
     "apps/rescue/server/main.mbt:#export_name(\"openlepus_main\")": 1,
     "platform/efi/loader/platform.c:boot(": 2,
     "platform/efi/rescue/boot.mbt:#export_name(\"openlepus_boot\")": 1,
@@ -35,7 +38,7 @@ async fn main {
   let refs = @process.run(
     "git",
     [
-      "grep", "-oE", "\\b(openlepus_main|openlepus_boot|run_device|switch_run|probe_init|poll_event|dns_start|dns_stop|dns_tcp_length|dns_tcp_poll|dns_answer|dhcp_start|dhcp_tick|dhcp_arp|dhcp_poll|dhcp_receive|dhcp_stop|probe_receive|probe_tick|probe_stop|probe_reset|probe_selfcheck)\\b|\\bboot[[:space:]]*\\(",
+      "grep", "-oE", "\\b(moonbit_init|openlepus_main|openlepus_boot|run_device|switch_run|probe_init|poll_event|dns_start|dns_stop|dns_tcp_length|dns_tcp_poll|dns_answer|dhcp_start|dhcp_tick|dhcp_arp|dhcp_poll|dhcp_receive|dhcp_stop|probe_receive|probe_tick|probe_stop|probe_reset|probe_selfcheck)\\b|\\bboot[[:space:]]*\\(",
       "--", "*.c", "*.h", "*.inc",
     ],
     stdout=Collect,

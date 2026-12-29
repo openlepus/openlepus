@@ -9,12 +9,10 @@ RUN apt-get update -qq \
     && rm -rf /var/lib/apt/lists/*
 
 ENV MOON_HOME=/opt/moon \
-    MOON_TOOLCHAIN_ROOT=/opt/openlepus-llvm \
     PATH=/opt/moon/bin:/usr/lib/llvm-18/bin:$PATH
 
-COPY tools/install-moonbit.sh tools/prepare-llvm.sh /tmp/moonbit/
+COPY tools/install-moonbit.sh /tmp/moonbit/
 RUN bash /tmp/moonbit/install-moonbit.sh "$MOON_HOME" \
-    && bash /tmp/moonbit/prepare-llvm.sh "$MOON_TOOLCHAIN_ROOT" \
     && rm -rf /tmp/moonbit
 
 FROM compile AS browser

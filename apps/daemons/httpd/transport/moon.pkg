@@ -19,4 +19,4 @@ import {
   "moonbitstack/moontls/tls",
 } for "test"
 
-supported_targets = "llvm"
+supported_targets = "native"

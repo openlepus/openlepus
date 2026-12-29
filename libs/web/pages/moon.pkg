@@ -11,4 +11,4 @@ import {
   "openlepus/model/rescue",
 }
 
-supported_targets = "llvm+js"
+supported_targets = "native+js"

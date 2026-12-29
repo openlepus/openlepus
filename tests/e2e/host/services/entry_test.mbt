@@ -6,7 +6,7 @@ let retired : Array[String] = [
 ///|
 fn binary(profile : String) -> String {
   @lab.artifact(
-    "llvm/debug/build/openlepus/network/" + profile + "/" + profile + ".exe",
+    "native/debug/build/openlepus/network/" + profile + "/" + profile + ".exe",
   )
 }
 

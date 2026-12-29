@@ -3,10 +3,10 @@
 set -euo pipefail
 destination=$(realpath -m "$1")
 [[ ! -e "$destination" ]]
-version=1.0.0-rc3%2Bdb98f2bb1-nightly
+version=1.0.0-rc3%2B59b6157b9
 case "$(uname -m)" in
-  x86_64) sdk_hash=85fb26204e9367d5d4c6d00cabfd928ea9d4e6cf730b12a0d3172573a0275824 ;;
-  aarch64) sdk_hash=44451c0c3244ff561f5e3aa9a315aca8e7c3bd9db916f0c3d5383d9d027a8f43 ;;
+  x86_64) sdk_hash=578dae6dfa7abb5d2a3e7c5072457daeacfeb0ae025623a987a576d43cc10e74 ;;
+  aarch64) sdk_hash=239f401389abe4130bae7c5c9f354e2282ec5de938823ffaecc6bd3d9bec4dfc ;;
   *) echo "Unsupported MoonBit SDK architecture" >&2; exit 1 ;;
 esac
 if [[ -n ${MOONBIT_SETUP_CACHE:-} ]]; then
@@ -26,7 +26,7 @@ fetch() {
   printf '%s  %s\n' "$hash" "$file" | sha256sum --check
 }
 fetch sdk.tar.gz "$sdk_hash" "https://cli.moonbitlang.com/binaries/$version/moonbit-linux-$(uname -m).tar.gz"
-fetch core.tar.gz d1a5dd94ce42df1414fd3839ad9a9852139fc45e42a0057f06898efdce983442 "https://cli.moonbitlang.com/cores/core-$version.tar.gz"
+fetch core.tar.gz 29b5deb23d0deee17dfac59f71a68e74df41d5c6fc3a94a8029a50404c88c5e8 "https://cli.moonbitlang.com/cores/core-$version.tar.gz"
 mkdir -p "$destination"
 tar -xzf sdk.tar.gz -C "$destination"
 tar -xzf core.tar.gz -C "$destination/lib"
@@ -47,5 +47,5 @@ moon update
 if [[ -n ${MOONBIT_SETUP_CACHE:-} && -d "$MOONBIT_SETUP_CACHE/core" ]]; then
   cp -a "$MOONBIT_SETUP_CACHE/core" "$MOON_HOME/lib/core/_build"
 else
-  moon -C "$MOON_HOME/lib/core" bundle --target llvm,js,wasm
+  moon -C "$MOON_HOME/lib/core" bundle --target native,js,wasm
 fi

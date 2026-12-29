@@ -15,4 +15,4 @@ import {
   "moonbitlang/core/async/socket",
 } for "wbtest"
 
-supported_targets = "llvm"
+supported_targets = "native"

@@ -42,4 +42,4 @@ import {
   "openlepus/web/pages",
 } for "wbtest"
 
-supported_targets = "llvm"
+supported_targets = "native"

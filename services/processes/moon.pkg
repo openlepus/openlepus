@@ -6,4 +6,4 @@ import {
   "moonbitlang/core/encoding/utf8",
 }
 
-supported_targets = "llvm"
+supported_targets = "native"

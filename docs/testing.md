@@ -1,10 +1,10 @@
 # Testing
 
-Use the [pinned SDK](development.md#moonbit-nightly). Isolate guest networks, forward only to loopback and use disposable virtual media. For a physical board, follow the [connected RAM smoke test](bpi-r3-hardware.md#connected-ram-smoke-test). Leave host networking unchanged. Keep the build directory private.
+Use the [pinned SDK](development.md#moonbit-sdk). Isolate guest networks, forward only to loopback and use disposable virtual media. For a physical board, follow the [connected RAM smoke test](bpi-r3-hardware.md#connected-ram-smoke-test). Leave host networking unchanged. Keep the build directory private.
 
 | Question | Where to check |
 | --- | --- |
-| Does a shared decision work? | [LLVM and MoonBit JS checks](development.md#workspace-checks), [proofs](development.md#protocol-proofs) and [protocol cases](protocols.md) |
+| Does a shared decision work? | [Native and MoonBit JS checks](development.md#workspace-checks), [proofs](development.md#protocol-proofs) and [protocol cases](protocols.md) |
 | Does the page recover? | [Chrome checks](development.md#browser-checks) for the dashboard and Rescue |
 | Does a client get service with the page closed? | [Wired guest](#standalone-wired-image), [client interoperability](../tests/compatibility/) and [service isolation](#service-isolation) |
 | Does a target boot and recover? | [Board emulator](#install-the-bpi-r3-emulator), [firmware](firmware.md) and [physical acceptance](first-release.md) |
@@ -41,7 +41,7 @@ moon run tools/e2e.mbtx -- --timeout-ms 30000 guest-plan
 
 ## Build the guests
 
-The paths below use the [default build directory](development.md#build-directory) `_build/`. If you followed the nightly setup, read `_build/` as `$OPENLEPUS_BUILD_DIR/` and keep that variable set for both builds and tests.
+The paths below use the [default build directory](development.md#build-directory) `_build/`. If you followed the SDK setup, read `_build/` as `$OPENLEPUS_BUILD_DIR/` and keep that variable set for both builds and tests.
 
 Install `qemu-system-arm`, Clang, LLD, the LLVM tools including `llvm-ar` and `llvm-strip`, GNU Make, binutils, GNU cpio, `libarchive-tools`, `squashfs-tools`, GNU tar, xz, patch, bc, bison, flex, OpenSSL, libelf and OpenSSL development headers, e2fsprogs and a browser test environment. The [system workflow](../.github/workflows/guest.yml) lists the Ubuntu packages for the lab and firmware builds. First builds download source archives and target packages.
 

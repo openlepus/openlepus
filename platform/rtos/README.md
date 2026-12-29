@@ -92,12 +92,12 @@ access to the management interface can read this information.
 
 ## Build from the repository root
 
-Use a private copy of the [pinned SDK](../../docs/development.md#moonbit-nightly)
+Use a private copy of the [pinned SDK](../../docs/development.md#moonbit-sdk)
 with MOON_HOME and MOON_TOOLCHAIN_ROOT pointing to that copy and its bin first
 on PATH. Install esbuild and gzip. Resolve workspace dependencies including moonhttp 0.16.4. Activate
 ESP-IDF v5.5.2 with its RISC-V toolchain, Python environment and Espressif QEMU
 9.2.2. The device uses the Native C backend and compiles the selected portable
-packages directly. The workspace LLVM and JS targets are unchanged.
+packages directly.
 
 ```sh
 export OPENLEPUS_BUILD_DIR="$PWD/.local/build"

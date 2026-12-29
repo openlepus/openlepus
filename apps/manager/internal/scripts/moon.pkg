@@ -5,4 +5,4 @@ import {
   "openlepus/manager/internal/artifacts",
 }
 
-supported_targets = "+llvm"
+supported_targets = "+native"

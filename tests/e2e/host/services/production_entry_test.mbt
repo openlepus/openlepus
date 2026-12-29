@@ -76,7 +76,7 @@ async test "only explicit diagnostic profiles accept legacy prefixes" {
 async test "each entry links only its own service and shell catalogs" {
   let raw = @process.run(
     "moon",
-    ["-C", "apps/network", "tree", "--package", "--target", "llvm", "--json"],
+    ["-C", "apps/network", "tree", "--package", "--target", "native", "--json"],
     cwd=@lab.root,
     stdout=Collect,
     accepted_exit_code=c => c == 0,

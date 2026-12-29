@@ -2,7 +2,7 @@ import {
   "moonbitlang/core/buffer",
 }
 
-supported_targets = "llvm"
+supported_targets = "native"
 
 import {
   "moonbitlang/core/encoding/hex",

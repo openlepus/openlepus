@@ -5,7 +5,7 @@ import {
   "moonbitlang/core/async/types",
 }
 
-supported_targets = "llvm"
+supported_targets = "native"
 
 options(
   "native-stub": [ "unix.c" ],

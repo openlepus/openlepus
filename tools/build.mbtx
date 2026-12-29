@@ -378,49 +378,8 @@ enum Mode {
 
 ///|
 struct Toolchain {
-  sdk : String
   temp : String
   cc : String
-  compiler : String
-}
-
-///|
-/// Enable raw file descriptors in the isolated LLVM build of Core.
-fn prepare_core(tc : Toolchain) -> async () -> Unit {
-  () => {
-    let src = tc.sdk + "/lib/core"
-    let dst = tc.temp + "/lib/core"
-    let version = @fs.read_text(src + "/moon.mod")
-    guard version.contains("version = \"1.0.0-rc3+db98f2bb1-nightly\"") else {
-      fail("Review the raw_fd LLVM overlay for this SDK before building")
-    }
-    @fs.mkdir(dst, recursive=true)
-    for path in ["bin", "include", "lib/runtime"] {
-      @fs.symlink(target=tc.sdk + "/" + path, tc.temp + "/" + path)
-    }
-    let args = ["-RL"]
-    for entry in @fs.readdir(src) {
-      if entry != "_build" {
-        args.push(src + "/" + entry)
-      }
-    }
-    args.push(dst)
-    @sh.context().command("cp", args).run() |> ignore
-    let raw = dst + "/async/raw_fd/moon.pkg"
-    // Match the host overlay in tools/prepare-llvm.sh.
-    let manifest = @fs.read_text(raw)
-    let declaration = "supported_targets = \"-all+native\""
-    guard manifest.contains(declaration) else {
-      fail("Unexpected raw_fd manifest")
-    }
-    @fs.write_text(
-      raw,
-      manifest.replace(
-        old=declaration,
-        new="supported_targets = \"-all+native+llvm\"",
-      ),
-    )
-  }
 }
 
 ///|
@@ -450,12 +409,12 @@ fn test_program(
   pkg~ : String = ".",
 ) -> Plan raise {
   let sh = @sh.context()
-  let compiler = cc.env({ "MOON_CC": tc.cc, "MOONC_OVERRIDE": tc.compiler })
+  let compiler = cc.env({ "MOON_CC": tc.cc })
   let target = out + "/build-" + name
   let Step(build) = compiler.stage("Compile " + name) <+
     "moon -C tests/\{source} build \{pkg} --release --deny-warn --target-dir \{target}"
   let Step(strip) = sh.stage("Strip " + name) <+
-    "llvm-strip -o \{out}/\{name} \{target}/llvm/release/build/\{pkg}/\{name}.exe"
+    "llvm-strip -o \{out}/\{name} \{target}/native/release/build/\{pkg}/\{name}.exe"
   build + strip
 }
 
@@ -471,15 +430,18 @@ fn cross(
   // A profile is external to Moon’s dependency graph. Never reuse ordered objects.
   let target = if ordered { tc.temp + "/ordered" } else { out + "/clang" }
   let compiler = cc.env({
-    "MOON_TOOLCHAIN_ROOT": tc.temp,
-    "MOONC_OVERRIDE": tc.compiler,
+    "OPENLEPUS_ORDERED": if ordered {
+      "1"
+    } else {
+      "0"
+    },
     "MOON_CC": tc.cc,
   })
   let packages = []
   let strip : Array[Plan] = []
   for (pkg, binary, file) in programs {
     packages.push("apps/" + pkg)
-    let exe = "\{target}/llvm/release/build/openlepus/\{pkg}/\{binary}.exe"
+    let exe = "\{target}/native/release/build/openlepus/\{pkg}/\{binary}.exe"
     strip.push(sh["Strip " + file] <+ "llvm-strip -o \{out}/\{file} \{exe}")
   }
   @sh.seq([
@@ -507,7 +469,6 @@ fn archive() -> Plan raise {
 fn arm64(
   mode : Mode,
   pack~ : Bool = true,
-  sdk~ : String = "<sdk>",
   temp~ : String = "<tmp>",
 ) -> Plan raise {
   let profile = match mode {
@@ -516,13 +477,7 @@ fn arm64(
     _ => None
   }
   // Moon selects the archiver from the compiler's basename.
-  let tc : Toolchain = {
-    sdk,
-    temp,
-    cc: temp + "/aarch64-linux-musl-clang",
-    compiler: temp +
-    (if profile is Some(_) { "/arm64-ordered-moonc" } else { "/arm64-moonc" }),
-  }
+  let tc : Toolchain = { temp, cc: temp + "/aarch64-linux-musl-clang", }
   let sh = @sh.context()
   let root = tc.temp + "/sysroot"
   let cc = sh.env({ "OPENLEPUS_SYSROOT": root })
@@ -532,7 +487,7 @@ fn arm64(
     cc
   }
   let drivers : Plan = sh["Install native drivers"] <+
-    "moon run tools/driver.mbtx --target llvm -- install \{tc.cc} \{tc.compiler}"
+    "moon run tools/driver.mbtx --target native -- install \{tc.cc}"
   let setup = sysroot(root) & drivers
   let out = build_dir + "/aarch64"
   let programs = match mode {
@@ -585,13 +540,7 @@ fn arm64(
     Observer => [("init/roles", "roles", "init")]
   }
   if mode is MediaProbe {
-    let prepare = task(
-      "Enable LLVM raw descriptors in temporary Core",
-      prepare_core(tc),
-    )
-    let Step(bundle) = sh.stage("Bundle Core") <+
-      "moon -C \{tc.temp}/lib/core bundle --target llvm"
-    return (setup & (prepare + bundle)) + cross(tc, cc, out, programs)
+    return setup + cross(tc, cc, out, programs)
   }
   let (out, extra) : (String, Plan) = if mode is Observer {
     let dir = out + "/layouts"
@@ -611,22 +560,14 @@ fn arm64(
         "moon build apps/dashboard --target-dir \{build_dir} \{flags}",
     )
   }
-  let prepare = task(
-    "Enable LLVM raw descriptors in temporary Core",
-    prepare_core(tc),
-  )
-  let Step(bundle) = sh.stage("Bundle Core") <+
-    "moon -C \{tc.temp}/lib/core bundle --target llvm"
-  let core = prepare + bundle
   // The observer and the cross build share one sysroot and one driver install.
-  // Only the services need the adapted Core. Page rendering waits for both outputs.
   let setup = if profile is Some(_) {
     setup & (sh["Prepare ordered output"] <+ "mkdir -p -- \{out}")
   } else {
     setup
   }
   let build = extra &
-    ((setup & core) + cross(tc, cc, out, programs, ordered=profile is Some(_)))
+    (setup + cross(tc, cc, out, programs, ordered=profile is Some(_)))
   if mode is (Guest | Device | ReleaseInputs | Unordered | Ordered(_)) {
     let Step(render) = sh.stage("Render guest pages") <+
       "moon run apps/manager/build_pages --target-dir \{build_dir}"
@@ -943,21 +884,16 @@ async fn pipeline(
       if format is Some(_) {
         return submit(arm64(mode, pack~))
       }
-      guard @env.get_env_var("MOON_HOME") is Some(home) &&
-        !home.is_empty() &&
-        @fs.realpath(home + "/bin/moon").strip_suffix("/bin/moon") is Some(sdk) else {
-        fail("Select the pinned SDK with MOON_HOME and PATH")
-      }
       @fs.mkdir(build_dir, recursive=true, allow_existing=true)
       if mode is ReleaseInputs {
-        // The image stage owns this private SDK until the second link.
+        // The image stage owns this driver and sysroot until the second link.
         let temp = build_dir + "/link"
         @fs.mkdir(temp, permission=0o700)
-        return submit(arm64(mode, pack~, sdk=sdk.to_owned(), temp~))
+        return submit(arm64(mode, pack~, temp~))
       }
-      let temp = @fs.tmpdir(prefix="openlepus-core")
+      let temp = @fs.tmpdir(prefix="openlepus-cross")
       defer @fs.remove(temp, recursive=true)
-      submit(arm64(mode, pack~, sdk=sdk.to_owned(), temp~))
+      submit(arm64(mode, pack~, temp~))
     }
     ["board-check"] => {
       let src = build_dir + "/kernel/" + linux
@@ -1238,10 +1174,7 @@ async test "preview preserves sysroot order and target-specific build steps" {
   ]
   for (mode, steps) in targets {
     let plan = arm64(mode).preview()
-    assert_eq(
-      plan.contains("Bundle Core"),
-      mode is (Fixture | Device | Guest | Observer | MediaProbe),
-    )
+    assert_false(plan.contains("Bundle Core"))
     assert_eq(
       plan.contains("apps/dashboard"),
       mode is (Fixture | Device | Guest),
@@ -1288,9 +1221,7 @@ async test "the layout observer and compiler share setup and have separate prere
     assert_true(observer.requires(steps[0]))
     assert_true(compiler.requires(steps[0]))
   }
-  assert_false(observer.requires(view.find("Bundle Core")[0]))
   assert_true(view.find("Strip observer")[0].requires(observer))
-  assert_true(compiler.requires(view.find("Bundle Core")[0]))
   assert_false(compiler.requires(observer))
 }
 
@@ -1310,9 +1241,6 @@ async test "NTP guest builds the isolated worker and an independent fixture with
     view.find("Compile ntp-test")[0].requires(
       view.find("Install native drivers")[0],
     ),
-  )
-  assert_false(
-    view.find("Compile ntp-test")[0].requires(view.find("Bundle Core")[0]),
   )
   assert_true(view.find("Build release dashboard").is_empty())
 }

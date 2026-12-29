@@ -3,7 +3,7 @@
 # Include the whole workspace graph on both sides, including newly added modules.
 set -euo pipefail
 common=(moon.work ':(glob)**/moon.mod' ':(glob)**/moon.mod.json'
-        tools/driver.mbtx tools/prepare-llvm.sh tools/install-moonbit.sh
+        tools/driver.mbtx tools/install-moonbit.sh
         tools/ubuntu-packages.sh .github/actions/setup-moonbit .github/ci/userspace-inputs.sh)
 digest() {
   {

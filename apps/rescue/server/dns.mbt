@@ -1,6 +1,6 @@
 ///|
 #borrow(src)
-extern "C" fn write_frame(dst : Frame, src : Bytes, n : UInt64) -> Frame = "memcpy"
+extern "C" fn write_frame(dst : Frame, src : Bytes, n : UInt64) -> Frame = "frame_out"
 
 ///|
 /// The recovery name exists only for the current firmware session.

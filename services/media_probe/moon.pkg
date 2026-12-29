@@ -16,4 +16,4 @@ options(
   "native-stub": [ "probe.c" ],
 )
 
-supported_targets = "llvm"
+supported_targets = "native"

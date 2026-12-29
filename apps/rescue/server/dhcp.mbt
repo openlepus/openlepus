@@ -10,7 +10,7 @@ extern "C" fn read_frame(
   dst : FixedArray[Byte],
   src : Frame,
   n : UInt64,
-) -> Frame = "memcpy"
+) -> Frame = "frame_in"
 
 ///|
 #borrow(data)

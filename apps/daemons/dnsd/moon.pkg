@@ -16,4 +16,4 @@ import {
   "openlepus/services/router",
 }
 
-supported_targets = "llvm"
+supported_targets = "native"

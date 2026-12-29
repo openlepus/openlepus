@@ -2,4 +2,4 @@ import {
   "moonbitlang/core/buffer",
 }
 
-supported_targets = "llvm+js"
+supported_targets = "native+js"

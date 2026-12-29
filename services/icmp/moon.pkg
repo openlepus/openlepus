@@ -9,7 +9,7 @@ options(
   "native-stub": [ "socket.c" ],
 )
 
-supported_targets = "llvm"
+supported_targets = "native"
 
 import {
   "moonbitlang/core/async",

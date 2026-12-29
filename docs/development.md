@@ -4,21 +4,19 @@ Use x86-64 Linux with a C compiler, OpenSSL, Git, curl and Bash. All commands st
 
 ## Toolchain
 
-### MoonBit nightly
+### MoonBit SDK
 
-**OpenLepus requires a pinned MoonBit nightly for native builds.** The host manager, ARM64 Linux services and EFI firmware use the experimental [LLVM backend](https://www.moonbitlang.com/blog/llvm-backend). The dashboard, diagnostics and recovery use MoonBit JS.
-
-Match the [CI toolchain](../.github/actions/setup-moonbit/action.yml) when setting up a checkout or switching from the C backend. Use MoonBit CLI `0.1.20261223` with **both** `moonc` and `moonbitlang/core` at `1.0.0-rc3+db98f2bb1-nightly`. The [ARM64 build](../tools/build.mbtx) checks the exact core version before applying its static linking changes to a temporary copy.
+Use the stable-channel SDK pinned by [CI](../.github/actions/setup-moonbit/action.yml). Moon CLI `0.1.20261218` ships with `moonc` and Core `1.0.0-rc3+59b6157b9`. The host, ARM64 Linux and firmware builds use MoonBit Native to generate C. The dashboard, diagnostics and recovery pages use MoonBit JS.
 
 #### Select the SDK in each shell
 
 Start a fresh Bash shell at the repository root. These settings keep the SDK and [build output](#build-directory) separate from other projects and earlier builds. Close the shell to return to your usual environment.
 
 ```sh
-export MOON_HOME="$PWD/.local/moonbit-20261223-nightly"
+export MOON_HOME="$PWD/.local/moonbit-20261218-native"
 export PATH="$MOON_HOME/bin:$PATH"
-export OPENLEPUS_BUILD_DIR="$PWD/.local/build-20261223-nightly"
-export MOON_TOOLCHAIN_ROOT="$PWD/.local/llvm-20261223-nightly"
+export OPENLEPUS_BUILD_DIR="$PWD/.local/build-20261218-native"
+unset MOON_TOOLCHAIN_ROOT MOONC_OVERRIDE
 ```
 
 #### Install once on x86-64 Linux
@@ -27,14 +25,6 @@ Skip this step if the pinned SDK and core are already installed in `$MOON_HOME`.
 
 ```sh
 bash tools/install-moonbit.sh "$MOON_HOME"
-```
-
-#### Prepare the project core once
-
-Run this step even if you already installed the pinned SDK. The pinned core exposes its Linux file descriptor adapter to the native backend only. The [setup script](../tools/prepare-llvm.sh) enables LLVM in the package metadata and bundles a private copy for this checkout. The installed SDK stays unchanged. Use a fresh destination when rebuilding the copy.
-
-```sh
-bash tools/prepare-llvm.sh "$MOON_TOOLCHAIN_ROOT"
 ```
 
 #### Verify the compiler
@@ -47,11 +37,13 @@ grep '^version' "$MOON_HOME/lib/core/moon.mod"
 moon build apps/manager --target-dir "$OPENLEPUS_BUILD_DIR"
 ```
 
-Check that `moon version --all` lists the pinned `moonc` from the selected toolchain and that the build lists `openlepus/manager` with target `llvm`. The [nightly compiler](https://www.moonbitlang.com/blog/llvm-debug) prints an experimental warning even on success. If you see `LLVM backend is disabled`, check `PATH` and any existing `MOON_TOOLCHAIN_ROOT` or `MOONC_OVERRIDE` settings in your shell.
+Verify the compiler and Core versions above and look for `openlepus/manager` with target `native`. The [ARM64 driver](../tools/driver.mbtx) uses Clang and LLD for static musl binaries. Only the production service C file gets `-Os`. PID 1 and the runtime keep `-O2`. The [firmware build](../tools/firmware.mbtx) uses `-Oz` for generated C and extracts the heap-free loader entry from Clang bitcode.
+
+To match the [ARM64 CI environment](../.github/ci/host-packages.sh), use Clang, LLD and LLVM 18. Keep `clang`, `llvm-extract` and `llc` on the same major version for the EFI loader. The host demo only needs a C compiler.
 
 ## Read-only demo
 
-After [selecting the nightly SDK](#moonbit-nightly), install the pinned esbuild with Node.js 22 or newer and npm. All builds that render browser assets need esbuild on PATH. Firmware also needs gzip to fit each minified script into a single response.
+After [selecting the pinned SDK](#moonbit-sdk), install the pinned esbuild with Node.js 22 or newer and npm. All builds that render browser assets need esbuild on PATH. Firmware also needs gzip to fit each minified script into a single response.
 
 ```sh
 npm ci --prefix tests/e2e --ignore-scripts --no-audit --no-fund
@@ -94,20 +86,20 @@ Run these checks with the selected SDK. Inspect changes to generated `pkg.genera
 ```sh
 moon fmt --check
 build_dir=$(moon run tools/build.mbtx -- root)
-moon check --target llvm,js --deny-warn --target-dir "$build_dir"
+moon check --target native,js --deny-warn --target-dir "$build_dir"
 OPENLEPUS_BUILD_DIR="$build_dir" moon run tools/e2e.mbtx -- model-imports
 moon run tools/run.mbtx -- coverage
 ```
 
 ### MoonBit coverage
 
-Open `coverage/index.html` under the [build directory](#build-directory) for workspace branch coverage across LLVM and MoonBit JS. Keep the source report private. The README badge shows line coverage on main. Chrome, firmware and guest runs are separate.
+Open `coverage/index.html` under the [build directory](#build-directory) for workspace branch coverage across Native and MoonBit JS. Keep the source report private. The README badge shows line coverage on main. Chrome, firmware and guest runs are separate.
 
 ### Protocol proofs
 
 The required **dashboard** job runs Z3 4.13.3 on every pull request. Pushes to
 `main` also run cvc5 1.3.1 in that job. Repeat either check from the repository
-root with the [pinned SDK](#moonbit-nightly), `curl`, `sha256sum` and `unzip`.
+root with the [pinned SDK](#moonbit-sdk), `curl`, `sha256sum` and `unzip`.
 Both archives target x86-64 Linux. The Z3 build targets glibc 2.35.
 
 ```sh
@@ -171,7 +163,7 @@ Start with formatting, checks and tests for the affected packages. Inspect gener
 
 | Run | Coverage |
 | --- | --- |
-| [CI](../.github/workflows/ci.yml) on pull requests, merge groups and `main` | Formatting, generated interfaces, LLVM and MoonBit JS tests and builds, [MoonBit coverage](#moonbit-coverage), tools, Chrome dashboard recovery and interface regressions |
+| [CI](../.github/workflows/ci.yml) on pull requests, merge groups and `main` | Formatting, generated interfaces, Native and MoonBit JS tests and builds, [MoonBit coverage](#moonbit-coverage), tools, Chrome dashboard recovery and interface regressions |
 | [ARM64 system](../.github/workflows/guest.yml) on code pull requests and merge groups | Boot the native device and check LAN recovery. Add suites for affected targets. |
 | ARM64 system on code pushes to `main` | Complete device regression with 30-second trials, both EFI loaders, BPI-R3, Rescue and isolated lab fault tests |
 

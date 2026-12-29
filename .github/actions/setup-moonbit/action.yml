@@ -11,9 +11,9 @@ runs:
       id: sdk
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        key: moon-sdk-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/install-moonbit.sh', 'tools/prepare-llvm.sh') }}
+        key: moon-sdk-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/install-moonbit.sh') }}
         path: ${{ runner.temp }}/moon-setup
-    - name: Install MoonBit 0.1.20261223 with LLVM
+    - name: Install MoonBit 0.1.20261218 with Native, JS and Wasm
       shell: bash
       env:
         SDK_HIT: ${{ steps.sdk.outputs.cache-hit }}
@@ -27,14 +27,10 @@ runs:
         export PATH="$MOON_HOME/bin:$PATH"
         echo "$MOON_HOME/bin" >> "$GITHUB_PATH"
         echo "MOON_HOME=$MOON_HOME" >> "$GITHUB_ENV"
-        export MOON_TOOLCHAIN_ROOT="$RUNNER_TEMP/openlepus-llvm"
-        bash tools/prepare-llvm.sh "$MOON_TOOLCHAIN_ROOT"
-        echo "MOON_TOOLCHAIN_ROOT=$MOON_TOOLCHAIN_ROOT" >> "$GITHUB_ENV"
         if [[ "$SDK_HIT" != true ]]; then
           cp -a "$MOON_HOME/registry/"{index,symbols} "$MOONBIT_SETUP_CACHE/registry/"
           cp -a "$MOON_HOME/lib/core/_build" "$MOONBIT_SETUP_CACHE/core"
-          cp -a "$MOON_TOOLCHAIN_ROOT/lib/core/_build" "$MOONBIT_SETUP_CACHE/llvm"
-          (cd "$MOONBIT_SETUP_CACHE" && find core llvm -type f -print0 | sort -z | xargs -0 sha256sum > bundles.sha256)
+          (cd "$MOONBIT_SETUP_CACHE" && find core -type f -print0 | sort -z | xargs -0 sha256sum > bundles.sha256)
         fi
         echo "MoonBit SDK cache hit: ${SDK_HIT:-false}, setup: ${SECONDS}s" >> "$GITHUB_STEP_SUMMARY"
     - name: Share downloaded MoonBit packages

@@ -219,7 +219,7 @@ async fn DnsLab::expect(
 async fn dns_fixture(timeout : Int32, run : async (DnsLab) -> Unit) -> Unit {
   let executable = @env.get_env_var("OPENLEPUS_DNS_FIXTURE").unwrap_or(
     @lab.artifact(
-      "llvm/debug/build/openlepus/network/dnsfixture/dnsfixture.exe",
+      "native/debug/build/openlepus/network/dnsfixture/dnsfixture.exe",
     ),
   )
   @async.with_timeout(timeout, () => {

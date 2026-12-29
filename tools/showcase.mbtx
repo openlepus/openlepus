@@ -51,7 +51,7 @@ async fn prepare(build : String) -> Unit {
   let seed = provision + "/router"
   let sh = @sh.context()
   let @sh.Cmd(enroll) = sh <+
-    "moon run apps/network/provision_tf --target llvm -- \{seed}"
+    "moon run apps/network/provision_tf --target native -- \{seed}"
   ignore(enroll.run(stdout=ToFile(kit + "/router.pem")))
   let state = provision + "/state"
   run("mkfs.ext4", [

@@ -7,4 +7,4 @@ import {
   "openlepus/ui/components",
 }
 
-supported_targets = "llvm+js"
+supported_targets = "native+js"
