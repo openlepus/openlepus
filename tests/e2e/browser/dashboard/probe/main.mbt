@@ -52,8 +52,7 @@ fn main {
   match window["location"]["hash"].to_string() {
     "#faults" => faults()
     "#readers" => readers()
-    "#guest" => watch_batches(guest=true)
-    "#batches" => watch_batches()
+    "#guest" => watch_guest()
     _ => ()
   }
 }
@@ -105,27 +104,36 @@ async fn request(topics : FixedArray[String]) -> @js.Any {
       ("code", headers._call("get", [@js.any("X-OpenLepus-Code")])),
     ])
   }
-  let reading : @js.Promise[String] = response._call("text", []).cast()
-  let text = reading.wait()
+  let reader = response["body"]._call("getReader", [])
+  let decoder = @js.new(window["TextDecoder"], [])
+  let mut text = ""
+  while !text.contains("\n\n") {
+    let reading : @js.Promise[@js.Any] = reader._call("read", []).cast()
+    let part = reading.wait()
+    if part["done"].cast() {
+      break
+    }
+    text += decoder._call("decode", [part["value"]]).to_string()
+  }
+  ignore(reader._call("cancel", []))
   let snapshot = @js.json_parse(text.split("\n\n").to_array()[0][5:].to_owned())
   @js.from_entries([
     ("mime", headers._call("get", [@js.any("Content-Type")])),
     ("type", snapshot["type"]),
     ("revision", snapshot["revision"]),
     ("keys", window["Object"]._call("keys", [snapshot["data"]])),
-    ("ended", @js.any(text.has_suffix("event: batch-end\ndata: next\n\n"))),
   ])
 }
 
 ///|
 fn readers() -> Unit {
-  expose("hostBatch", () => {
+  expose("hostSnapshot", () => {
     @js.any(@js.from_async(() => request(["system.hostname"])))
   })
-  expose("uptimeBatch", () => {
+  expose("uptimeSnapshot", () => {
     @js.any(@js.from_async(() => request(["system.uptime"])))
   })
-  expose("invalidBatch", () => {
+  expose("invalidSnapshot", () => {
     @js.any(@js.from_async(() => request(["system.hostname", "unknown"])))
   })
 }

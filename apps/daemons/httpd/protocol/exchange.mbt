@@ -35,7 +35,8 @@ struct Exchange {
   mut needed : Int32
   mut left : Int32
   mut phase : Phase
-  mut poll : Bool
+  mut observe : Bool
+  events : @buffer.Buffer
 }
 
 ///|
@@ -46,7 +47,8 @@ pub fn Exchange::new() -> Exchange {
     needed: PREFIX,
     left: 0,
     phase: Reading,
-    poll: false,
+    observe: false,
+    events: @buffer.Buffer(),
   }
 }
 
@@ -95,6 +97,7 @@ pub fn Exchange::request(self : Exchange, data : Bytes) -> RequestHead {
 /// An absent body budget means the request has already ended.
 pub struct Forward {
   head : Bytes
+  observe : Bool
   interim : Bytes?
   body_ms : Int32?
   reply_ms : Int32
@@ -113,7 +116,7 @@ pub fn Exchange::authorize(
     Ok(outgoing) => outgoing
     Err(status) => return Err(refused(status, target=request.target))
   }
-  self.poll = outgoing.kind is Poll && request.keep_alive
+  self.observe = outgoing.kind is Observe
   let head = outgoing.encode()
   guard head.length() <= PREFIX + MAX_METADATA else { return Err(refused(400)) }
   let body = outgoing.length > 0
@@ -127,6 +130,7 @@ pub fn Exchange::authorize(
   self.phase = Waiting
   Ok({
     head,
+    observe: self.observe,
     interim: if request.expects {
       Some(@http1.continue_)
     } else {
@@ -217,11 +221,16 @@ pub fn Exchange::reply(self : Exchange, data : Bytes) -> ReplyHead? raise {
       self.needed += packet_size(self.metadata.to_bytes())
     }
   }
-  let answer = Answer::decode(self.metadata.to_bytes())
-  self.poll = self.poll && answer.status == 200 && answer.mime == EVENT_STREAM
-  let response = external(answer, reuse=self.poll)
+  let answer = Answer::decode(self.metadata.to_bytes(), events=self.observe)
+  self.observe = self.observe && answer.status == 200 && answer.length == 0
+  let response = external(answer)
   let head = self.client.send(Response(response))
   let count = data.length() - pos
+  if self.observe {
+    self.phase = Responding
+    self.events.write_bytesview(data[pos:])
+    return Some({ wire: head, status: answer.status, })
+  }
   guard count <= answer.length else { fail("excess local body") }
   self.left = answer.length - count
   self.phase = Responding
@@ -236,6 +245,23 @@ pub fn Exchange::reply(self : Exchange, data : Bytes) -> ReplyHead? raise {
 ///|
 pub fn Exchange::download(self : Exchange, input : Bytes?) -> Transfer raise {
   guard self.phase is Responding else { fail("unexpected local body") }
+  if self.observe {
+    if input is Some(data) {
+      guard !data.is_empty() else { fail("closed observation") }
+      self.events.write_bytesview(data)
+    }
+    if self.events.length() < 4 {
+      return Read
+    }
+    let bytes = self.events.to_bytes()
+    let end = 4 + event_size(bytes[:4].to_owned())
+    if bytes.length() < end {
+      return Read
+    }
+    self.events.reset()
+    self.events.write_bytesview(bytes[end:])
+    return Write(self.client.send(Data(event_data(bytes[4:end].to_owned()))))
+  }
   if self.left == 0 {
     self.phase = Finished
     return End(self.client.send(End([])))
@@ -246,17 +272,4 @@ pub fn Exchange::download(self : Exchange, input : Bytes?) -> Transfer raise {
   }
   self.left -= bytes.length()
   Write(self.client.send(Data(bytes)))
-}
-
-///|
-/// Reuse TLS only after a complete short observation. Both directions
-/// must have reached Done. Pass any pipelined bytes to a fresh exchange,
-/// with no inherited credentials or Manager stream.
-pub fn Exchange::following(self : Exchange) -> Bytes? {
-  guard self.poll && self.phase is Finished else { return None }
-  self.poll = false
-  self.client.start_next() catch {
-    _ => return None
-  }
-  Some(self.client.trailing())
 }

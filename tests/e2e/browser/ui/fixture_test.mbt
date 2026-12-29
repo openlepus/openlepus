@@ -10,7 +10,6 @@ struct Dashboard {
   mut outage : Bool
   mut rejection : @js.Any
   mut last : @js.Any
-  mut memory_removed : Bool
   mut refresh : Bool
 }
 
@@ -35,10 +34,6 @@ fn Dashboard::select(
   first : Bool,
 ) -> @js.Any {
   let selected = @js.array_from(selection["topics"]).map(v => v.to_string())
-  if self.topics.contains("system.memory") &&
-    !selected.contains("system.memory") {
-    self.memory_removed = true
-  }
   self.topics = selected
   let watch = selection["watch"]
   if !@js.is_nullish(watch) ||
@@ -215,7 +210,6 @@ async fn dashboard(
     outage: false,
     rejection: @js.null(),
     last: @js.null(),
-    memory_removed: false,
     refresh: false,
   }
   ignore(

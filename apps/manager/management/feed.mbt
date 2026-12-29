@@ -25,12 +25,11 @@ pub async fn selection(body : &@io.BinaryReader) -> @model.Selection? {
 }
 
 ///|
-fn subscribe(
+pub fn subscribe(
   hub : @feed.Hub,
   choice : @model.Selection,
-  batch~ : Bool = false,
 ) -> @feed.Subscription {
-  let sub = hub.connect(batch~)
+  let sub = hub.connect()
   sub.apply(Subscribe(choice.topics))
   if choice.watch is Some(id) {
     sub.apply(WatchHistory(id))
@@ -39,58 +38,17 @@ fn subscribe(
 }
 
 ///|
-/// Give an HTTP/1.1 connection back after a bounded initial view. History
-/// can arrive before the first snapshot and has its own availability.
-pub async fn batch(
-  hub : @feed.Hub,
-  choice : @model.Selection,
-  lang : @ui.Locale,
-) -> ResultBody {
-  let sub = subscribe(hub, choice, batch=true)
-  defer sub.close()
-  let out = @buffer.Buffer()
-  let mut state = false
-  let mut history = choice.watch is None
-  ignore(
-    @async.with_timeout_opt(2000, () => {
-      for _ in 0..<4 {
-        let frame = sub.next()
-        match frame {
-          Snapshot(_, _) | Unavailable => state = true
-          History(_, _) => history = true
-          _ => ()
-        }
-        let data = @utf8.encode(frame.encode())
-        guard data.length() <= @protocol.MAX_EVENT else {
-          fail("oversized event")
-        }
-        out.write_bytesview(@protocol.event_data(data))
-        if state && history {
-          break
-        }
-      }
-    }),
-  )
-  guard state else { return message(lang, 503, Unavailable) }
-  if !history && choice.watch is Some(id) {
-    let missing : @model.Frame = History(id, None)
-    out.write_bytesview(@protocol.event_data(@utf8.encode(missing.encode())))
-  }
-  out.write_bytesview(b"event: batch-end\ndata: next\n\n")
-  asset(@protocol.EVENT_STREAM, out.to_bytes())
-}
-
-///|
 async fn observe(
   stream : @raw_fd.RawFdStream,
   hub : @feed.Hub,
   choice : @model.Selection,
+  revision : String,
 ) -> Unit {
   let sub = subscribe(hub, choice)
   defer sub.close()
   @async.with_timeout(5000, () => {
     stream.write(
-      @protocol.Answer::new(200, 0, mime=@protocol.EVENT_STREAM).encode(),
+      @protocol.Answer::new(200, 0, mime=@protocol.EVENT_STREAM, revision~).encode(),
     )
   })
   @async.any([

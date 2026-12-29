@@ -15,7 +15,6 @@ pub fn Client::chunk(Self, Int32, String) -> Unit
 pub fn Client::ended(Self, Int32, Bool) -> Unit
 pub fn Client::is_refreshing(Self) -> Bool
 pub fn Client::new((Effect) -> Unit) -> Self
-pub fn Client::next_batch(Self, Int32) -> Unit
 pub fn Client::refresh(Self) -> Unit
 pub fn Client::subscribe(Self, Array[@model.Topic]) -> Unit
 pub fn Client::timeout(Self, Int32) -> Unit
@@ -24,7 +23,6 @@ pub fn Client::watch_history(Self, Bool) -> Unit
 
 pub(all) enum Effect {
   Observe(Int32, String)
-  NextBatch(Int32)
   Close
   SetTimer(Int32, Int32)
   Reselecting

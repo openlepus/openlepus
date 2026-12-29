@@ -82,10 +82,10 @@ fn Hub::attach(self : Hub, id : UInt64, reader : Mailbox) -> Unit {
 }
 
 ///|
-fn Hub::detach(self : Hub, id : UInt64, batch~ : Bool = false) -> Unit {
+fn Hub::detach(self : Hub, id : UInt64) -> Unit {
   let network = self.readers.get(id) is Some({ source: Network, .. })
   self.readers.remove(id)
-  if network && !batch && !self.wants_network() {
+  if network && !self.wants_network() {
     self.last_wan = None
   }
   if self.readers.is_empty() {

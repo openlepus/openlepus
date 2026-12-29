@@ -168,29 +168,6 @@ async test "a new document observed before navigation notification is preserved"
 }
 
 ///|
-async test "a completed finite batch can provide the fresh document snapshot" {
-  let reader : Reader = { current: None, private_field: false, trace: [], }
-  let selected = snapshot_feed("new/1", false)
-  selected.closed = true
-  let mut notify : ((Bool) -> Unit)? = None
-  let result = reader.navigate(
-    false,
-    callback => {
-      notify = Some(callback)
-      () => notify = None
-    },
-    () => {
-      notify.unwrap()(true)
-      reader.current = Some(selected)
-    },
-    () => (),
-  )
-  assert_true(physical_equal(result.feed, selected))
-  assert_eq(result.data["id"].to_string(), selected.id)
-  assert_true(notify is None)
-}
-
-///|
 async test "reconnecting without a snapshot cannot reset the navigation deadline" {
   @async.with_timeout(2000, () => {
     let reader : Reader = { current: None, private_field: false, trace: [], }

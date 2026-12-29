@@ -30,6 +30,9 @@ extern "C" fn snapshot_hardware(
 ) -> Unit = "snapshot_hardware"
 
 ///|
+extern "C" fn select_stream(mode : Int32) -> Unit = "select_stream"
+
+///|
 fn decode(event : Int32, trial : Int32) -> Int32 {
   let bytes = Bytes::make(event, 0)
   copy_request(bytes)
@@ -51,7 +54,10 @@ fn decode(event : Int32, trial : Int32) -> Int32 {
     ("GET", "/icons.svg") => 11
     ("GET", "/mark.webp") => 12
     ("GET", "/state") => 3
-    ("GET", "/events") => 4
+    ("GET", "/events" | "/events?dashboard") => {
+      select_stream(if r.target == "/events" { 0 } else { 1 })
+      4
+    }
     ("GET", "/hardware") => 8
     ("GET", "/leases") => lease_page()
     ("POST", "/unlock") => if guarded_power() == 1 { 15 } else { 404 }

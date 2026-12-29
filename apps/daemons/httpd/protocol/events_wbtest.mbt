@@ -10,17 +10,17 @@ test "subscription admission is read-only on both transports" {
   assert_eq(live.kind, Observe)
   assert_eq(live.encode()[3], b'\x05')
   assert_eq(Call::decode(live.encode()), live)
-  let poll = policy(
+  let http1 = policy(
     b"POST /api/v1/events HTTP/1.1\r\nHost: r\r\nOrigin: https://r\r\nContent-Length: 20\r\nContent-Type: application/json\r\n\r\n",
   ).unwrap()
-  assert_eq(poll.kind, Poll)
-  assert_eq(poll.encode()[3], b'\x06')
-  assert_eq(Call::decode(poll.encode()), poll)
+  assert_eq(http1.kind, Observe)
+  assert_eq(http1.encode()[3], b'\x05')
+  assert_eq(Call::decode(http1.encode()), http1)
   for
     wrong in [
       { ..live, kind: Change, },
       { ..live, target: "/api/v1/config", },
-      { ..poll, length: 4097, },
+      { ..http1, length: 4097, },
       { ..live, length: 0, },
     ] {
     try Call::decode(wrong.encode()) catch {
@@ -35,6 +35,14 @@ test "subscription admission is read-only on both transports" {
 test "only an observation can start a sequence of bounded local events" {
   let accepted = Answer::new(200, 0, mime=EVENT_STREAM)
   assert_eq(Answer::decode(accepted.encode(), events=true), accepted)
+  let revision = "a".repeat(64)
+  let live = Answer::decode({ ..accepted, revision, }.encode(), events=true)
+  assert_eq(live.revision, revision)
+  assert_true(
+    live
+    .http2_headers()
+    .contains(@header.Header::of("x-openlepus-ui", revision)),
+  )
   try Answer::decode(accepted.encode()) catch {
     _ => ()
   } noraise {
@@ -58,35 +66,11 @@ test "only an observation can start a sequence of bounded local events" {
 }
 
 ///|
-test "only a completed batch can yield the connection to a separately validated request" {
-  let poll = b"POST /api/v1/events HTTP/1.1\r\nHost: r\r\nOrigin: https://r\r\nContent-Length: 2\r\nContent-Type: application/json\r\n"
-  let next = b"GET / HTTP/1.1\r\nHost: r\r\n\r\n"
-  for
-    (connection, status, reuse) in [
-      (b"", 200, true),
-      (b"Connection: close\r\n", 200, false),
-      (b"", 400, false),
-    ] {
-    let session = Exchange::new()
-    assert_true(
-      session.request(poll + connection + b"\r\n{}" + next) is Received(..),
-    )
-    assert_true(session.authorize("lan") is Ok(_))
-    assert_true(session.upload(None) is Write(b"{}"))
-    assert_true(session.upload(None) is End(_))
-    assert_eq(session.following(), None)
-    let head = Answer::new(status, 1, mime=EVENT_STREAM).encode()
-    assert_true(session.reply(head + b"x") is Some(_))
-    assert_true(session.download(None) is End(_))
-    if reuse {
-      let bytes = session.following().unwrap()
-      assert_eq(bytes, next)
-      assert_eq(session.following(), None)
-      let fresh = Exchange::new()
-      assert_true(fresh.request(bytes) is Received(..))
-      assert_true(fresh.authorize("lan") is Ok(_))
-    } else {
-      assert_eq(session.following(), None)
-    }
-  }
+test "the finite rescue handoff carries the fixed origin on both transports" {
+  let ready = Answer::new(200, b"data: ready\n\n".length(), mime=EVENT_STREAM)
+  let origin = @header.Header::of(
+    "access-control-allow-origin", "https://rescue.local",
+  )
+  assert_true(external(ready).fields.contains(origin))
+  assert_true(ready.http2_headers().contains(origin))
 }

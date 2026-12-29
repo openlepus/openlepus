@@ -160,8 +160,15 @@ void moonbit_runtime_init(int argc, char **argv) { moonbit_allocator_init(); }
 void moonbit_eprintln(const void *message) { puts("MoonBit diagnostic"); }
 _Noreturn void moonbit_panic(void) { abort(); }
 int64_t clock_ms(void) { return esp_timer_get_time() / 1000; }
-static QueueHandle_t changes;
-static SemaphoreHandle_t stream_free;
+#define STREAM_LIMIT 2
+struct subscriber { int fd, mode; };
+static QueueHandle_t incoming;
+static SemaphoreHandle_t slots, available, prepared;
+static TaskHandle_t sender;
+static _Atomic int relay, readers;
+static char sample[3136];
+static int sample_end, pool_end;
+static bool sampling;
 int guarded_power(void) {
 #ifdef POWER_TRIAL
   return 1;
@@ -176,7 +183,8 @@ int relay_write(int state) {
 #ifdef POWER_TRIAL
   state = power_write(state);
 #endif
-  xQueueOverwrite(changes, &state);
+  relay = state;
+  xTaskNotifyGive(sender);
   printf("GPIO %d at %ld\n", state, (long)clock_ms());
   return state;
 }
@@ -187,13 +195,17 @@ extern const char _binary_icons_svg_gz_start[], _binary_icons_svg_gz_end[];
 extern const char _binary_mark_webp_gz_start[], _binary_mark_webp_gz_end[];
 static SemaphoreHandle_t ready, done;
 static int event, route;
-static _Atomic int relay;
 static char input[1536], header[256];
 // Reuse the server-owned response slot. The bytes are borrowed only for
 // this call, after request decoding and before the task resumes.
 int store_leases(const void *bytes, int size) {
   if (size < 0 || (size_t)size >= sizeof(input))
     return 503;
+  if (sampling) {
+    memcpy(sample + pool_end, bytes, size);
+    pool_end += size;
+    return 16;
+  }
   memcpy(input, bytes, size);
   input[size] = 0;
   return 16;
@@ -284,6 +296,8 @@ static bool send_all(int fd, const char *data, int n) {
   }
   return true;
 }
+static int stream_mode;
+void select_stream(int mode) { stream_mode = mode; }
 static void stream(void *arg);
 static void worker(void *arg) {
   int s = socket(AF_INET, SOCK_STREAM, 0);
@@ -309,17 +323,25 @@ static void worker(void *arg) {
       int op = submit(n);
       if (op == -1)
         continue;
+      if (op == 4 && !xSemaphoreTake(slots, 0)) {
+        static const char busy[] = "HTTP/1.1 503 Service Unavailable\r\n"
+            "Retry-After: 5\r\nConnection: close\r\nContent-Length: 0\r\n\r\n";
+        send_all(fd, busy, sizeof(busy) - 1);
+        break;
+      }
       if (send_all(fd, header, hlen)) {
         if (op != 4)
           send_all(fd, payload(op, relay), payload_size(op));
-        else if (xSemaphoreTake(stream_free, 0)) {
-          if (xTaskCreate(stream, "events", 4096, (void *)fd, 4, NULL) ==
-              pdPASS)
+        else {
+          struct subscriber sub = {fd, stream_mode};
+          if (xQueueSend(incoming, &sub, 0)) {
             fd = -1;
-          else
-            xSemaphoreGive(stream_free);
+            xTaskNotifyGive(sender);
+          }
         }
       }
+      if (op == 4 && fd >= 0)
+        xSemaphoreGive(slots);
       break;
     }
     if (fd >= 0)
@@ -352,11 +374,14 @@ int guest(void) {
 void start_services(void) {
   network();
   stats("network");
-  changes = xQueueCreate(1, sizeof(int));
-  stream_free = xSemaphoreCreateBinary();
-  if (!changes || !stream_free)
+  incoming = xQueueCreate(STREAM_LIMIT, sizeof(struct subscriber));
+  slots = xSemaphoreCreateCounting(STREAM_LIMIT, STREAM_LIMIT);
+  available = xSemaphoreCreateBinary();
+  prepared = xSemaphoreCreateBinary();
+  if (!incoming || !slots || !available || !prepared ||
+      xTaskCreate(stream, "events", 4096, NULL, 4, &sender) != pdPASS)
     abort();
-  xSemaphoreGive(stream_free);
+  xSemaphoreGive(available);
   ready = xSemaphoreCreateBinary();
   done = xSemaphoreCreateBinary();
   if (!ready || !done)
@@ -455,7 +480,7 @@ void snapshot_hardware(int leases, int answers, int wan_up) {
   char digits[7][21];
   const int64_t ms = clock_ms();
   int n = snprintf(
-      input, sizeof(input),
+      sampling ? sample + sample_end : input, sizeof(input),
       "{%s%s"
 #ifdef LAB_APSTA
       "\"hotspot\":\"" HOTSPOT_NAME "\","
@@ -483,8 +508,12 @@ void snapshot_hardware(int leases, int answers, int wan_up) {
       decimal64(digits[3], r[2]), decimal64(digits[4], t[0]),
       decimal64(digits[5], t[1]), decimal64(digits[6], t[2]), leases, answers,
       wan_up);
-  if (n < 0 || n >= sizeof(input))
-    strcpy(input, "{}");
+  if (n < 0 || n >= sizeof(input)) {
+    strcpy(sampling ? sample + sample_end : input, "{}");
+    n = 2;
+  }
+  if (sampling)
+    sample_end += n;
 }
 
 #ifdef SAFEBOOT_TRIAL

@@ -26,7 +26,6 @@ async test "a live operation follows its receipt and preserves a reader's place"
           ]),
         )
       }
-      same(items(d.watches), items([]))
       summary.click()
       watch(d.watches, items([@js.any("1")]))
       send()
@@ -275,10 +274,10 @@ async test "a live operation follows its receipt and preserves a reader's place"
         msg="a second open view shares the watch",
       )
       page.locator("#wired-toggle").click()
-      watch(d.watches, items([@js.any("1"), @js.null()]))
+      watch(d.watches, items([@js.any("1")]))
       summary.click()
-      watch(d.watches, items([@js.any("1"), @js.null(), @js.any("2")]))
-      d.history(@js.from_entries([("network", @js.any(network))]), watch="1")
+      watch(d.watches, items([@js.any("1")]))
+      d.history(@js.from_entries([("network", @js.any(network))]), watch="99")
       d.history(
         @js.from_entries([
           (
@@ -462,11 +461,11 @@ async test "a live operation follows its receipt and preserves a reader's place"
       )
       assert_true(page.locator("#apply").is_disabled())
       summary.click()
-      watch(d.watches, items([@js.any("1"), @js.null()]))
-      assert_true(bar.is_hidden())
+      watch(d.watches, items([@js.any("1")]))
+      expect_write(45)
       summary.click()
-      watch(d.watches, items([@js.any("1"), @js.null(), @js.any("2")]))
-      d.progress(writing(50), watch="1")
+      watch(d.watches, items([@js.any("1")]))
+      d.progress(writing(50), watch="99")
       d.history(
         @js.from_entries([
           (
@@ -481,7 +480,7 @@ async test "a live operation follows its receipt and preserves a reader's place"
         ]),
       )
       page.locator("#activity-rows li").first().wait_for()
-      assert_true(bar.is_hidden())
+      expect_write(45)
       d.progress(writing(55))
       expect_write(55)
       d.progress(@js.any("Idle"))
@@ -490,10 +489,7 @@ async test "a live operation follows its receipt and preserves a reader's place"
       d.progress(writing(60))
       expect_write(60)
       d.close_history()
-      watch(
-        d.watches,
-        items([@js.any("1"), @js.null(), @js.any("2"), @js.any("2")]),
-      )
+      watch(d.watches, items([@js.any("1"), @js.any("1")]))
       page.locator("#status[data-state=fresh]").wait_for()
       expect_write(35)
     })

@@ -3,7 +3,6 @@
 /// unchanged so callbacks left over from older sessions are harmless.
 pub(all) enum Effect {
   Observe(Int32, String)
-  NextBatch(Int32)
   Close
   SetTimer(Int32, Int32)
   Reselecting
@@ -24,7 +23,6 @@ priv enum Phase {
 struct Client {
   emit : (Effect) -> Unit
   parser : @sse.Parser
-  mut batch_end : Bool
   mut buffered : Int32
   mut topics : Array[@model.Topic]
   mut phase : Phase
@@ -46,7 +44,6 @@ pub fn Client::new(emit : (Effect) -> Unit) -> Client {
   {
     emit,
     parser: @sse.Parser::new(),
-    batch_end: false,
     buffered: 0,
     topics: [],
     phase: Idle,

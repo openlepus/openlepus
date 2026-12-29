@@ -114,6 +114,26 @@ async fn relay(
     _ => return client.report(session, GatewayError)
   }
   let { wire, status, } = head
+  if plan.observe && status == 200 {
+    @async.with_timeout(5000, () => (client.write)(wire))
+    return @async.any([
+      () => ignore((client.read)()),
+      () => {
+        while true {
+          let piece = @async.with_timeout(@protocol.STREAM_IDLE_MS, () => {
+            for input = None {
+              match session.download(input) {
+                Read => continue Some((upstream.read)().unwrap_or(b""))
+                Write(piece) => break piece
+                End(_) => fail("unexpected event stream end")
+              }
+            }
+          })
+          @async.with_timeout(5000, () => (client.write)(piece))
+        }
+      },
+    ])
+  }
   @async.with_timeout(@protocol.RESPONSE_MS, () => {
     (client.write)(wire)
     if trace {
@@ -147,40 +167,11 @@ async fn exchange(
   address : String,
   trace~ : Bool,
   connect : async () -> (Peer, () -> Unit),
+  budget~ : Ref[Int32] = observers,
 ) -> Unit {
-  let mut pending = b""
-  while true {
-    let session = @protocol.Exchange::new()
-    run_exchange(client, session, pending, address, trace~, connect)
-    guard session.following() is Some(rest) else { return }
-    pending = rest
-    // An idle reused connection may close silently. Once the first byte
-    // arrives, the next header has its own fixed deadline.
-    if pending.is_empty() {
-      guard @async.with_timeout_opt(@protocol.HEAD_MS, client.read)
-        is Some(Some(bytes)) else {
-        return
-      }
-      pending = bytes
-    }
-  }
-}
-
-///|
-async fn run_exchange(
-  client : Peer,
-  session : @protocol.Exchange,
-  pending : Bytes,
-  address : String,
-  trace~ : Bool,
-  connect : async () -> (Peer, () -> Unit),
-) -> Unit {
+  let session = @protocol.Exchange::new()
   let head = @async.with_timeout_opt(@protocol.HEAD_MS, () => {
-    for bytes = (if pending.is_empty() {
-            (client.read)().unwrap_or(b"")
-          } else {
-            pending
-          }) {
+    for bytes = (client.read)().unwrap_or(b"") {
       match session.request(bytes) {
         Incomplete => continue (client.read)().unwrap_or(b"")
         Received(home~) => return Ok(home)
@@ -200,6 +191,13 @@ async fn run_exchange(
     Ok(plan) => plan
     Err(reply) => return (client.write)(reply)
   }
+  if plan.observe {
+    guard @http.StreamPool::Observers.permits(0, budget.val) else {
+      return (client.write)(@protocol.refused(503))
+    }
+    budget.val += 1
+  }
+  defer (if plan.observe { budget.val -= 1 })
   let (upstream, close) = @async.with_timeout(@protocol.CONNECT_MS, connect) catch {
     err if @async.is_being_cancelled() => raise err
     _ => return client.report(session, GatewayError)

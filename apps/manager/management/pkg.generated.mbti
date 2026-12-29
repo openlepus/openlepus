@@ -16,9 +16,7 @@ pub async fn accept(@raw_fd.RawFdStream) -> @protocol.Call
 
 pub fn asset(String, Bytes, lang? : String) -> ResultBody
 
-pub async fn batch(@feed.Hub, @model.Selection, @ui.Locale) -> ResultBody
-
-pub async fn events(@raw_fd.RawFdStream, @protocol.Call, @feed.Hub, @ui.Locale) -> Unit
+pub async fn events(@raw_fd.RawFdStream, @protocol.Call, @feed.Hub, @ui.Locale, String) -> Unit
 
 pub async fn guest_assets(@profiles.Profile) -> Assets
 
@@ -37,6 +35,8 @@ pub fn request_body(@raw_fd.RawFdStream, @protocol.Call) -> &@io.BinaryReader
 pub async fn respond(@raw_fd.RawFdStream, ResultBody) -> Unit
 
 pub async fn selection(&@io.BinaryReader) -> @model.Selection?
+
+pub fn subscribe(@feed.Hub, @model.Selection) -> @feed.Subscription
 
 // Errors
 

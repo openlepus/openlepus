@@ -361,7 +361,7 @@ test "a maintenance-only subscription rejects unsolicited host readings" {
 }
 
 ///|
-test "event batches replace the delta baseline without extending freshness" {
+test "fragmented snapshots and comment-only keepalives respect freshness" {
   let events = []
   let client = Client::new(e => events.push(e))
   client.subscribe([Hostname, Uptime, Memory])
@@ -379,15 +379,9 @@ test "event batches replace the delta baseline without extending freshness" {
   assert_eq(client.sample, Some(initial))
   let deadline = client.timer
   events.clear()
-  client.chunk(1, "event: batch-end\ndata: next\n\n")
-  client.ended(1, false)
-  assert_true(events is [NextBatch(2)])
-  client.next_batch(2)
-  assert_true(events is [NextBatch(2), Observe(2, _)])
-  client.chunk(1, "data: " + snapshot + "\n\n")
-  client.chunk(2, ": heartbeat\n\n")
+  client.chunk(1, ": heartbeat\n\n")
   assert_eq(client.timer, deadline)
-  assert_eq(client.sample, None)
+  assert_eq(client.sample, Some(initial))
   client.timeout(deadline)
   assert_true(client.phase is Retrying)
   assert_true(events.any(e => e is Changed(None)))
@@ -418,18 +412,6 @@ test "a new selection revokes control before accepting data or history" {
   client.ended(client.session, true)
   assert_true(client.history_disabled)
   assert_false(client.watching)
-}
-
-///|
-test "a new batch must begin with a snapshot and never resume an old revision" {
-  let client = Client::new(_ => ())
-  client.subscribe([Hostname, Uptime, Memory])
-  let frame = "data: " + @model.Frame::Snapshot(1UL, initial).encode() + "\n\n"
-  client.chunk(1, frame + "event: batch-end\ndata: next\n\n")
-  client.ended(1, false)
-  client.next_batch(2)
-  client.chunk(2, "data: " + @model.Frame::Update(2UL, delta).encode() + "\n\n")
-  assert_true(client.phase is Retrying)
 }
 
 ///|
@@ -481,7 +463,6 @@ test "retries send only the selection and retire every callback from the previou
     client.timeout(retry)
     client.chunk(id, snapshot + change)
     client.ended(id, true)
-    client.next_batch(id)
     assert_true(events.is_empty())
     assert_eq(client.sample, None)
     assert_eq(client.revision, 0UL)
@@ -489,7 +470,7 @@ test "retries send only the selection and retire every callback from the previou
 }
 
 ///|
-test "a reentrant selection cannot inherit the previous chunk's batch end" {
+test "a reentrant selection ignores trailing frames from the old stream" {
   let frame = "data: " + @model.Frame::Snapshot(1UL, initial).encode() + "\n\n"
   let mut owner : Client? = None
   let client = Client::new(effect => {
@@ -500,10 +481,9 @@ test "a reentrant selection cannot inherit the previous chunk's batch end" {
   })
   owner = Some(client)
   client.subscribe([Hostname, Uptime, Memory])
-  client.chunk(1, frame + "event: batch-end\ndata: next\n\n")
+  client.chunk(1, frame + "data: invalid\n\n")
   assert_eq(client.session, 2)
   assert_eq(client.sample, Some(initial))
-  assert_false(client.batch_end)
   client.ended(2, false)
   assert_true(client.phase is Retrying)
   assert_eq(client.sample, None)

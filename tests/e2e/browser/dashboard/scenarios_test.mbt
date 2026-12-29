@@ -29,24 +29,23 @@ async fn readers(manager : @runner.Fixture, browser : @pw.Browser) -> Unit {
   @runner.install_probe(page, "dashboard")
   ignore(page.goto(manager.url() + "style.css#readers"))
   async fn check(name : String, topic : String) -> Unit {
-    let batch = page.read_global(name)
-    assert_eq(batch, {
+    let snapshot = page.read_global(name)
+    assert_eq(snapshot, {
       "mime": "text/event-stream",
       "type": "snapshot",
       "revision": "1",
       "keys": [Json::string(topic)],
-      "ended": true,
     })
   }
   @async.with_task_group(group => {
-    group.spawn_bg(() => check("hostBatch", "system.hostname"))
-    check("uptimeBatch", "system.uptime")
+    group.spawn_bg(() => check("hostSnapshot", "system.hostname"))
+    check("uptimeSnapshot", "system.uptime")
   })
-  assert_eq(page.read_global("invalidBatch"), {
+  assert_eq(page.read_global("invalidSnapshot"), {
     "status": 400,
     "code": "invalid_selection",
   })
-  check("uptimeBatch", "system.uptime")
+  check("uptimeSnapshot", "system.uptime")
   let client = @pw.driver().request().new_context(timeout=5000)
   defer @async.protect_from_cancel(() => client.dispose())
   for origin in [None, Some("http://localhost:1")] {
@@ -188,27 +187,17 @@ async fn tabs(manager : @runner.Fixture, browser : @pw.Browser) -> Unit {
         }
       }),
     )
-    ignore(page.goto(url + "#batches"))
+    ignore(page.goto(url))
     wait_state(page, "fresh", timeout=12000)
     page
   }
   let jobs : Array[async () -> @pw.Page] = Array::makei(8, i => () => open(i))
   let pages = @async.all(jobs[:])
-  @async.with_timeout(5000, () => {
-    while pages[0].read_global("nextBatchStarted") is False {
-      @async.sleep(30)
-    }
-  })
-  @async.with_timeout(5000, () => {
-    while pages[0].read_global("nextSnapshot") is Null {
-      @async.sleep(30)
-    }
-    assert_eq(pages[0].read_global("nextSnapshot"), "1")
-  })
-  let first = counts.copy()
+  assert_eq(counts.fold(init=0, fn(n, v) { n + v }), 1)
   assert_eq(pages[0].read_global("systemStatus"), 200)
+  let initial = pages[0].locator("#uptime").get_attribute("data-seconds")
   @async.with_timeout(8000, () => {
-    while counts.zip(first).any(pair => pair.1 == pair.0) {
+    while pages[0].locator("#uptime").get_attribute("data-seconds") == initial {
       @async.sleep(100)
     }
   })

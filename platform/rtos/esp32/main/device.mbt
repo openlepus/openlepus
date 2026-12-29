@@ -20,6 +20,15 @@ extern "C" fn guest() -> Int32 = "guest"
 extern "C" fn start_services() -> Unit = "start_services"
 
 ///|
+extern "C" fn begin_sample() -> Int32 = "begin_sample"
+
+///|
+extern "C" fn begin_pool() -> Unit = "begin_pool"
+
+///|
+extern "C" fn end_sample(pool : Int32) -> Unit = "end_sample"
+
+///|
 pub fn run_device() -> Unit {
   let mode = profile()
   let lab = guest() == 1
@@ -39,6 +48,7 @@ pub fn run_device() -> Unit {
   guard trial >= 2 else { return }
   start_services()
   let mut relay = gpio(0)
+  let mut sample_at = 0L
   let mut due = -1L
   while true {
     let event = take()
@@ -47,6 +57,17 @@ pub fn run_device() -> Unit {
     if due >= 0L && t >= due {
       due = -1L
       relay = gpio(1)
+    }
+    if t >= sample_at {
+      if begin_sample() > 0 {
+        let (leases, answers, wan) = service_stats()
+        snapshot_hardware(leases, answers, wan)
+        begin_pool()
+        end_sample(if servers && lease_page() == 16 { 1 } else { 0 })
+        sample_at = t + 1000L
+      } else {
+        sample_at = t + 100L
+      }
     }
     if event != 0 {
       let mut op = decode(event, trial)

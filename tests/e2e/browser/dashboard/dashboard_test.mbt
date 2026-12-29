@@ -4,7 +4,7 @@ async test "Linux dashboard subscribes, survives outages and reloads offline" {
 }
 
 ///|
-async test "observation batches isolate readers and reject invalid selections" {
+async test "SSE streams isolate readers and reject invalid selections" {
   @runner.browser(readers)
 }
 
@@ -14,7 +14,7 @@ async test "language selection survives reload and reconnection without affectin
 }
 
 ///|
-async test "HTTP/1.1 observation batches yield connections and recover across eight same-origin tabs" {
+async test "HTTP/1.1 SSE subscriptions share a connection and recover across eight same-origin tabs" {
   @runner.browser(tabs, timeout=60000)
 }
 

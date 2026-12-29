@@ -128,24 +128,12 @@ fn receive_activity(value : @model.Journal?) -> Unit {
 }
 
 ///|
-fn watch_activity() -> Unit {
-  guard active.val is Some(client) else { return }
-  let watching = activity.open || !expanded.is_empty()
-  if !watching {
-    activity.available = false
-    attr(Status, "data-progress", "false")
-  }
-  client.watch_history(watching)
-  render_operations()
-}
-
-///|
 fn show_activity(open : Bool) -> Unit {
   activity.open = open
   if !open {
     activity.reset = false
   }
-  watch_activity()
+  render_operations()
   if open {
     render_history(false)
   }
@@ -168,7 +156,10 @@ fn bind_activity() -> Unit {
     on_click(ActivitySystem, () => filter_activity(System))
     on_click(ActivityMore, () => render_history(true))
   }
-  watch_activity()
+  if has(ActivityAll) || has(Apply) {
+    client().watch_history(true)
+  }
+  render_operations()
 }
 
 ///|

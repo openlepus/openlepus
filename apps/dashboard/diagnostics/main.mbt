@@ -229,9 +229,33 @@ fn open_router() -> Unit {
       "正在重启，请保持网线连接。路由器就绪后将自动打开管理页面。"
     },
   )
-  let deadline = @browser.monotonic() + 120000.0
-  fn check() {
-    if @browser.monotonic() >= deadline {
+  let handoff = @browser.Scope::new()
+  requests.on_clear(() => handoff.clear())
+  let mut delay = 1000
+  fn connect_router() {
+    handoff.clear()
+    fn retry() {
+      handoff.clear()
+      handoff.keep(@browser.timer(delay, connect_router))
+      delay = (delay * 2).min(8000)
+    }
+    handoff.keep(
+      @browser.events(
+        @browser.resolve_url(@rescue.READY_PATH, target),
+        data => {
+          if data == "ready" {
+            requests.clear()
+            @browser.replace_location(target)
+          }
+        },
+        retry,
+      ),
+    )
+    handoff.keep(@browser.timer(10000, retry))
+  }
+  requests.keep(
+    @browser.timer(120000, () => {
+      handoff.clear()
       @browser.set_text(
         "activity",
         if english() {
@@ -240,17 +264,7 @@ fn open_router() -> Unit {
           "暂时无法连接路由器。请重新插拔网线以更新租约，再打开下方管理页面。若回到救援模式，请查看安装状态。若出现证书警告，请核对验收包中的证书。"
         },
       )
-    } else {
-      requests.keep(
-        @browser.probe_image(@browser.resolve_url("/mark.webp", target), 5000, ok => {
-          if ok {
-            @browser.replace_location(target)
-          } else {
-            requests.keep(@browser.timer(2000, check))
-          }
-        }),
-      )
-    }
-  }
-  requests.keep(@browser.timer(5000, check))
+    }),
+  )
+  requests.keep(@browser.timer(5000, connect_router))
 }

@@ -22,14 +22,15 @@ fn faults() -> Unit {
   let requests = @js.new_array()
   let mut active = 0
   let mut peak = 0
-  let mut last_batch = 0.0
+  let mut last_stream = 0.0
   let mut stalled = false
+  let mut interrupt : (() -> Unit)? = None
   let mut initial : @js.Any? = None
   expose("observationTrace", () => {
     @js.from_entries([("requests", requests), ("peak", @js.any(peak))])
   })
   expose("silenceExpired", () => {
-    @js.any(stalled && last_batch > 0 && now() - last_batch >= 4500)
+    @js.any(stalled && last_stream > 0 && now() - last_stream >= 4500)
   })
   for name in ["live", "invalid", "silent"] {
     ignore(
@@ -37,8 +38,10 @@ fn faults() -> Unit {
         @js.any("probe-" + name),
         @js.from_fn0(() => {
           mode = name
+          if name != "live" && interrupt is Some(stop) {
+            stop()
+          }
           if name == "live" && initial is Some(controller) {
-            enqueue(controller, "event: batch-end\ndata: next\n\n")
             ignore(controller._call("close", []))
             initial = None
           }
@@ -66,7 +69,7 @@ fn faults() -> Unit {
         @js.from_fn0(() => {
           active -= 1
           if healthy {
-            last_batch = now()
+            last_stream = now()
           }
           if stream is Some(controller) {
             ignore(controller._call("error", [signal["reason"]]))
@@ -76,6 +79,11 @@ fn faults() -> Unit {
       ]),
     )
     if healthy {
+      let stop = @js.new(window["AbortController"], [])
+      interrupt = Some(() => ignore(stop._call("abort", [])))
+      options["signal"] = window["AbortSignal"]._call("any", [
+        @js.any(([signal, stop["signal"]] : FixedArray[@js.Any])),
+      ])
       return fetch._invoke([path, options])
     }
     let source = @js.from_entries([

@@ -53,7 +53,8 @@ async fn board_lan(lab : Lab, saved : Bool) -> Unit {
   page.locator("#wired-toggle").click()
   let editor = reader.next(history=true)
   page.locator("#apply:enabled").wait_for()
-  assert_true(sub.feed.closed && !editor.closed)
+  assert_eq(sub.feed.id, editor.id)
+  assert_false(editor.closed)
   assert_eq(
     page.locator("#set-last").input_value(),
     settings["last"].to_string(),
@@ -66,21 +67,14 @@ async fn board_lan(lab : Lab, saved : Bool) -> Unit {
   page.locator("#apply:enabled").click()
   page.locator("#confirm:enabled").wait_for()
   let stream = reader.next()
-  assert_true(editor.closed && !stream.closed)
-  let snapshot = observe(stream, 30000, f => f["type"].to_string() == "snapshot")
+  assert_false(stream.closed)
   fn pending(f : @js.Any) -> Bool raise {
     let state = frame_network(f)
     !@js.is_undefined(state) &&
     !@js.is_undefined(state["deadline"]) &&
     number(state["deadline"]) > 0
   }
-  let trial = frame_network(
-    if pending(snapshot) {
-      snapshot
-    } else {
-      observe(stream, 30000, pending)
-    },
-  )
+  let trial = frame_network(observe(stream, 30000, pending))
   assert_false(@js.is_undefined(trial["trial_id"]))
   assert_eq(json(trial["settings"]), json(settings))
   page.locator("#confirm:enabled").click()

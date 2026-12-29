@@ -19,6 +19,8 @@ pub async fn restart_observed(@service.RestartIntent) -> ClientResult
 
 pub async fn supervisor_request(@service.SupervisorRestartIntent, query~ : Bool) -> ClientResult
 
+pub async fn wait_supervised(@service.SupervisorRestartIntent) -> ClientResult
+
 pub async fn worker_result(@service.RestartIntent) -> ClientResult
 
 // Errors

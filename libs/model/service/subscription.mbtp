@@ -58,7 +58,7 @@ lemma clear_baseline(revision : UInt64, baseline : Bool) where {
 }
 
 ///|
-/// Connections and finite batches start at revision zero without a baseline.
+/// Connections start at revision zero without a baseline.
 lemma first_reading(incoming : UInt64, snapshot : Bool, restored : Bool, plan : ReadingPlan) where {
   proof_require: consecutive(0UL, incoming),
   proof_require: reading_step(snapshot, false, restored, plan),

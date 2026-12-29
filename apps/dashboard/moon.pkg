@@ -1,4 +1,5 @@
 import {
+  "mizchi/js_core" @js,
   "openlepus/dashboard/components" @widgets,
   "openlepus/dashboard/transport",
   "openlepus/ui/reactive",

@@ -6,7 +6,6 @@ pub(all) enum Kind {
   Read
   Change
   Observe
-  Poll
 }
 
 ///|
@@ -34,6 +33,7 @@ pub(all) struct Answer {
   code : String
   params : String
   operation : String
+  revision : String
 }
 
 ///|
@@ -46,8 +46,9 @@ pub fn Answer::new(
   code~ : String = "",
   params~ : String = "",
   operation~ : String = "",
+  revision~ : String = "",
 ) -> Answer {
-  { gzip, status, length, mime, lang, code, params, operation, }
+  { gzip, status, length, mime, lang, code, params, operation, revision, }
 }
 
 ///|
@@ -113,7 +114,6 @@ pub fn Call::encode(self : Call) -> Bytes {
     Read => if self.gzip { 7 } else { 1 }
     Change => 2
     Observe => 5
-    Poll => 6
   }
   packet(op, self.length, [
     self.target,
@@ -136,7 +136,6 @@ pub fn Call::decode(data : Bytes) -> Call raise {
     1 | 7 => Kind::Read
     2 => Change
     5 => Observe
-    6 => Poll
     _ => fail("unknown management operation")
   }
   guard fields is [target, address, host, origin, mime, lang] &&
@@ -145,7 +144,7 @@ pub fn Call::decode(data : Bytes) -> Call raise {
     !address.is_empty() &&
     (lang == "en" || lang == "zh") &&
     (
-      !(kind is (Observe | Poll)) ||
+      kind != Observe ||
       (target == @model.EVENTS_PATH && length > 0 && length <= MAX_SELECTION)
     ) &&
     (kind != Change || target != @model.EVENTS_PATH) &&
@@ -173,6 +172,16 @@ pub fn Call::decode(data : Bytes) -> Call raise {
 
 ///|
 pub fn Answer::encode(self : Answer) -> Bytes {
+  if !self.revision.is_empty() {
+    return packet(9, self.length, [
+      self.status.to_string(),
+      self.mime,
+      self.lang,
+      self.code,
+      self.params,
+      self.revision,
+    ])
+  }
   packet(if self.gzip { 8 } else { 4 }, self.length, [
     self.status.to_string(),
     self.mime,
@@ -187,11 +196,19 @@ pub fn Answer::encode(self : Answer) -> Bytes {
 pub fn Answer::decode(data : Bytes, events~ : Bool = false) -> Answer raise {
   let (tag, length, fields) = unpack(data, 6)
   let gzip = tag == 8
-  guard (tag == 4 || (gzip && !events)) &&
-    fields is [codepoint, mime, lang, code, params, operation] &&
+  guard (tag == 4 || (gzip && !events) || (tag == 9 && events && length == 0)) &&
+    fields is [codepoint, mime, lang, code, params, last] &&
     length >= 0 &&
     length <= 48 * 1024 * 1024 else {
     fail("invalid management reply")
+  }
+  let (revision, operation) = if tag == 9 {
+    guard last.length() == 64 && last.iter().all(c => c.is_ascii_hexdigit()) else {
+      fail("invalid UI revision")
+    }
+    (last, "")
+  } else {
+    ("", last)
   }
   let status = @string.parse_int(codepoint)
   guard (!gzip || status == 200) &&
@@ -208,12 +225,13 @@ pub fn Answer::decode(data : Bytes, events~ : Bool = false) -> Answer raise {
       (
         status
         is (200 | 202 | 400 | 403 | 404 | 405 | 409 | 413 | 422 | 500 | 503) &&
-        length > 0
+        length > 0 &&
+        !(events && status == 200)
       )
     ) else {
     fail("invalid response status")
   }
-  { gzip, status, length, mime, lang, code, params, operation, }
+  { gzip, status, length, mime, lang, code, params, operation, revision, }
 }
 
 ///|

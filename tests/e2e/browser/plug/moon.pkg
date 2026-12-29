@@ -1,0 +1,15 @@
+import {
+  "openlepus/browser" @runner,
+  "openlepus/playwright" @pw,
+  "moonbitlang/core/env",
+  "moonbitlang/core/string",
+  "moonbitlang/async",
+}
+
+pkgtype(kind: "executable")
+
+supported_targets = "js"
+
+options(
+  link: { "js": { "format": "esm" } },
+)

@@ -350,58 +350,49 @@ fn feed_status() -> Unit {
 }
 
 ///|
-fn poll() -> Unit {
-  fn next() {
-    ignore(@browser.timer(1000, poll))
+fn lost_metrics() -> Unit {
+  if latest.val is Some(h) && h.number("profile") != 0.0 {
+    clear_leases()
   }
-  fn failed() {
-    if latest.val is Some(h) && h.number("profile") != 0.0 {
-      clear_leases()
-    }
-    latest.val = None
-    samples.val = samples.val.observe(None)
-    for
-      selector in [
-        @widgets.WAN_HEADING,
-        "#lease-details > summary",
-        "details:has(#mdns) > summary",
-        "summary:has(#nat-used)",
-      ] {
-      @widgets.panel_warning(selector, "")
-    }
-    feed_status()
-    clear_meter()
-    reset_chart()
-    reset()
-    next()
+  latest.val = None
+  samples.val = samples.val.observe(None)
+  for
+    selector in [
+      @widgets.WAN_HEADING,
+      "#lease-details > summary",
+      "details:has(#mdns) > summary",
+      "summary:has(#nat-used)",
+    ] {
+    @widgets.panel_warning(selector, "")
   }
-  read_snapshot(
-    latest.val is None,
-    h => {
-      let observed = samples.val.observe(Some(h.number("ms")))
-      if observed is Interrupted(_) {
-        return failed()
-      }
-      display(h)
-      sample(
-        h,
-        if h.number("profile") == 0.0 || !h.guest() {
-          0
-        } else if h.number("profile") == 1.0 {
-          1
-        } else {
-          2
-        },
-      )
-      update_meter(h)
-      latest.val = Some(h)
-      samples.val = observed
-      @browser.set_text("updated", local_time())
-      feed_status()
-      next()
+  feed_status()
+  clear_meter()
+  reset_chart()
+  reset()
+}
+
+///|
+fn show_metrics(h : Snapshot) -> Unit {
+  let observed = samples.val.observe(Some(h.number("ms")))
+  if observed is Interrupted(_) {
+    return lost_metrics()
+  }
+  display(h)
+  sample(
+    h,
+    if h.number("profile") == 0.0 || !h.guest() {
+      0
+    } else if h.number("profile") == 1.0 {
+      1
+    } else {
+      2
     },
-    failed,
   )
+  update_meter(h)
+  latest.val = Some(h)
+  samples.val = observed
+  @browser.set_text("updated", local_time())
+  feed_status()
 }
 
 ///|
@@ -412,8 +403,8 @@ fn main {
     change_language()
   }
   bind_plot()
-  poll()
   bind_relay()
+  bind_feed()
 }
 
 ///|
