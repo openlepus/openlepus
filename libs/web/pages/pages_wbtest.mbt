@@ -383,7 +383,7 @@ test "all dashboard variants load one application module" {
 
 ///|
 test "plug compositions include only supported interfaces and service panels" {
-  for mode in [Station, Setup, Lab] {
+  for mode in [Station, Setup, Lab, Dual] {
     let (html, sheet) = plug_assets(mode~)
     fn has(id : String) {
       html.contains(" id=\"\{id}\"")
@@ -395,14 +395,15 @@ test "plug compositions include only supported interfaces and service panels" {
         "ssid", "signal", "channel", "auth", "server", "resolver", "lease-time",
         "lease-left",
       ] {
-      assert_eq(has(id), mode is Station)
+      assert_eq(has(id), mode is (Station | Dual))
     }
-    assert_eq(has("lan-ip"), mode is Lab)
-    assert_eq(has("wan-ip"), mode is (Station | Lab))
+    assert_eq(has("hotspot"), mode is Dual)
+    assert_eq(has("lan-ip"), mode is (Lab | Dual))
+    assert_eq(has("wan-ip"), mode is (Station | Lab | Dual))
     assert_eq(has("ap-ip"), mode is Setup)
-    assert_eq(has("client"), mode is (Station | Lab))
+    assert_eq(has("client"), mode is (Station | Lab | Dual))
     for id in ["pool", "leases", "record", "answers"] {
-      assert_eq(has(id), mode is (Setup | Lab))
+      assert_eq(has(id), mode is (Setup | Lab | Dual))
     }
     for
       id in [

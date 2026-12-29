@@ -1,5 +1,6 @@
 ///|
-/// Boot profile 0 is STA, 1 is setup, 2 is the isolated router fixture.
+/// Boot profile 0 is STA, 1 is setup, 2 is the guest router,
+/// and 3 is the guarded physical AP+STA trial.
 /// Link 1 is the AP, 2 the uplink. Service numbers are local UDP ports,
 /// with 0 reserved for forwarding. Reject unknown inputs.
 pub fn permits(
@@ -14,23 +15,31 @@ pub fn permits(
       (
         link == 1 &&
         (service == 67 || service == 53) &&
-        (profile == 1 || (profile == 2 && guest))
+        (profile == 1 || (profile == 2 && guest) || (profile == 3 && !guest))
       ) ||
       (link == 1 && profile == 1 && !guest && service == 5353) ||
-      (link == 2 && profile == 0 && !guest && service == 5353) ||
-      (link == 2 && service == 68 && (profile == 0 || (profile == 2 && guest))) ||
-      (service == 0 && (link == 1 || link == 2) && profile == 2 && guest)
+      (link == 2 && (profile == 0 || profile == 3) && !guest && service == 5353) ||
+      (
+        link == 2 &&
+        service == 68 &&
+        (profile == 0 || (profile == 2 && guest) || (profile == 3 && !guest))
+      ) ||
+      (
+        service == 0 &&
+        (link == 1 || link == 2) &&
+        ((profile == 2 && guest) || (profile == 3 && !guest))
+      )
     )
   },
 } {
-  let lab = profile == 2 && guest
+  let lab = if guest { profile == 2 } else { profile == 3 }
   if link == 1 {
     ((profile == 1 || lab) && (service == 67 || service == 53)) ||
     (profile == 1 && !guest && service == 5353) ||
     (lab && service == 0)
   } else if link == 2 {
     ((profile == 0 || lab) && service == 68) ||
-    (profile == 0 && !guest && service == 5353) ||
+    ((profile == 0 || lab) && !guest && service == 5353) ||
     (lab && service == 0)
   } else {
     false

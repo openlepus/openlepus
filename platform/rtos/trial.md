@@ -317,3 +317,52 @@ The revised C2 image uses 666,000 bytes and 97,400 bytes of static D/IRAM.
 The QEMU OpenETH client obtained a 24-hour lease. Missing radio readings
 remain blank (—). Live radio fields and heap for this revision still need
 a physical trial. SETUP and STA remain separate builds.
+
+## Simultaneous AP and station trial
+
+APSTA is a separate C2 build for the verified board. Use the guarded
+station inputs with a fresh AP passphrase, append `router.defaults` to
+the configuration defaults and select `APSTA`. Supply `TRIAL_PEER_FILE`
+as a private file containing the dotted IPv4 address of a controlled
+on-link UDP echo endpoint. Keep both that file and the image private.
+The original recovery partition is selected before networking. This build
+cannot confirm itself or persist Wi-Fi settings.
+
+The station uses the saved upstream credentials and the SDK DHCP client.
+The WPA2 AP follows the station channel. Its SDK DHCP server is disabled.
+Only the AP binds UDP 67 and 53. It advertises the AP address as gateway
+and serves the local record `openlepus.plug`. Only the station publishes
+`plug.local`. Management is reachable on both interfaces. The two subnets
+must be distinct.
+
+The [lwIP hooks](esp32/main/forward.c) reject direct upstream routes into
+the AP subnet before reverse translation. Only UDP between the four pool
+addresses and the specified peer on port 19081 can be forwarded. The
+16-entry NAPT table belongs to lwIP. The address filter does not authenticate
+a lease holder. Use a private test network. This profile provides neither
+general Internet access nor upstream DNS recursion.
+
+To check the path, send a random payload from an AP lease to the echo
+endpoint using the AP gateway. Verify the station source address, mapped
+port and decremented TTL at the peer. Return the reversed payload and
+verify the original address and port at the AP client. Check that an
+adjacent destination port receives nothing. Independently query local DNS
+and renew the AP lease while checking the station sockets with unicast
+DNS and DHCPINFORM. Avoid sending DHCP broadcasts on the upstream network.
+
+The unconfirmed C2 image used 693,680 bytes of flash and 97,488 bytes of
+static D/IRAM. The station received a 12-hour lease. The AP served two
+leases and the controlled client renewed nine times. Both upstream UDP
+probes returned port unreachable. The echo exchange passed 82 consecutive
+round trips. The adjacent port received no forwarded traffic.
+
+With the dashboard open, the 8-bit heap held 161,456 bytes. Free space
+at ready was 82,380 bytes. Across 222 samples from seconds 60 through
+299, median free space was 67,332 bytes and the median largest block
+was 64,512 bytes. Minimum free space since ready was 48,052 bytes.
+Median free space with one and two leases was 68,120 and 65,536 bytes
+respectively. These windows include different workloads. The measurement
+does not establish a per-client cost or sustained throughput. The recovery
+page was reachable 307 seconds after upload.
+The restored boot region, factory recovery and vendor application matched
+the backups. The restored relay was off.

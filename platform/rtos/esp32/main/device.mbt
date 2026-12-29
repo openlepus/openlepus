@@ -28,7 +28,11 @@ pub fn run_device() -> Unit {
     @plug.permits(mode, lab, 1, 53)
   guard (mode == 0 && client) ||
     (mode == 1 && servers) ||
-    (mode == 2 && client && servers && @plug.permits(mode, lab, 1, 0)) else {
+    ((mode == 2 || mode == 3) &&
+      client &&
+      servers &&
+      @plug.permits(mode, lab, 1, 0) &&
+      @plug.permits(mode, lab, 2, 0)) else {
     return
   }
   let mut trial = prepare_trial()

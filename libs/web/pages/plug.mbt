@@ -31,7 +31,7 @@ fn Dashboard::power_panel(self : Dashboard) -> View {
 ///|
 fn Dashboard::link_panel(self : Dashboard) -> View {
   plug_panel(
-    if self.mode is Some(Station) {
+    if self.mode is Some(Station | Dual) {
       self.label("Wi-Fi connection", "无线连接")
     } else {
       self.label("Network", "网络")
@@ -40,13 +40,18 @@ fn Dashboard::link_panel(self : Dashboard) -> View {
     [
       (self.label("Interface", "接口"), "iface"),
       (self.label("Profile", "工作模式"), "profile"),
-      ..if self.mode is Some(Station) {
+      ..if self.mode is Some(Station | Dual) {
         [
           ("SSID", "ssid"),
           (self.label("Signal", "信号强度"), "signal"),
           (self.label("Channel", "信道"), "channel"),
           (self.label("AP security", "热点认证方式"), "auth"),
         ]
+      } else {
+        []
+      },
+      ..if self.mode is Some(Dual) {
+        [(self.label("Setup SSID", "热点名称"), "hotspot")]
       } else {
         []
       },
@@ -80,7 +85,7 @@ fn Dashboard::dns_panel(self : Dashboard) -> View {
     self.label("DNS service", "DNS 服务"),
     "globe",
     [
-      ..if self.mode is Some(Setup | Lab) {
+      ..if self.mode is Some(Setup | Lab | Dual) {
         [
           (self.label("Local record", "本地记录"), "record"),
           (self.label("Replies generated", "已生成应答"), "answers"),
@@ -96,14 +101,18 @@ fn Dashboard::dns_panel(self : Dashboard) -> View {
 ///|
 fn Dashboard::dhcp_panel(self : Dashboard) -> View {
   plug_panel(
-    if self.mode is Some(Station) {
-      self.label("DHCP client", "DHCP 客户端")
+    if self.mode is Some(Station | Dual) {
+      if self.mode is Some(Dual) {
+        self.label("DHCP client and leases", "DHCP 客户端与租约")
+      } else {
+        self.label("DHCP client", "DHCP 客户端")
+      }
     } else {
       self.label("DHCP leases", "DHCP 租约")
     },
     "monitor",
     [
-      ..if self.mode is Some(Station) {
+      ..if self.mode is Some(Station | Dual) {
         [
           (self.label("IPv4 address", "IPv4 地址"), "management"),
           (self.label("Gateway", "网关"), "gateway"),
@@ -118,12 +127,12 @@ fn Dashboard::dhcp_panel(self : Dashboard) -> View {
       } else {
         []
       },
-      ..if self.mode is Some(Station | Lab) {
+      ..if self.mode is Some(Station | Lab | Dual) {
         [(self.label("Status", "状态"), "client")]
       } else {
         []
       },
-      ..if self.mode is Some(Setup | Lab) {
+      ..if self.mode is Some(Setup | Lab | Dual) {
         [
           (self.label("Address pool", "地址池"), "pool"),
           (self.label("Active leases", "有效租约"), "leases"),

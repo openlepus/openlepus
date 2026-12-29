@@ -21,6 +21,7 @@ pub(all) enum PlugMode {
   Station
   Setup
   Lab
+  Dual
 }
 
 // Type aliases

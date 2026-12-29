@@ -6,11 +6,11 @@
 
 extern esp_netif_t *management_netif(void);
 static int mdns = -1;
-#ifdef LAB_SETUP
+#if defined(LAB_SETUP) || defined(LAB_APSTA)
 static int dhcp = -1, dns = -1;
 #endif
 static int socket_for(int port) {
-#ifdef LAB_SETUP
+#if defined(LAB_SETUP) || defined(LAB_APSTA)
   if (port == 67)
     return dhcp;
   if (port == 53)
@@ -34,7 +34,7 @@ static int listener(esp_netif_t *ap, int port) {
   return fd;
 }
 
-#ifdef LAB_SETUP
+#if defined(LAB_SETUP) || defined(LAB_APSTA)
 void setup_listeners(esp_netif_t *ap) {
   dhcp = listener(ap, 67);
   dns = listener(ap, 53);

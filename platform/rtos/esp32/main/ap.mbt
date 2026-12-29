@@ -1,11 +1,15 @@
 ///|
-fn local_peer(src : UInt32, _ip : UInt32, _mask : UInt32) -> Bool {
-  src >= pool.first && src <= pool.last
+fn local_peer(src : UInt32, ip : UInt32, mask : UInt32) -> Bool {
+  if profile() == 3 {
+    @plug.station_peer(src, ip, mask)
+  } else {
+    src >= pool.first && src <= pool.last
+  }
 }
 
 ///|
 fn poll_network(output : Int32) -> Unit {
-  wifi_poll(output, 1)
+  wifi_poll(output, if profile() == 3 { 2 } else { 1 })
   for service in [67, 53] {
     guard @plug.permits(profile(), false, 1, service) else { continue }
     let n = wifi_read(service, buf)

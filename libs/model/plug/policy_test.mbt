@@ -1,7 +1,7 @@
 ///|
-test "only the lab combines uplink, downstream services and forwarding" {
+test "only router trials combine uplink, downstream services and forwarding" {
   for guest in [true, false] {
-    for profile in [-1, 0, 1, 2, 3] {
+    for profile in [-1, 0, 1, 2, 3, 4] {
       for link in [0, 1, 2, 3] {
         let allowed = match (profile, guest, link) {
           (0, false, 2) => [68, 5353]
@@ -10,6 +10,8 @@ test "only the lab combines uplink, downstream services and forwarding" {
           (1, true, 1) => [53, 67]
           (2, true, 1) => [0, 53, 67]
           (2, true, 2) => [0, 68]
+          (3, false, 1) => [0, 53, 67]
+          (3, false, 2) => [0, 68, 5353]
           _ => []
         }
         for port in [-1, 0, 53, 67, 68, 80, 5353] {

@@ -153,8 +153,13 @@ fn display(h : Snapshot) -> Unit {
   }
   let sta = h.number("profile") == 0.0
   let setup = h.number("profile") == 1.0
-  let lab = !sta && !setup
-  let up = if sta { h.label("ip") != "0.0.0.0" } else { h.number("wan") == 1.0 }
+  let dual = h.number("profile") == 3.0
+  let lab = !sta && !setup && !dual
+  let up = if sta || dual {
+    h.label("ip") != "0.0.0.0"
+  } else {
+    h.number("wan") == 1.0
+  }
   let off = t("Off", "已关闭")
   let total = h.number("heap_bytes")
   let used = total - h.number("free_bytes")
@@ -216,7 +221,9 @@ fn display(h : Snapshot) -> Unit {
   )
   @browser.set_text(
     "profile",
-    if sta {
+    if dual {
+      "AP + STA"
+    } else if sta {
       "STA"
     } else if setup {
       t("Setup AP", "配网 AP")
@@ -255,14 +262,14 @@ fn display(h : Snapshot) -> Unit {
       "wan-ip",
       if !up {
         "—"
-      } else if sta {
+      } else if sta || dual {
         h.label("ip")
       } else {
         "198.51.100.10"
       },
     )
     @browser.set_text("wan-flow", flow(if lab { 2 } else { 0 }))
-    if sta {
+    if sta || dual {
       display_station(h, up)
     } else {
       @browser.set_text(
@@ -275,8 +282,18 @@ fn display(h : Snapshot) -> Unit {
       )
     }
   }
-  if lab {
-    @browser.set_text("lan-link", t("Virtual", "虚拟链路"))
+  if dual {
+    @browser.set_text("hotspot", h.label("hotspot"))
+  }
+  if lab || dual {
+    @browser.set_text(
+      "lan-link",
+      if dual {
+        "Wi-Fi AP"
+      } else {
+        t("Virtual", "虚拟链路")
+      },
+    )
     @browser.set_text("lan-ip", "192.0.2.1")
     @browser.set_text("lan-flow", flow(1))
   }
@@ -303,7 +320,9 @@ fn display(h : Snapshot) -> Unit {
     @browser.set_text("answers", h.number("answers").to_int().to_string())
   }
   titles(
-    if sta {
+    if dual {
+      t("STA traffic", "STA 流量")
+    } else if sta {
       t("Device traffic", "本机流量")
     } else if setup {
       t("AP traffic", "AP 流量")

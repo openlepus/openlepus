@@ -346,6 +346,7 @@ pub(all) enum PlugMode {
   Station
   Setup
   Lab
+  Dual
 }
 
 ///|
@@ -363,6 +364,16 @@ pub fn plug_assets(mode~ : PlugMode = Lab) -> (String, String) {
       cards: match mode {
         Station => [Throughput, Interface(Wan), Device, Memory, Dns, Clients]
         Setup => [Throughput, Device, Memory, Diagnostics, Dns, Clients]
+        Dual =>
+          [
+            Throughput,
+            Interface(Wan),
+            Interface(Lan),
+            Device,
+            Memory,
+            Dns,
+            Clients,
+          ]
         Lab =>
           [
             Throughput,
