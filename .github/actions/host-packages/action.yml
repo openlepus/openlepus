@@ -13,7 +13,7 @@ runs:
         PROFILE: ${{ inputs.profile }}
       run: |
         bash .github/ci/host-packages.sh plan
-        echo /usr/lib/llvm-23/bin >> "$GITHUB_PATH"
+        echo /usr/lib/llvm-21/bin >> "$GITHUB_PATH"
     - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       if: steps.plan.outputs.digest != ''
       with:
@@ -25,7 +25,7 @@ runs:
       run: bash .github/ci/host-packages.sh install
     - shell: bash
       run: |
-        clang --version | grep -F 'clang version 23.'
-        ld.lld --version | grep -F 'LLD 23.'
-        llvm-extract --version | grep -F 'LLVM version 23.'
-        llc --version | grep -F 'LLVM version 23.'
+        clang --version | grep -F 'clang version 21.'
+        ld.lld --version | grep -F 'LLD 21.'
+        llvm-extract --version | grep -F 'LLVM version 21.'
+        llc --version | grep -F 'LLVM version 21.'

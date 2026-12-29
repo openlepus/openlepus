@@ -39,16 +39,16 @@ moon build apps/manager --target-dir "$OPENLEPUS_BUILD_DIR"
 
 Verify the compiler and Core versions above and look for `openlepus/manager` with target `native`. The [ARM64 driver](../tools/driver.mbtx) uses Clang and LLD for static musl binaries. Only the production service C file gets `-Os`. PID 1 and the runtime keep `-O2`. The [firmware build](../tools/firmware.mbtx) uses `-Oz` for generated C and extracts the heap-free loader entry from Clang bitcode.
 
-### LLVM 23
+### LLVM 21
 
-Use Clang, LLD and LLVM 23 for ARM64 Linux, BPI-R3 and firmware. Keep `clang`, `llvm-extract` and `llc` on the same major version for the EFI loader. The host demo only needs a C compiler.
+Use Clang, LLD and LLVM 21 for ARM64 Linux, BPI-R3 and firmware. Keep `clang`, `llvm-extract` and `llc` on the same major version for the EFI loader. The host demo only needs a C compiler.
 
-Ubuntu 26.04 defaults to LLVM 21. The [CI runners](../.github/ci/host-packages.sh) and [build image](../.github/ci/Dockerfile) use the [LLVM 23 branch](https://apt.llvm.org/) for Ubuntu 26.04. Its signed packages follow branch updates and can include changes ahead of the next point release. The [APT source](../tools/apt/llvm.sources) scopes the signing key to that repository. The [sysroot recipe](../tools/ubuntu-packages.sh) gets the AArch64 compiler runtime from the same branch.
+The [CI runners](../.github/ci/host-packages.sh) and [build image](../.github/ci/Dockerfile) use Ubuntu 26.04’s default LLVM major version. They install versioned packages from Ubuntu’s own repositories. The [sysroot recipe](../tools/ubuntu-packages.sh) also uses Ubuntu’s `libclang-rt-21-dev:arm64`.
 
-With the versioned packages `clang-23`, `lld-23` and `llvm-23` installed, select them in the build shell.
+With the versioned packages `clang-21`, `lld-21` and `llvm-21` installed, select them in the build shell.
 
 ```bash
-export PATH="/usr/lib/llvm-23/bin:$PATH"
+export PATH="/usr/lib/llvm-21/bin:$PATH"
 clang --version
 ld.lld --version
 llvm-extract --version

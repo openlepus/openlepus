@@ -163,7 +163,7 @@ jobs:
         id: tools
         if: ${{ !inputs.clean_kernel }}
         run: |
-          dpkg-query -W clang-23 lld-23 llvm-23 libc6 > "$RUNNER_TEMP/kernel-tools"
+          dpkg-query -W clang-21 lld-21 llvm-21 libc6 > "$RUNNER_TEMP/kernel-tools"
           echo "digest=$(sha256sum "$RUNNER_TEMP/kernel-tools" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - &recipes
         name: Fingerprint shared and target-specific build inputs
@@ -198,7 +198,7 @@ jobs:
         run: &build-kernel |
           bash .github/ci/ubuntu-apt.sh update -qq
           bash .github/ci/ubuntu-apt.sh install -y --no-install-recommends bc bison flex libelf-dev libssl-dev
-          dpkg-query -W clang-23 lld-23 llvm-23 libc6 | cmp - "$RUNNER_TEMP/kernel-tools"
+          dpkg-query -W clang-21 lld-21 llvm-21 libc6 | cmp - "$RUNNER_TEMP/kernel-tools"
           JOBS=$(nproc) moon run tools/build.mbtx -- kernel
           echo "Linux build including source preparation took ${SECONDS}s." >> "$GITHUB_STEP_SUMMARY"
       - name: Verify kernel outputs before sharing them
@@ -314,9 +314,9 @@ jobs:
         name: Identify the board toolchain
         id: tools
         run: |
-          digest=$(dpkg-query -W clang-23 lld-23 llvm-23 libc6 | tee "$RUNNER_TEMP/kernel-tools" | sha256sum)
+          digest=$(dpkg-query -W clang-21 lld-21 llvm-21 libc6 | tee "$RUNNER_TEMP/kernel-tools" | sha256sum)
           echo "digest=${digest%% *}" >> "$GITHUB_OUTPUT"
-          dpkg-query -W clang-23 lld-23 llvm-23 libc6 device-tree-compiler > "$RUNNER_TEMP/bpi-r3-tools"
+          dpkg-query -W clang-21 lld-21 llvm-21 libc6 device-tree-compiler > "$RUNNER_TEMP/bpi-r3-tools"
           echo "kernel=$(sha256sum "$RUNNER_TEMP/bpi-r3-tools" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - &board-cache
         name: Restore only the BPI-R3 kernel and SD boot artifacts
@@ -339,7 +339,7 @@ jobs:
         if: steps.kernel.outputs.cache-hit != 'true' && (!inputs.clean_kernel || env.PREPARE_ONLY != 'true')
         run: |
           bash .github/ci/ubuntu-apt.sh install -y --no-install-recommends bc bison flex libelf-dev libssl-dev
-          dpkg-query -W clang-23 lld-23 llvm-23 libc6 device-tree-compiler | cmp - "$RUNNER_TEMP/bpi-r3-tools"
+          dpkg-query -W clang-21 lld-21 llvm-21 libc6 device-tree-compiler | cmp - "$RUNNER_TEMP/bpi-r3-tools"
           JOBS=$(nproc) moon run tools/build.mbtx -- kernel bpi-r3
       - &board-verify
         name: Verify the ARM64 Image and BPI-R3 SD tree
@@ -606,7 +606,7 @@ jobs:
       - name: Fingerprint the kernel toolchain
         id: tools
         run: |
-          dpkg-query -W clang-23 lld-23 llvm-23 libc6 | tee "$RUNNER_TEMP/kernel-tools"
+          dpkg-query -W clang-21 lld-21 llvm-21 libc6 | tee "$RUNNER_TEMP/kernel-tools"
           echo "digest=$(sha256sum "$RUNNER_TEMP/kernel-tools" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - *recipes
       - name: Restore exact kernel outputs
