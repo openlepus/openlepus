@@ -1,5 +1,10 @@
 ///|
-async fn link(b : Board, seq~ : Int32 = 0, gateway? : Bytes) -> @network.Link {
+async fn link(
+  b : Board,
+  seq~ : Int32 = 0,
+  gateway? : Bytes,
+  listener? : @socket.TcpServer,
+) -> @network.Link {
   let address = match gateway {
     Some(mac) => mac
     None =>
@@ -11,7 +16,10 @@ async fn link(b : Board, seq~ : Int32 = 0, gateway? : Bytes) -> @network.Link {
       )
   }
   @network.Link::new(
-    @socket.Tcp::connect(@socket.Addr::parse("127.0.0.1:" + b.port)),
+    match listener {
+      Some(server) => @async.with_timeout(3000, () => server.accept())
+      None => @socket.Tcp::connect(@socket.Addr::parse("127.0.0.1:" + b.port))
+    },
     address,
     seq~,
   )
