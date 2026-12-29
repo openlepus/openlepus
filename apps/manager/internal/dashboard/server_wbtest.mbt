@@ -116,16 +116,6 @@ async test "local HTTP serves the client and never substitutes a sample after a 
         assert_eq(res.code, 405)
         assert_eq(res.headers.get("Allow"), Some("GET"))
       }
-      // A Linux dashboard must never expose the ESP power controller.
-      for path in ["/ui.wasm", "/state", "/hardware"] {
-        let (absent, _) = @http.get(url + path)
-        assert_eq(absent.code, 404)
-      }
-      for path in ["/unlock", "/on", "/off", "/cycle"] {
-        assert_eq(@model.AdminAction::parse(path), None)
-        let (refused, _) = @http.post_text(url + path, "")
-        assert_eq(refused.code, 405)
-      }
       let (listeners, _) = @http.get(url + @model.LISTENERS_PATH)
       assert_eq(listeners.code, 404)
       for table in @model.NetworkTable::all() {

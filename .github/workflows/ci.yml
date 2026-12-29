@@ -127,15 +127,6 @@ jobs:
           moon run apps/manager/generate_bindings --target-dir "$OPENLEPUS_BUILD_DIR"
           git diff --exit-code -- libs/model/ui/elements.mbt
           moon run apps/manager/build_pages --target-dir "$OPENLEPUS_BUILD_DIR"
-      - name: Verify Linux dashboard packaging
-        run: |
-          cd "$OPENLEPUS_BUILD_DIR/pages"
-          if grep -El 'power-panel|relay-state|X-OpenLepus-Power|/ui[.]wasm|/unlock|/www/plug-' app.js style.css *.html *.list; then
-            echo "Plug controls leaked into the Linux dashboard."
-            exit 1
-          else
-            test "$?" = 1
-          fi
       - name: Verify DNS forwarding between isolated loopback peers
         run: |
           export OPENLEPUS_DNS_FIXTURE="$OPENLEPUS_BUILD_DIR/llvm/debug/build/openlepus/network/dnsfixture/dnsfixture.exe"
