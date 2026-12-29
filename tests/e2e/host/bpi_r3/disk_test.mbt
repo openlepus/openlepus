@@ -82,6 +82,31 @@ async fn gpt(path : String, size : Int64) -> Bytes {
 }
 
 ///|
+/// Start from the original template each time so a previous relocation
+/// cannot mask a bad backup header. Include the state volume in the comparison.
+async fn check_relocation(target : String, bytes : Int64) -> Unit {
+  card(target, dir => {
+    let path = dir + "/sd.img"
+    let entries = gpt(path, 240L * 1048576L)
+    ignore(run("truncate", ["-s", bytes.to_string(), path]))
+    ignore(run("sgdisk", ["--move-second-header", path]))
+    assert_true(gpt(path, bytes) == entries)
+    let first = 34
+    let end = 262144
+    ignore(
+      run("cmp", [
+        "-i",
+        (first * 512).to_string(),
+        "-n",
+        ((end - first) * 512).to_string(),
+        @lab.artifact("bpi-r3/" + target + "-disk/sd.img"),
+        path,
+      ]),
+    )
+  })
+}
+
+///|
 async fn check_ext4(path : String) -> Unit {
   ignore(inspect("e2fsck", ["-fn", path]))
   let info = inspect("dumpe2fs", [path]).split("\n").to_array()
