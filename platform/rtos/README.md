@@ -34,23 +34,42 @@ browser runs the embedded [Wasm-GC client](esp32/main/ui.mbt). Disconnecting
 the browser does not stop a cycle. Use only an isolated lab.
 
 The page follows the browser language (Chinese or English). It reads
-`GET /hardware` every five seconds independently of the relay stream. The
+`GET /hardware` once a second independently of the relay stream. The
 profile number is 0 for STA, 1 for SETUP and 2 for ROUTER. CPU frequency
 is in Hz and uptime in seconds. Flash size zero means unavailable. The
 8-bit heap counters report bytes, including minimum free space since ready
 and the largest free block. QEMU reports the simulated CPU and virtual flash
 with the C2 heap budget. These values do not describe a physical plug.
 
+The [shared dashboard renderer](../../libs/web/pages/page.mbt) generates
+the network view, system information and styles for both devices. The
+[plug adapter](../../apps/dashboard/plug/) uses the embedded Wasm-GC relay controller
+and keeps at most 61 samples in the browser. Static responses use prebuilt
+gzip streams. Use `curl --compressed` for those files. Clients that explicitly
+exclude gzip receive 406. JSON and events remain uncompressed.
+
+The chip model and core count come from ESP-IDF chip information. Architecture,
+IDF and FreeRTOS versions describe the linked build. The `rx` and `tx` arrays
+hold byte counts for the SDK interface, virtual LAN and virtual WAN in that
+order. The first uses ESP-NETIF events, which can be dropped under load.
+Guest link counts use IP record lengths, excluding the management transport.
+STA measures this device only. SETUP plots LAN, and ROUTER plots virtual WAN.
+The DHCP count includes unexpired leases. DNS counts generated replies.
+Unavailable gateway and interface addresses display a dash.
+
 ## Build from the repository root
 
 Use a private copy of the [pinned SDK](../../docs/development.md#moonbit-nightly)
 with MOON_HOME and MOON_TOOLCHAIN_ROOT pointing to that copy and its bin first
-on PATH. Resolve workspace dependencies including moonhttp 0.16.4. Activate
+on PATH. Install esbuild and gzip. Resolve workspace dependencies including moonhttp 0.16.4. Activate
 ESP-IDF v5.5.2 with its RISC-V toolchain, Python environment and Espressif QEMU
 9.2.2. The device uses the Native C backend and compiles the selected portable
 packages directly. The workspace LLVM and JS targets are unchanged.
 
 ```sh
+export OPENLEPUS_BUILD_DIR="$PWD/.local/build"
+moon build apps/dashboard apps/dashboard/plug --target js --release --deny-warn --target-dir "$OPENLEPUS_BUILD_DIR"
+moon run apps/manager/build_pages --target-dir "$OPENLEPUS_BUILD_DIR"
 moon -C "$MOON_HOME/lib/core" bundle --target native,wasm-gc
 target=c3
 variant=SETUP
@@ -58,6 +77,7 @@ b=.local/$target$variant
 defaults=sdkconfig.defaults
 if [ "$variant" = ROUTER ]; then defaults="$defaults;router.defaults"; fi
 cmake -S platform/rtos/esp32 -B "$b" -G Ninja -DIDF_TARGET=esp32$target \
+  -Dpages="$OPENLEPUS_BUILD_DIR/pages" \
   -DSDKCONFIG="$PWD/$b/sdkconfig" -DSDKCONFIG_DEFAULTS="$defaults" \
   -DVARIANT="$variant" -DPYTHON="$(which python)" -DPYTHON_DEPS_CHECKED=1
 ninja -C "$b" -j6
@@ -66,17 +86,19 @@ wc -c "$b/plug.bin"
 ```
 
 Use distinct directories per variant. For C2 select c2 and stop after sizing.
-The application includes HTML and Wasm. Static D/IRAM includes IRAM code.
+Regenerate the pages after editing shared components. The six embedded
+resources (HTML, CSS, JS, Wasm, icons and logo) occupy 22,948 compressed
+bytes, down from 66,263 bytes before compression. Static D/IRAM includes IRAM code.
 These figures exclude runtime allocations and the application size excludes
 the bootloader and partitions.
 
 | Build | Application bytes | Static D/IRAM bytes | C3 free 8-bit heap at ready |
 | --- | ---: | ---: | ---: |
-| C2 STA | 653040 | 91844 | — |
-| C2 SETUP | 674832 | 91940 | — |
-| C3 STA | 352368 | — | 106076 |
-| C3 SETUP | 382576 | — | 103548 |
-| C3 ROUTER | 387936 | — | 103548 |
+| C2 STA | 674640 | 91992 | — |
+| C2 SETUP | 697664 | 92068 | — |
+| C3 STA | 364608 | — | 105884 |
+| C3 SETUP | 397328 | — | 103356 |
+| C3 ROUTER | 402912 | — | 103356 |
 
 ## Run only the C3 guest
 
@@ -150,7 +172,7 @@ cmake -S platform/rtos/esp32 -B "$b" -DGUEST_STRESS=ON
 ninja -C "$b" -j5
 ```
 
-On a clean guest, read /hardware, fetch /ui.wasm, subscribe to /events for 17 seconds
+On a clean guest, read /hardware, verify all six gzip streams, fetch /ui.wasm, subscribe to /events for 17 seconds
 and start the matching peer if applicable. Turn on and cycle the mock relay.
 During the subscription, read state 140 times at ten requests per second
 and request /hardware every five seconds.
@@ -166,9 +188,9 @@ capabilities, heap fragmentation over time and C2 ROM behavior can differ.
 
 | Profile | Model heap | Model low | Stress heap | Stress low |
 | --- | ---: | ---: | ---: | ---: |
-| STA | 167404 | 93008 | 99488 | 25612 |
-| SETUP | 167308 | 88408 | 99392 | 21896 |
-| ROUTER | 167308 | 87232 | 99392 | 21424 |
+| STA | 167260 | 92816 | 99344 | 23640 |
+| SETUP | 167180 | 89348 | 99264 | 21276 |
+| ROUTER | 167180 | 87908 | 99264 | 20524 |
 
 All six runs returned 140 HTTP 200 responses each. The SSE stream showed
 off, on, off and on. The SETUP and ROUTER peers passed under both limits.

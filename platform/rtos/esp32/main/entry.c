@@ -2,6 +2,7 @@
 #include "esp_event.h"
 #include "esp_flash.h"
 #include "esp_heap_caps.h"
+#include "esp_idf_version.h"
 #include "esp_netif.h"
 #include "esp_private/esp_clk.h"
 #include "esp_timer.h"
@@ -31,12 +32,29 @@ static void stats(const char *phase) {
          (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT),
          (unsigned)uxTaskGetStackHighWaterMark(NULL), server_free);
 }
+// One event-loop writer per physical interface. The device task samples
+// both directions together. Guest fixtures count IP bytes outside OpenETH.
+static esp_netif_t *iface;
+static portMUX_TYPE lock = portMUX_INITIALIZER_UNLOCKED;
+static uint64_t rx[3], tx[3];
+void link_bytes(int link, int outgoing, unsigned size) {
+  if (link < 0 || link > 2)
+    return;
+  portENTER_CRITICAL(&lock);
+  (outgoing ? tx : rx)[link] += size;
+  portEXIT_CRITICAL(&lock);
+}
+static void traffic(void *arg, esp_event_base_t base, int32_t id, void *data) {
+  const ip_event_tx_rx_t *p = data;
+  if (p->esp_netif == iface)
+    link_bytes(0, p->dir == ESP_NETIF_TX, p->len);
+}
 static void network(void) {
   ESP_ERROR_CHECK(esp_netif_init());
   ESP_ERROR_CHECK(esp_event_loop_create_default());
 #if CONFIG_IDF_TARGET_ESP32C3
   esp_netif_config_t cfg = ESP_NETIF_DEFAULT_ETH();
-  esp_netif_t *iface = esp_netif_new(&cfg);
+  iface = esp_netif_new(&cfg);
   eth_mac_config_t mc = ETH_MAC_DEFAULT_CONFIG();
   eth_phy_config_t pc = ETH_PHY_DEFAULT_CONFIG();
   pc.autonego_timeout_ms = 100;
@@ -57,10 +75,10 @@ static void network(void) {
 #else
   ESP_ERROR_CHECK(nvs_flash_init());
 #ifdef LAB_SETUP
-  extern void ap_create(void);
-  ap_create();
+  extern esp_netif_t *ap_create(void);
+  iface = ap_create();
 #else
-  esp_netif_create_default_wifi_sta();
+  iface = esp_netif_create_default_wifi_sta();
 #endif
   wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
   ESP_ERROR_CHECK(esp_wifi_init(&cfg));
@@ -77,6 +95,9 @@ static void network(void) {
     ESP_ERROR_CHECK(esp_wifi_connect());
 #endif
 #endif
+  ESP_ERROR_CHECK(
+      esp_event_handler_register(IP_EVENT, IP_EVENT_TX_RX, traffic, NULL));
+  ESP_ERROR_CHECK(esp_netif_tx_rx_event_enable(iface));
 }
 
 extern void moonbit_init(void), moonbit_allocator_init(void);
@@ -91,8 +112,12 @@ void mock_write(int state) {
   xQueueOverwrite(changes, &state);
   printf("GPIO %d at %ld\n", state, (long)clock_ms());
 }
-extern const char _binary_ui_wasm_start[], _binary_ui_wasm_end[],
-    _binary_index_html_start[], _binary_index_html_end[];
+extern const char _binary_index_html_gz_start[], _binary_index_html_gz_end[];
+extern const char _binary_ui_wasm_gz_start[], _binary_ui_wasm_gz_end[];
+extern const char _binary_app_js_gz_start[], _binary_app_js_gz_end[];
+extern const char _binary_style_css_gz_start[], _binary_style_css_gz_end[];
+extern const char _binary_icons_svg_gz_start[], _binary_icons_svg_gz_end[];
+extern const char _binary_mark_webp_gz_start[], _binary_mark_webp_gz_end[];
 static SemaphoreHandle_t ready, done;
 static int event, route;
 static _Atomic int relay;
@@ -100,9 +125,17 @@ static char input[1536], header[256];
 static const char *payload(int op, int state) {
   switch (op) {
   case 1:
-    return _binary_index_html_start;
+    return _binary_index_html_gz_start;
   case 2:
-    return _binary_ui_wasm_start;
+    return _binary_ui_wasm_gz_start;
+  case 9:
+    return _binary_app_js_gz_start;
+  case 10:
+    return _binary_style_css_gz_start;
+  case 11:
+    return _binary_icons_svg_gz_start;
+  case 12:
+    return _binary_mark_webp_gz_start;
   case 8:
     return input;
   case 4:
@@ -114,9 +147,17 @@ static const char *payload(int op, int state) {
 }
 int payload_size(int op) {
   if (op == 1)
-    return _binary_index_html_end - _binary_index_html_start;
+    return _binary_index_html_gz_end - _binary_index_html_gz_start;
   if (op == 2)
-    return _binary_ui_wasm_end - _binary_ui_wasm_start;
+    return _binary_ui_wasm_gz_end - _binary_ui_wasm_gz_start;
+  if (op == 9)
+    return _binary_app_js_gz_end - _binary_app_js_gz_start;
+  if (op == 10)
+    return _binary_style_css_gz_end - _binary_style_css_gz_start;
+  if (op == 11)
+    return _binary_icons_svg_gz_end - _binary_icons_svg_gz_start;
+  if (op == 12)
+    return _binary_mark_webp_gz_end - _binary_mark_webp_gz_start;
   return strlen(payload(op, 0));
 }
 // One server task owns the slot. The owner never waits for socket I/O.
@@ -256,25 +297,44 @@ void app_main(void) {
 
 // The HTTP worker has handed the slot to the owner. Once parsing completes,
 // reuse the request buffer for one immutable response until the send finishes.
-void snapshot_hardware(void) {
+void snapshot_hardware(int leases, int answers, int wan_up) {
+  esp_netif_ip_info_t ip = {0};
+  esp_netif_get_ip_info(iface, &ip);
+  uint64_t r[3], t[3];
+  portENTER_CRITICAL(&lock);
+  memcpy(r, rx, sizeof(r));
+  memcpy(t, tx, sizeof(t));
+  portEXIT_CRITICAL(&lock);
   esp_chip_info_t chip;
   esp_chip_info(&chip);
+  const char *model = chip.model == CHIP_ESP32C3   ? "esp32c3"
+                      : chip.model == CHIP_ESP32C2 ? "esp32c2"
+                                                   : "unknown";
   uint32_t flash = 0;
   if (esp_flash_get_size(NULL, &flash) != ESP_OK)
     flash = 0;
-  int n = snprintf(input, sizeof(input),
-                   "{\"chip\":\"" CONFIG_IDF_TARGET
-                   "\",\"guest\":%s,\"profile\":%d,"
-                   "\"cores\":%u,\"cpu_hz\":%d,\"flash_bytes\":%u,"
-                   "\"heap_bytes\":%u,\"free_bytes\":%u,\"low_bytes\":%u,"
-                   "\"largest_bytes\":%u,\"uptime_s\":%u}",
-                   guest() ? "true" : "false", profile(), (unsigned)chip.cores,
-                   esp_clk_cpu_freq(), (unsigned)flash,
-                   (unsigned)heap_caps_get_total_size(MALLOC_CAP_8BIT),
-                   (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),
-                   (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_8BIT),
-                   (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT),
-                   (unsigned)(clock_ms() / 1000));
+  int n = snprintf(
+      input, sizeof(input),
+      "{\"chip\":\"%s\",\"arch\":\"" CONFIG_IDF_TARGET_ARCH
+      "\",\"guest\":%s,\"profile\":%d,"
+      "\"cores\":%u,\"cpu_hz\":%d,\"flash_bytes\":%u,"
+      "\"heap_bytes\":%u,\"free_bytes\":%u,\"low_bytes\":%u,"
+      "\"largest_bytes\":%u,\"uptime_s\":%u,"
+      "\"ms\":%lld,\"idf\":\"%d.%d.%d\",\"kernel\":\"" tskKERNEL_VERSION_NUMBER
+      "\","
+      "\"ip\":\"" IPSTR "\",\"gateway\":\"" IPSTR "\","
+      "\"rx\":[%llu,%llu,%llu],\"tx\":[%llu,%llu,%llu],"
+      "\"leases\":%d,\"answers\":%d,\"wan\":%d}",
+      model, guest() ? "true" : "false", profile(), (unsigned)chip.cores,
+      esp_clk_cpu_freq(), (unsigned)flash,
+      (unsigned)heap_caps_get_total_size(MALLOC_CAP_8BIT),
+      (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),
+      (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_8BIT),
+      (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT),
+      (unsigned)(clock_ms() / 1000), clock_ms(), ESP_IDF_VERSION_MAJOR,
+      ESP_IDF_VERSION_MINOR, ESP_IDF_VERSION_PATCH, IP2STR(&ip.ip),
+      IP2STR(&ip.gw), r[0], r[1], r[2], t[0], t[1], t[2], leases, answers,
+      wan_up);
   if (n < 0 || n >= sizeof(input))
     strcpy(input, "{}");
 }

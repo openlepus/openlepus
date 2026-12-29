@@ -15,6 +15,11 @@ function(model_package name path)
   set(extra ${extra} ${name}.core PARENT_SCOPE)
 endfunction()
 model_package(plug plug)
+add_custom_command(OUTPUT encoding.core
+  COMMAND moonc build-package ${model}/service/http/encoding.mbt -pkg openlepus/model/service/http ${flags_native} -o encoding.core
+  DEPENDS ${model}/service/http/encoding.mbt VERBATIM)
+list(APPEND extra encoding.core)
+list(APPEND imports -i encoding.mi:encoding)
 list(APPEND imports -i plug.mi:plug)
 if(VARIANT STREQUAL "STA")
   return()

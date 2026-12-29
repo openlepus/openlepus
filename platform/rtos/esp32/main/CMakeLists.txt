@@ -28,9 +28,31 @@ add_custom_command(OUTPUT ${ui}
   COMMAND moonc build-package ${src}/ui.mbt -pkg ui ${flags_wasm-gc} -o ui.core
   COMMAND moonc link-core ${libs_wasm-gc} ui.core -main ui -target wasm-gc -exported_functions observe,command -o ${ui}
   DEPENDS ui.mbt ${libs_wasm-gc} VERBATIM)
-target_add_binary_data(${COMPONENT_LIB} "${src}/index.html" BINARY)
-target_add_binary_data(${COMPONENT_LIB} "${ui}" BINARY DEPENDS ${ui})
 set(repo "${src}/../../../..")
+set(pages "$ENV{OPENLEPUS_BUILD_DIR}/pages" CACHE PATH "Generated dashboard pages")
+if(NOT EXISTS "${pages}/plug.html")
+  message(FATAL_ERROR "Run apps/manager/build_pages first and set -Dpages=<build>/pages")
+endif()
+function(embed name source)
+  set(dest "${out}/${name}.gz")
+  add_custom_command(OUTPUT "${dest}"
+    COMMAND ${CMAKE_COMMAND} -Dsrc=${source} -Ddest=${dest} -P "${src}/gzip.cmake"
+    DEPENDS "${source}" "${src}/gzip.cmake" VERBATIM)
+  target_add_binary_data(${COMPONENT_LIB} "${dest}" BINARY DEPENDS "${dest}")
+endfunction()
+embed(index.html "${pages}/plug.html")
+embed(ui.wasm "${ui}")
+set(plug_js "${pages}/../js/release/build/openlepus/dashboard/plug/plug.js")
+set(host "${repo}/.mooncakes/openlepus/ui/browser/internal")
+file(GLOB host_modules CONFIGURE_DEPENDS "${host}/*.js")
+add_custom_command(OUTPUT "${out}/app.js"
+  COMMAND esbuild "${plug_js}" --bundle --minify --format=iife --platform=browser
+          "--alias:openlepus-ui-host=${host}/exports.js" "--outfile=${out}/app.js"
+  DEPENDS "${plug_js}" ${host_modules} VERBATIM)
+embed(app.js "${out}/app.js")
+embed(style.css "${pages}/plug.css")
+embed(icons.svg "${repo}/apps/dashboard/public/icons.svg")
+embed(mark.webp "${repo}/apps/dashboard/public/mark.webp")
 set(h "${repo}/.mooncakes/moonbitstack/moonhttp/src")
 set(files ${h}/http1/conn.mbt ${h}/http1/http1.mbt ${h}/http1/read.mbt ${h}/http1/write.mbt)
 set(extra header.core http1.core)

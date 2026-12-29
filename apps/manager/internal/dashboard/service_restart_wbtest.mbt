@@ -15,6 +15,7 @@ async test "restart validates origin, size and intent before one owner call" {
     origin: "https://device",
     mime: "application/json",
     english: true,
+    gzip: false,
     length: payload.length(),
   }
   let mut calls = 0
@@ -75,6 +76,7 @@ async test "manager result checks never submit changes and reject other targets"
       origin,
       mime: "application/json",
       english: true,
+      gzip: false,
       length: data.length(),
     }
     let result = supervised_change(call, En, reader, target=Manager, query~, execute=(

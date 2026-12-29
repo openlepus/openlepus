@@ -171,6 +171,10 @@ async fn activity(lab : Lab) -> Unit {
     progress("试用已生效")
     id
   }
+  // Memory now starts expanded. Reopen it to request a fresh snapshot
+  // before checking that history delivery goes idle.
+  page.locator("#resources summary").click()
+  page.locator("#resources:not([open])").wait_for(state=Attached)
   let frames = zh.frames
   page.locator("#resources summary").click()
   page.locator("#total[data-bytes]").wait_for()

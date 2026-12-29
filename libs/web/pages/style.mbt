@@ -64,7 +64,27 @@ fn dashboard_stylesheet(styles : StyleRegistry) -> String {
     #|.leases,.traffic,.ui-settings-panel,.ui-card:only-child,#resources{grid-column:1/-1}
     #|.controls{grid-row:span 2;display:flex;flex-direction:column;min-width:0px}
     #|.network-details{min-width:0px}
-    #|.controls .device{order:-1}
+    #|.controls .device,.system-info{order:-1}
+    #|.system-info{position:relative;padding:16px 0px 20px}
+    #|.system-info>p{font-size:13px;color:var(--muted);margin:6px 0px 12px}
+    #|.system-info dl{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:8px 12px}
+    #|.system-info dd,.system-info #hostname,.system-info #uptime{font-size:14px;font-weight:600;text-align:right;letter-spacing:normal;overflow-wrap:anywhere;margin:0px}
+    #|.system-info .name{justify-content:flex-end}
+    #|.system-info #copy{margin:-6px -12px -6px -4px}
+    #|.system-info #resources{margin-top:16px}
+    #|.system-info summary{font-size:14px;min-height:44px;color:var(--sub)}
+    #|.system-info #percent{margin-left:auto;color:var(--text);font-size:15px;position:static;letter-spacing:normal}
+    #|.system-info #resources .ui-icon{margin:0px;width:16px}
+    #|.system-info .capacity{text-align:right}
+    #|.system-info progress{appearance:none;width:100%;height:8px;border:0;border-radius:6px;overflow:hidden;background:var(--soft);margin:8px 0px}
+    #|.system-info progress::-webkit-progress-bar{background:var(--soft)}
+    #|.system-info progress::-webkit-progress-value{background:var(--accent);border-radius:6px}
+    #|.system-info progress::-moz-progress-bar{background:var(--accent)}
+    #|.controls .relay{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+    #|.relay button{color:var(--accent)}
+    #|.network-details>.ui-settings-panel{border-top:1px solid var(--border);padding:16px 0px}
+    #|.ui-settings-panel>dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px;margin:12px 0px}
+    #|.ui-settings-panel>dl dd{text-align:right;overflow-wrap:anywhere;font-weight:600}
     #|.controls .ui-settings-panel,.ui-port,.leases,.trend,#resources{border-top:1px solid var(--border)}
     #|#resources{margin-top:8px}
     #|summary{list-style:none;cursor:pointer;min-height:56px}
@@ -305,7 +325,7 @@ fn dashboard_stylesheet(styles : StyleRegistry) -> String {
     #|.dashboard:has(>.ui-port){grid-template-columns:repeat(2,minmax(0,1fr))}
     #|.dashboard>.ui-card:not(.ui-port){grid-column:1/-1}
     #|.controls{grid-row:auto}
-    #|.controls .device{order:0;border-top:1px solid var(--border)}
+    #|.controls .device,.controls .system-info{order:0;border-top:1px solid var(--border)}
     #|.traffic{padding:2px 0px 12px}
     #|.rates{margin:1px 0px 17px}
     #|.reading strong{font-size:clamp(27px,7.7vw,36px)}

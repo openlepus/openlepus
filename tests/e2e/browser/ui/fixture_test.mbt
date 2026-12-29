@@ -164,6 +164,9 @@ async fn dashboard(
           @js.any(route.request().url()),
         ])
         let path = url["pathname"].to_string()
+        if path == "/api/v1/hardware" {
+          return route.fulfill_full(body=String("Virtual board\nLinux test"))
+        }
         guard url["origin"].to_string() == origin &&
           route.request().http_method() == "GET" &&
           files.get(path) is Some(file) else {
@@ -231,7 +234,10 @@ async fn dashboard(
   let expected = if radio_only {
     ["network.status", "system.uptime"]
   } else {
-    ["network.status", "system.hostname", "system.maintenance", "system.uptime"]
+    [
+      "network.status", "system.hostname", "system.maintenance", "system.memory",
+      "system.uptime",
+    ]
   }
   expected.sort_by((a, b) => a.compare(b))
   assert_eq(keys, expected)

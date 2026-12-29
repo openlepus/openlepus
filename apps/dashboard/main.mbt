@@ -263,7 +263,20 @@ fn main {
   topics.append(@ui.page_topics(cards))
   active.val = Some(@subscription.Client::new(apply))
   if has(Resources) {
-    topics.retain(t => t != Memory)
+    attr(Resources, "open", "")
+    requests.keep(
+      @transport.request("GET", "/api/v1/hardware", "", 5000, 1024, (
+        status,
+        body,
+        _,
+        _,
+      ) => {
+        if status == 200 && body.split("\n").collect() is [hardware, kernel] {
+          text(HardwareInfo, hardware.to_owned())
+          text(KernelInfo, kernel.to_owned())
+        }
+      }),
+    )
     listeners.on_toggle(@ui.Element::Resources.id(), open => {
       if open && !topics.contains(Memory) {
         topics.push(Memory)

@@ -49,6 +49,8 @@ pub(all) enum Element {
   TrafficCursor
   TrafficSpan
   Resources
+  HardwareInfo
+  KernelInfo
   Diagnostics
   TablePrevious
   TableNext
@@ -217,6 +219,8 @@ pub fn Element::id(self : Element) -> String {
     TrafficCursor => "traffic-cursor"
     TrafficSpan => "traffic-span"
     Resources => "resources"
+    HardwareInfo => "hardware-info"
+    KernelInfo => "kernel-info"
     Diagnostics => "diagnostics"
     TablePrevious => "table-previous"
     TableNext => "table-next"

@@ -214,6 +214,8 @@ pub(all) enum Message {
   NetworkInfo
   Live
   Resources
+  HardwareInfo
+  KernelVersion
   RateTitle
   RateInfo
   RateLabel(Direction)
@@ -1057,7 +1059,9 @@ fn Message::entry(self : Message) -> (String, (String, String)) {
         ),
       )
     Live => ("live", ("实时", "Live"))
-    Resources => ("resources", ("系统资源", "System resources"))
+    Resources => ("resources", ("系统信息", "System information"))
+    HardwareInfo => ("hardware_info", ("硬件", "Hardware"))
+    KernelVersion => ("kernel_version", ("内核", "Kernel"))
     RateTitle => ("rate_title", ("WAN 流量", "WAN traffic"))
     RateInfo =>
       (

@@ -15,6 +15,7 @@ fn admit(request : @http1.Request, address : String) -> Result[Call, Int32] {
       | "content-type"
       | "origin"
       | "cookie"
+      | "accept-encoding"
       | "accept-language"
       | "upgrade"
       | "connection"
@@ -82,6 +83,8 @@ fn admit(request : @http1.Request, address : String) -> Result[Call, Int32] {
     origin: headers.get("origin").unwrap_or(""),
     mime: headers.get("content-type").unwrap_or(""),
     english: lang == En,
+    gzip: request.verb == "GET" &&
+    @http.accepts_gzip(headers.get("accept-encoding").unwrap_or("")),
   })
 }
 
@@ -129,6 +132,12 @@ fn external(answer : Answer, reuse~ : Bool = false) -> @http1.Response raise {
     if !value.is_empty() {
       fields.push(@header.Header::of(name, value))
     }
+  }
+  if answer.gzip {
+    fields.push(@header.Header::of("content-encoding", "gzip"))
+  }
+  if answer.status == 200 && answer.mime != EVENT_STREAM {
+    fields.push(@header.Header::of("vary", "Accept-Encoding"))
   }
   if !answer.lang.is_empty() {
     fields.push(@header.Header::of("vary", "Cookie, Accept-Language"))

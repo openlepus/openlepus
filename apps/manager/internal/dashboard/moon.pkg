@@ -16,6 +16,7 @@ import {
   "openlepus/web/profiles",
   "openlepus/web/routes",
   "openlepus/model",
+  "openlepus/model/service/http" @encoding,
   "openlepus/model/rescue",
   "openlepus/services/media_probe",
   "openlepus/model/ui",

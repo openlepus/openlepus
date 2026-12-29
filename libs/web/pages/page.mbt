@@ -130,6 +130,49 @@ fn device_card(lang : @ui.Locale) -> View {
 }
 
 ///|
+fn system_info(lang : @ui.Locale) -> View {
+  card("system-info", lang.text(Resources), "server", [
+    el(P, [Text("OpenLepus OS")]),
+    el(Dl, [
+      el(Dt, [Text(lang.text(Hostname))]),
+      el(Dd, attrs=[Class("name")], [
+        el(Span, attrs=[Id(Hostname), Dir("auto")], [Text("—")]),
+        icon_button(
+          Invoke(Copy),
+          lang.text(Copy),
+          icon=page_symbol("copy"),
+          disabled=true,
+        ),
+      ]),
+      el(Dt, [Text(lang.text(HardwareInfo))]),
+      el(Dd, attrs=[Id(HardwareInfo)], [Text("—")]),
+      el(Dt, [Text(lang.text(KernelVersion))]),
+      el(Dd, attrs=[Id(KernelInfo)], [Text("—")]),
+      el(Dt, [Text(lang.text(Uptime))]),
+      el(Dd, attrs=[Id(Uptime)], [Text("—")]),
+    ]),
+    el(Span, attrs=[Id(Notice), Role("status")], []),
+    el(Details, attrs=[Id(Resources)], [
+      el(Summary, [
+        Text(lang.text(Memory)),
+        el(Strong, attrs=[Id(Percent)], [Text("—")]),
+        icon("chevron-down"),
+      ]),
+      div("capacity", [
+        el(Span, attrs=[Id(Used)], [Text("—")]),
+        Text(" / "),
+        el(Span, attrs=[Id(Total)], [Text("—")]),
+      ]),
+      progress(Bar, lang.text(Usage)),
+      el(Dl, [
+        el(Dt, [Text(lang.text(Available))]),
+        el(Dd, attrs=[Id(Available)], [Text("—")]),
+      ]),
+    ]),
+  ])
+}
+
+///|
 fn gauge(lang : @ui.Locale) -> View {
   let circle : Array[Attribute] = [Cx(60), Cy(60), R(54)]
   div("gauge", [
@@ -225,8 +268,11 @@ fn Dashboard::help_dialog(self : Dashboard) -> View {
       },
       el(H3, [Text(lang.text(Interruptions))]),
       el(P, [Text(lang.text(RecoveryInfo))]),
-      el(H3, [Text(lang.text(Trend))]),
-      el(P, [Text(lang.text(TrendInfo))]),
+      ..if self.router {
+        []
+      } else {
+        [el(H3, [Text(lang.text(Trend))]), el(P, [Text(lang.text(TrendInfo))])]
+      },
     ],
   )
 }
@@ -307,4 +353,26 @@ pub fn dashboard_assets() -> (Array[(Profile, @ui.Locale, String)], String) {
     pages.push((profile, @ui.En, en.to_html(zh, identify=@ui.Element::id)))
   }
   (pages, sheet)
+}
+
+///|
+/// The plug uses the router view with a smaller catalogue. Keep unsupported
+/// editors and their forms out of the firmware.
+pub fn plug_assets() -> (String, String) {
+  let styles : StyleRegistry = { entries: [], }
+  fn tree(lang : @ui.Locale) {
+    let page : Dashboard = {
+      lang,
+      router: true,
+      tf: false,
+      scope: "ESP32",
+      cards: [Throughput, Interface(Wan), Interface(Lan), Device, Memory],
+      periods: [],
+      selected: 0,
+    }
+    page.view().lower(styles)
+  }
+  let en = tree(En)
+  let zh = tree(ZhCN)
+  (en.to_html(zh, identify=@ui.Element::id), dashboard_stylesheet(styles))
 }

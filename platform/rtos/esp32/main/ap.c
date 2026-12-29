@@ -9,7 +9,7 @@
 static esp_netif_t *ap;
 static int dhcp, dns;
 
-void ap_create(void) {
+esp_netif_t *ap_create(void) {
   esp_netif_inherent_config_t cfg = ESP_NETIF_INHERENT_DEFAULT_WIFI_AP();
   cfg.flags &= ~ESP_NETIF_DHCP_SERVER;
   esp_netif_ip_info_t ip = {0};
@@ -18,6 +18,7 @@ void ap_create(void) {
   cfg.ip_info = &ip;
   ap = esp_netif_create_wifi(WIFI_IF_AP, &cfg);
   ESP_ERROR_CHECK(esp_wifi_set_default_wifi_ap_handlers());
+  return ap;
 }
 
 static int listener(int port) {

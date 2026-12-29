@@ -273,6 +273,7 @@ jobs:
             ${{ env.OPENLEPUS_BUILD_DIR }}/pages/*.html
             ${{ env.OPENLEPUS_BUILD_DIR }}/pages/style.css
             ${{ env.OPENLEPUS_BUILD_DIR }}/pages/*.js
+            ${{ env.OPENLEPUS_BUILD_DIR }}/pages/*.gz
             ${{ env.OPENLEPUS_BUILD_DIR }}/pages/initramfs.list
             ${{ env.OPENLEPUS_BUILD_DIR }}/pages/shared.list
             ${{ env.OPENLEPUS_BUILD_DIR }}/pages/board.list

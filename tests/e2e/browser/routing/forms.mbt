@@ -203,7 +203,6 @@ async fn mobile(page : @pw.Page) -> Unit {
     }
   }
   page.set_viewport_size(width=390, height=844)
-  page.locator("#resources summary").click()
   page.locator("#total[data-bytes]").wait_for(state=Attached)
   page.locator("#resources summary").click()
   assert_true(page.locator("#total").is_hidden())

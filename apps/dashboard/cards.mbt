@@ -126,10 +126,18 @@ fn display_memory(sample : @model.MemorySample) -> Unit {
   text(Used, memory(used))
   if total > 0UL {
     let rate = used.to_double() / total.to_double() * 100.0
-    attr(Bar, "stroke-dasharray", "\{rate} 100")
+    if has(Resources) {
+      @browser.progress(@ui.Element::Bar.id(), (rate + 0.5).to_int())
+    } else {
+      attr(Bar, "stroke-dasharray", "\{rate} 100")
+    }
     text(Percent, "\{(rate + 0.5).to_int()}%")
   } else {
-    attr(Bar, "stroke-dasharray", "0 100")
+    if has(Resources) {
+      @browser.progress(@ui.Element::Bar.id(), -1)
+    } else {
+      attr(Bar, "stroke-dasharray", "0 100")
+    }
     text(Percent, "—")
   }
 }

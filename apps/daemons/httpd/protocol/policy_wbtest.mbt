@@ -22,6 +22,7 @@ test "only allowed dashboard headers and trusted address metadata reach the mana
     mime: "",
     length: 0,
     english: true,
+    gzip: false,
   })
   assert_eq(Call::decode(request.encode()), request)
 }
@@ -61,4 +62,25 @@ test "one bounded request body per connection, larger only for firmware" {
     ] {
     assert_true(policy(ordinary + base + header + b"\r\n\r\n") is Err(400))
   }
+}
+
+///|
+test "gzip selection survives the private channel and both HTTP versions" {
+  let call = policy(
+    b"GET / HTTP/1.1\r\nHost: r\r\nAccept-Encoding: br, gzip\r\n\r\n",
+  ).unwrap()
+  assert_true(Call::decode(call.encode()).gzip)
+  let head = Answer::decode(
+    Answer::new(200, 90, mime="text/html", gzip=true).encode(),
+  )
+  assert_true(
+    external(head).fields.contains(
+      @header.Header::of("content-encoding", "gzip"),
+    ),
+  )
+  assert_true(
+    head
+    .http2_headers()
+    .contains(@header.Header::of("content-encoding", "gzip")),
+  )
 }

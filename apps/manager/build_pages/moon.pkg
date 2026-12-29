@@ -3,6 +3,7 @@ import {
   "openlepus/manager/internal/artifacts",
   "openlepus/web/pages",
   "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/process",
 }
 
 pkgtype(kind: "executable")

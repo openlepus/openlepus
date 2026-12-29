@@ -45,6 +45,7 @@ pub fn packet_size(BytesView) -> Int32 raise
 // Types and methods
 #derive(Eq, @debug.Debug)
 pub(all) struct Answer {
+  gzip : Bool
   status : Int32
   length : Int32
   mime : String
@@ -56,7 +57,7 @@ pub(all) struct Answer {
 pub fn Answer::decode(Bytes, events? : Bool) -> Self raise
 pub fn Answer::encode(Self) -> Bytes
 pub fn Answer::http2_headers(Self) -> Array[@header.Header] raise
-pub fn Answer::new(Int32, Int32, mime? : String, lang? : String, code? : String, params? : String, operation? : String) -> Self
+pub fn Answer::new(Int32, Int32, gzip? : Bool, mime? : String, lang? : String, code? : String, params? : String, operation? : String) -> Self
 
 #derive(Eq, @debug.Debug)
 pub(all) struct Call {
@@ -66,6 +67,7 @@ pub(all) struct Call {
   host : String
   origin : String
   mime : String
+  gzip : Bool
   english : Bool
   length : Int32
 }

@@ -1,0 +1,11 @@
+import {
+  "openlepus/ui/browser",
+}
+
+pkgtype(kind: "executable")
+
+options(
+  link: { "js": { "format": "esm" } },
+)
+
+supported_targets = "+js"

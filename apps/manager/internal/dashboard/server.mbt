@@ -54,6 +54,7 @@ pub async fn run_guest(sample : async () -> @model.SystemStatus) -> Unit {
 pub async fn run(sample : async () -> @model.SystemStatus) -> Unit {
   let assets = load_assets(
     root="apps/dashboard/public",
+    profile=Host,
     scripts=@artifacts.path("pages"),
     html=@fs.read_binary(
       @artifacts.path("pages/" + @profiles.Host.filename(ZhCN)),
@@ -176,7 +177,15 @@ async fn serve(
       if req.meth != Get {
         return reply(req, conn, 405, Method)
       }
-      let result = page(assets, sample, req.path, locale(req))
+      let result = page(
+        assets,
+        sample,
+        req.path,
+        locale(req),
+        gzip=@encoding.accepts_gzip(
+          req.headers.get("Accept-Encoding").unwrap_or(""),
+        ),
+      )
       respond(conn, req.path, result)
     })
   })
@@ -214,6 +223,16 @@ async fn respond(
   if !head.lang.is_empty() {
     headers["Content-Language"] = head.lang
     headers["Vary"] = "Cookie, Accept-Language"
+  }
+  if head.gzip {
+    headers["Content-Encoding"] = "gzip"
+  }
+  if head.status == 200 {
+    headers["Vary"] = if head.lang.is_empty() {
+      "Accept-Encoding"
+    } else {
+      "Cookie, Accept-Language, Accept-Encoding"
+    }
   }
   if !head.code.is_empty() {
     headers["X-OpenLepus-Code"] = head.code

@@ -18,6 +18,7 @@ pub(all) struct Call {
   host : String
   origin : String
   mime : String
+  gzip : Bool
   english : Bool
   length : Int32
 }
@@ -25,6 +26,7 @@ pub(all) struct Call {
 ///|
 #derive(Eq, Debug)
 pub(all) struct Answer {
+  gzip : Bool
   status : Int32
   length : Int32
   mime : String
@@ -38,13 +40,14 @@ pub(all) struct Answer {
 pub fn Answer::new(
   status : Int32,
   length : Int32,
+  gzip~ : Bool = false,
   mime~ : String = "",
   lang~ : String = "",
   code~ : String = "",
   params~ : String = "",
   operation~ : String = "",
 ) -> Answer {
-  { status, length, mime, lang, code, params, operation, }
+  { gzip, status, length, mime, lang, code, params, operation, }
 }
 
 ///|
@@ -107,7 +110,7 @@ fn unpack(data : Bytes, count : Int32) -> (Byte, Int32, Array[String]) raise {
 ///|
 pub fn Call::encode(self : Call) -> Bytes {
   let op : Byte = match self.kind {
-    Read => 1
+    Read => if self.gzip { 7 } else { 1 }
     Change => 2
     Observe => 5
     Poll => 6
@@ -130,7 +133,7 @@ pub fn Call::encode(self : Call) -> Bytes {
 pub fn Call::decode(data : Bytes) -> Call raise {
   let (tag, length, fields) = unpack(data, 6)
   let kind = match tag {
-    1 => Kind::Read
+    1 | 7 => Kind::Read
     2 => Change
     5 => Observe
     6 => Poll
@@ -155,12 +158,22 @@ pub fn Call::decode(data : Bytes) -> Call raise {
     is None else {
     fail("invalid management call")
   }
-  { kind, target, address, host, origin, mime, english: lang == "en", length, }
+  {
+    gzip: tag == 7,
+    kind,
+    target,
+    address,
+    host,
+    origin,
+    mime,
+    english: lang == "en",
+    length,
+  }
 }
 
 ///|
 pub fn Answer::encode(self : Answer) -> Bytes {
-  packet(4, self.length, [
+  packet(if self.gzip { 8 } else { 4 }, self.length, [
     self.status.to_string(),
     self.mime,
     self.lang,
@@ -173,14 +186,16 @@ pub fn Answer::encode(self : Answer) -> Bytes {
 ///|
 pub fn Answer::decode(data : Bytes, events~ : Bool = false) -> Answer raise {
   let (tag, length, fields) = unpack(data, 6)
-  guard tag == 4 &&
+  let gzip = tag == 8
+  guard (tag == 4 || (gzip && !events)) &&
     fields is [codepoint, mime, lang, code, params, operation] &&
     length >= 0 &&
     length <= 48 * 1024 * 1024 else {
     fail("invalid management reply")
   }
   let status = @string.parse_int(codepoint)
-  guard status.to_string() == codepoint &&
+  guard (!gzip || status == 200) &&
+    status.to_string() == codepoint &&
     fields.iter().all(field => field.iter().all(c => c >= ' ' && c <= '~')) &&
     (
       (
@@ -198,7 +213,7 @@ pub fn Answer::decode(data : Bytes, events~ : Bool = false) -> Answer raise {
     ) else {
     fail("invalid response status")
   }
-  { status, length, mime, lang, code, params, operation, }
+  { gzip, status, length, mime, lang, code, params, operation, }
 }
 
 ///|
