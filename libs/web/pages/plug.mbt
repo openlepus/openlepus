@@ -201,6 +201,10 @@ fn Dashboard::nat_panel(self : Dashboard) -> View {
 ///|
 fn plug_styles() -> String {
   (
+    #|.console :is(h2,summary)[aria-description]{position:relative}
+    #|.console :is(h2,summary)[aria-description]::after{content:"!";display:grid;place-items:center;width:15px;height:15px;flex:none;border-radius:50%;background:var(--warn);color:var(--page);font:bold 11px/1 system-ui}
+    #|.console :is(h2,summary)[aria-description]:is(:focus,:hover)::before{content:attr(aria-description);position:absolute;inset-inline-start:0;bottom:100%;z-index:2;padding:5px 9px;border-radius:6px;background:var(--text);color:var(--page);font:500 13px/1.4 system-ui;pointer-events:none}
+    #|#status:is([data-state=stale],[data-state=partial]) #feedback::before{content:"●";margin-inline-end:6px}
     #|.network>.ui-port{grid-row:span 5}
     #|.port-readings{font-size:14px;min-width:0}
     #|.port-readings>dl{margin:8px 0}
