@@ -90,7 +90,7 @@ Many existing daemons expect a running OS with sockets, files and processes. Web
 
 ### Why keep DHCP in Web Rescue when mDNS is available?
 
-mDNS resolves `rescue.local`. A short DHCP lease gives the connected computer an IPv4 address without relying on its support for automatic link-local addressing. Rescue leaves the default gateway and DNS server unset. The installed router provides both.
+mDNS resolves `rescue.local`. A short DHCP lease gives the connected computer an IPv4 address without relying on its support for automatic link-local addressing. In the Compact SD showcase, Rescue leaves the default gateway and DNS server unset. The installed router provides both.
 
 ### Why do Linux services share a multi-call binary?
 

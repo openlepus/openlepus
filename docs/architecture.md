@@ -4,7 +4,7 @@ OpenLepus shares MoonBit services across targets. The build selects the applicat
 
 ![The router, Web Rescue and IoT smart plug run their own network services and share a portable MoonBit core.](diagrams/architecture-en.svg)
 
-The [ESP32-C2 plug](../platform/rtos/) runs a smaller FreeRTOS profile. Its MoonBit Native loop controls the relay (simulated by default) and polls bounded events. A Wasm-GC page observes the device over HTTP and SSE. Setup uses the portable DHCPv4 and DNS rules. The [guarded APSTA profile](../platform/rtos/trial.md#simultaneous-ap-and-station-trial) connects to an upstream Wi-Fi network while serving clients on a separate access point.
+The [ESP32-C2 plug](../platform/rtos/) runs a smaller FreeRTOS profile. Its MoonBit Native loop controls the relay (simulated by default) and polls bounded events. The [MoonBit JS dashboard](../apps/dashboard/plug/) polls device information over HTTP and receives relay updates over SSE. Its [Wasm-GC controller](../platform/rtos/esp32/main/ui.mbt) tracks relay state and pending commands. Setup uses the portable DHCPv4 and DNS rules. The [guarded APSTA profile](../platform/rtos/trial.md#simultaneous-ap-and-station-trial) connects to an upstream Wi-Fi network while serving clients on a separate access point.
 
 ## Presentation
 
@@ -14,7 +14,7 @@ Views subscribe to snapshots and changes. Reconnecting refreshes the view withou
 
 ## Application services
 
-| Service | Responsibility | Shared code |
+| Linux service | Responsibility | Shared code |
 | --- | --- | --- |
 | manager | Handle management requests and publish device state | [Management](../apps/manager/management/) |
 | Network controller | Apply network settings, observe connectivity and roll back unconfirmed changes | [Router](../services/router/) and [trial rules](../libs/model/service/trial.mbt) |
@@ -32,7 +32,7 @@ The wired router and installed virtual device use hard links to one multi-call e
 
 [Web Rescue](../apps/rescue/server/) runs only in UEFI or U-Boot recovery mode. Normal startup and the router dashboard work independently of it. Both firmware targets build the same recovery application with its own HTTP server for diagnostics and progress events. Only [writable builds](firmware.md) include the [installer](../apps/rescue/installer/) for installation and repair.
 
-The [firmware event loop](../apps/rescue/server/pump.mbt) also handles optional network services. The [build profile](../tools/firmware.mbtx) can enable DHCPv4 alone or pair it with either local DNS or mDNS. Local DNS answers recovery queries without upstream forwarding.
+The [U-Boot build](../tools/firmware.mbtx) serves read-only diagnostics over HTTP at a fixed address. On UEFI, the [firmware event loop](../apps/rescue/server/pump.mbt) can also serve DHCPv4 alone or with either local DNS or mDNS. When its local DNS service starts successfully, Rescue advertises its own address over DHCP and answers `rescue.test` without upstream forwarding. Compact SD uses HTTPS and mDNS for `rescue.local` and omits the DHCP resolver option.
 
 ## Portable core
 

@@ -82,8 +82,8 @@
     <text class="center" x="140" y="201">安装与修复（仅可写版本）</text>
     <rect class="card" x="14" y="231" width="252" height="100" rx="8"/>
     <text class="center label services-ink" x="140" y="258">固件事件循环</text>
-    <text class="center" x="140" y="284">HTTP(S)</text>
-    <text class="center" x="140" y="309">按需启用 DHCPv4、DNS 或 mDNS</text>
+    <text class="center" x="140" y="284">HTTP(S) · 可选 DHCPv4</text>
+    <text class="center" x="140" y="309">DHCPv4 可配 DNS 或 mDNS</text>
     <use href="#exchange" x="140" y="351"/>
   </g>
   <g transform="translate(584 0)">
@@ -101,7 +101,7 @@
     <rect class="card" x="14" y="231" width="252" height="100" rx="8"/>
     <text class="center label services-ink" x="140" y="258">设备事件循环</text>
     <text class="center" x="140" y="284">HTTP · mDNS</text>
-    <text class="center" x="140" y="309">配网热点提供 DHCPv4 和 DNS</text>
+    <text class="center" x="140" y="309">热点提供 DHCPv4 和 DNS</text>
     <use href="#exchange" x="140" y="351"/>
   </g>
   <rect class="client" x="0" y="372" width="864" height="148" rx="13"/>
