@@ -8,7 +8,11 @@ import {
 }
 
 // Values
+pub const LEASE_LIST_ID : String = "leases"
+
 pub const LEASE_PREVIEW : Int32 = 3
+
+pub const LEASE_ROW_ID : String = "lease-row"
 
 pub const PLOT_HEIGHT : Int32 = 200
 

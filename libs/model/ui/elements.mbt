@@ -10,6 +10,12 @@ pub(all) enum ProbeAction {
 pub let probe_actions : Array[ProbeAction] = [Echo, A, AAAA]
 
 ///|
+pub const LEASE_LIST_ID = "leases"
+
+///|
+pub const LEASE_ROW_ID = "lease-row"
+
+///|
 /// Only the HTML serializer and the JS DOM adapter need to spell IDs.
 #derive(Eq, Debug)
 pub(all) enum Element {
@@ -265,7 +271,7 @@ pub fn Element::id(self : Element) -> String {
     ServiceRestartCancel => "service-restart-cancel"
     ServiceRestartFeedback => "service-restart-feedback"
     Dns => "dns"
-    LeaseRow => "lease-row"
+    LeaseRow => LEASE_ROW_ID
     LeaseCount => "lease-count"
     LeaseWhen => "lease-when"
     LeaseEmpty => "lease-empty"
@@ -298,7 +304,7 @@ pub fn Element::id(self : Element) -> String {
     Hostname => "hostname"
     Language => "language"
     Latest => "latest"
-    Leases => "leases"
+    Leases => LEASE_LIST_ID
     Line => "line"
     Maintenance => "maintenance"
     Notice => "notice"

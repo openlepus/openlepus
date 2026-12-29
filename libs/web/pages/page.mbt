@@ -362,29 +362,11 @@ pub fn plug_assets(mode~ : PlugMode = Lab) -> (String, String) {
       tf: false,
       scope: "ESP32",
       cards: match mode {
-        Station => [Throughput, Interface(Wan), Device, Memory, Dns, Clients]
-        Setup => [Throughput, Device, Memory, Diagnostics, Dns, Clients]
+        Station => [Throughput, Interface(Wan), Device, Memory]
+        Setup => [Throughput, Interface(Lan), Device, Memory, Dns]
         Dual =>
-          [
-            Throughput,
-            Interface(Wan),
-            Interface(Lan),
-            Device,
-            Memory,
-            Dns,
-            Clients,
-          ]
-        Lab =>
-          [
-            Throughput,
-            Interface(Wan),
-            Interface(Lan),
-            Device,
-            Memory,
-            Diagnostics,
-            Dns,
-            Clients,
-          ]
+          [Throughput, Interface(Wan), Interface(Lan), Device, Memory, Dns]
+        Lab => [Throughput, Interface(Wan), Interface(Lan), Device, Memory, Dns]
       },
       periods: [],
       selected: 0,

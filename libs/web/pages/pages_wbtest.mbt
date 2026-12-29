@@ -390,21 +390,23 @@ test "plug compositions include only supported interfaces and service panels" {
     }
     assert_true(html.contains("Smart plug · OpenLepus Router"))
     assert_true(html.contains("智能插座"))
-    for
-      id in [
-        "ssid", "signal", "channel", "auth", "server", "resolver", "lease-time",
-        "lease-left",
-      ] {
+    for id in ["ssid", "signal", "channel", "auth", "resolver"] {
       assert_eq(has(id), mode is (Station | Dual))
     }
     for id in ["hotspot", "nat-used", "nat-tcp", "nat-udp", "nat-evicted"] {
       assert_eq(has(id), mode is Dual)
     }
-    assert_eq(has("lan-ip"), mode is (Lab | Dual))
+    assert_eq(has("lan-ip"), mode is (Setup | Lab | Dual))
     assert_eq(has("wan-ip"), mode is (Station | Lab | Dual))
-    assert_eq(has("ap-ip"), mode is Setup)
-    assert_eq(has("client"), mode is (Station | Lab | Dual))
-    for id in ["pool", "leases", "record", "answers"] {
+    assert_eq(has("ap-ip"), mode is Dual)
+    for id in ["client", "client-details", "server", "lease-time", "lease-left"] {
+      assert_eq(has(id), mode is (Station | Lab | Dual))
+    }
+    for
+      id in [
+        "pool", "leases", "lease-details", "lease-row", "lease-count", "pool-time",
+        "record", "answers",
+      ] {
       assert_eq(has(id), mode is (Setup | Lab | Dual))
     }
     for

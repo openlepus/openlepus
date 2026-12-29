@@ -2,6 +2,8 @@
 package "openlepus/dashboard/components"
 
 // Values
+pub fn lease_rows(Int32, (Int32) -> (String, String, String, String)) -> Unit
+
 pub fn trace(Int32, (Int32) -> Double, (Int32) -> Double, Double, gap? : (Int32) -> Bool) -> (String, String)
 
 // Errors

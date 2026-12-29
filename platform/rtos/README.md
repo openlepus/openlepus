@@ -69,6 +69,29 @@ STA measures this device only. APSTA plots station traffic. SETUP plots AP traff
 The DHCP count includes unexpired leases. DNS counts generated replies.
 Unavailable gateway and interface addresses display a dash.
 
+### DHCP on the dashboard
+
+WAN shows the DHCP client. Expand it for the upstream server, lease
+duration and remaining time. The ROUTER guest reports its virtual grant
+independently of the OpenETH management address. When the grant expires,
+the dashboard clears its address and deadlines. The guest fixture does
+not install a gateway or resolver on that link.
+
+LAN shows the DHCP server and active lease count. WLAN AP identifies a
+wireless LAN, while the guest labels its simulated link as virtual. The
+[lease list](../../libs/web/pages/network.mbt) and its
+[row renderer](../../apps/dashboard/components/leases.mbt) are shared
+with the Linux dashboard. A lease is not an association or reachability
+check.
+
+On SETUP, APSTA and ROUTER, `GET /leases` returns the pool configuration
+and at most four unexpired bindings. STA returns 404. The page reads the
+pool on connection and refreshes details while expanded. Each row carries
+IPv4 address, MAC address, remaining seconds and an optional hex-encoded
+hostname of at most 63 bytes. Missing, malformed or longer names display
+a dash. Client identifiers are omitted. As with `/hardware`, anyone with
+access to the management interface can read this information.
+
 ## Build from the repository root
 
 Use a private copy of the [pinned SDK](../../docs/development.md#moonbit-nightly)

@@ -26,12 +26,29 @@ extern "js" fn Snapshot::guest(self : Snapshot) -> Bool =
 
 ///|
 extern "js" fn read_snapshot(
+  initial : Bool,
   ok : (Snapshot) -> Unit,
   failed : () -> Unit,
 ) -> Unit =
-  #|(ok,failed) => fetch('/hardware',{signal:AbortSignal.timeout(4000)})
+  #|(initial,ok,failed) => fetch('/hardware',{signal:AbortSignal.timeout(4000)})
   #| .then(r => r.ok ? r.json() : Promise.reject())
-  #| .then(ok,failed)
+  #| .then(async h => {
+  #|   const details=document.getElementById('lease-details')
+  #|   if(details && (initial || details.open)) {
+  #|     h.pool=null
+  #|     try {
+  #|       const r=await fetch('/leases',{signal:AbortSignal.timeout(2000)})
+  #|       const pool=r.ok ? await r.json() : null
+  #|       const rows=pool?.rows
+  #|       if([pool?.first,pool?.last,pool?.mask,pool?.gateway,pool?.dns].every(v=>typeof v==="string") &&
+  #|         Number.isInteger(pool.lease_s) && Array.isArray(rows) && rows.length<=4 && rows.every(l=>
+  #|         typeof l?.ip==='string' && typeof l.mac==='string' &&
+  #|         typeof l.name_hex==='string' && Number.isInteger(l.left_s) && l.left_s>0))
+  #|         h.pool=pool
+  #|     } catch {}
+  #|   }
+  #|   return h
+  #| }).then(ok,failed)
 
 ///|
 extern "js" fn decimal(value : Double) -> String =
@@ -233,15 +250,8 @@ fn display(h : Snapshot) -> Unit {
       t("Router lab", "实验路由")
     },
   )
-  @browser.set_text("management", h.label("ip"))
-  @browser.set_text(
-    "gateway",
-    if h.label("gateway") == "0.0.0.0" {
-      "—"
-    } else {
-      h.label("gateway")
-    },
-  )
+  @browser.set_text("management", station_value(h, "ip"))
+  @browser.set_text("gateway", station_value(h, "gateway"))
   fn flow(i : Int32) {
     t("RX ", "接收 ") +
     kib(h.counter("rx", i)) +
@@ -249,8 +259,16 @@ fn display(h : Snapshot) -> Unit {
     kib(h.counter("tx", i))
   }
   if setup {
-    @browser.set_text("ap-ip", "192.0.2.1")
-    @browser.set_text("ap-flow", flow(if h.guest() { 1 } else { 0 }))
+    @browser.set_text(
+      "lan-link",
+      if h.guest() {
+        t("Virtual", "虚拟接口")
+      } else {
+        "WLAN AP"
+      },
+    )
+    @browser.set_text("lan-ip", "192.0.2.1")
+    @browser.set_text("lan-flow", flow(if h.guest() { 1 } else { 0 }))
   } else {
     @browser.set_text(
       "wan-link",
@@ -267,24 +285,18 @@ fn display(h : Snapshot) -> Unit {
       } else if sta || dual {
         h.label("ip")
       } else {
-        "198.51.100.10"
+        station_value(h, "wan_ip")
       },
     )
     @browser.set_text("wan-flow", flow(if lab { 2 } else { 0 }))
     if sta || dual {
-      display_station(h, up)
-    } else {
-      @browser.set_text(
-        "client",
-        if up {
-          t("Bound", "已获取地址")
-        } else {
-          t("Waiting", "等待租约")
-        },
-      )
+      display_station(h)
     }
+    display_client(h, up)
   }
   if dual {
+    @browser.set_text("ap-ip", "192.0.2.1")
+    @browser.set_text("ap-auth", "WPA2-PSK")
     @browser.set_text("hotspot", h.label("hotspot"))
     let limit = h.number("nat_max")
     if limit > 0.0 {
@@ -310,7 +322,7 @@ fn display(h : Snapshot) -> Unit {
     @browser.set_text(
       "lan-link",
       if dual {
-        "Wi-Fi AP"
+        "WLAN AP"
       } else {
         t("Virtual", "虚拟链路")
       },
@@ -332,11 +344,7 @@ fn display(h : Snapshot) -> Unit {
   )
 
   if !sta {
-    @browser.set_text("pool", "192.0.2.100 – 192.0.2.103")
-    @browser.set_text(
-      "leases",
-      h.number("leases").to_int().to_string() + " / 4",
-    )
+    display_leases(h)
     @browser.set_text("record", "openlepus.plug → 192.0.2.1")
     @browser.set_text("answers", h.number("answers").to_int().to_string())
   }
@@ -365,6 +373,7 @@ fn poll() -> Unit {
     ignore(@browser.timer(1000, poll))
   }
   read_snapshot(
+    latest.val is None,
     h => {
       latest.val = Some(h)
       display(h)
@@ -387,6 +396,9 @@ fn poll() -> Unit {
         "updated",
         t("Last sample stale · retrying", "数据已过期，重试中"),
       )
+      if latest.val is Some(h) && h.number("profile") != 0.0 {
+        clear_leases()
+      }
       latest.val = None
       clear_meter()
       reset_chart()

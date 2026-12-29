@@ -178,6 +178,13 @@ static unsigned acquire(int client) {
       i = opt(i, 50, addr);
       i = opt(i, 54, GW);
     }
+    // Exercise the lease view with and without DHCP option 12.
+    if (client == 11) {
+      dh[i++] = 12;
+      dh[i++] = 7;
+      memcpy(dh + i, "lab-one", 7);
+      i += 7;
+    }
     dh[i++] = 55;
     dh[i++] = 3;
     dh[i++] = 1;

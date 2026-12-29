@@ -53,3 +53,79 @@ fn service_stats() -> (Int32, Int32, Int32) {
   }
   (count, answers.val, wan_status())
 }
+
+///|
+#borrow(body)
+extern "C" fn store_leases(body : Bytes, size : Int32) -> Int32 = "store_leases"
+
+///|
+/// Only bound, unexpired leases are visible. Never publish client IDs.
+/// Four rows with at most 63 hostname octets each fit the HTTP slot.
+fn lease_page() -> Int32 {
+  let seconds = now().reinterpret_as_uint64() / 1000UL
+  guard engine.snapshot() is Some(state) else { return 503 }
+  let out = @buffer.Buffer(capacity=1024)
+  fn decimal(n : UInt32) {
+    if n >= 10U {
+      decimal(n / 10U)
+    }
+    out.write_byte((48U + n % 10U).to_byte())
+  }
+  fn hex(b : Byte) {
+    let digits = b"0123456789abcdef"
+    out.write_byte(digits[b.to_int() >> 4])
+    out.write_byte(digits[b.to_int() & 15])
+  }
+  fn address_text(ip : UInt32) {
+    for i in 0..<4 {
+      if i > 0 {
+        out.write_byte(b'.')
+      }
+      decimal((ip >> (24 - 8 * i)) & 255U)
+    }
+  }
+  out.write_bytesview(b"{\"first\":\"")
+  address_text(pool.first)
+  out.write_bytesview(b"\",\"last\":\"")
+  address_text(pool.last)
+  out.write_bytesview(b"\",\"mask\":\"")
+  address_text(pool.network.mask)
+  out.write_bytesview(b"\",\"gateway\":\"")
+  address_text(pool.network.router)
+  out.write_bytesview(b"\",\"dns\":\"")
+  address_text(pool.network.dns)
+  out.write_bytesview(b"\",\"lease_s\":")
+  decimal(pool.lease_seconds)
+  out.write_bytesview(b",\"rows\":[")
+  let mut first = true
+  for item in state.leases {
+    if item.expires_at <= seconds {
+      continue
+    }
+    if !first {
+      out.write_byte(b',')
+    }
+    first = false
+    out.write_bytesview(b"{\"ip\":\"")
+    address_text(item.address)
+    out.write_bytesview(b"\",\"mac\":\"")
+    for i in 0..<6 {
+      if i > 0 {
+        out.write_byte(b':')
+      }
+      hex(item.chaddr[i])
+    }
+    out.write_bytesview(b"\",\"left_s\":")
+    decimal((item.expires_at - seconds).to_uint())
+    out.write_bytesview(b",\"name_hex\":\"")
+    if item.hostname is Some(name) && name.length() <= 63 {
+      for b in name {
+        hex(b)
+      }
+    }
+    out.write_bytesview(b"\"}")
+  }
+  out.write_bytesview(b"]}")
+  let body = out.to_bytes()
+  store_leases(body, body.length())
+}

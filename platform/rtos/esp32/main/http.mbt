@@ -54,6 +54,7 @@ fn decode(event : Int32, trial : Int32) -> Int32 {
     ("GET", "/state") => 3
     ("GET", "/events") => 4
     ("GET", "/hardware") => 8
+    ("GET", "/leases") => lease_page()
     ("POST", "/unlock") => if guarded_power() == 1 { 15 } else { 404 }
     ("POST", "/off") => 5
     ("POST", "/on") => 6
@@ -81,10 +82,14 @@ fn decode(event : Int32, trial : Int32) -> Int32 {
         value = field.value
       }
     }
-    if value.length() != size || trial != 2 { return 403 }
+    if value.length() != size || trial != 2 {
+      return 403
+    }
     if op == 15 {
       let t = now()
-      if t < blocked_until.val { return 429 }
+      if t < blocked_until.val {
+        return 429
+      }
       let count = @plug.pin_failures(failures.val, check_power(op, value) == 1)
       failures.val = count
       if count == 5 {

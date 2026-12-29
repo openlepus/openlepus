@@ -34,9 +34,8 @@ fn Dashboard::render_card(self : Dashboard, card : @ui.Card) -> View {
   let lang = self.lang
   if self.mode is Some(_) {
     match card {
-      Diagnostics => return self.diagnostic_panel()
+      Interface(port) => return self.plug_interface(port)
       Dns => return self.dns_panel()
-      Clients => return self.dhcp_panel()
       _ => ()
     }
   }
@@ -73,7 +72,6 @@ fn Dashboard::content(self : Dashboard) -> View {
   let controls = []
   for card in self.cards {
     match card {
-      Clients if self.mode is Some(Station) => network.push(self.dhcp_panel())
       Diagnostics | Dns | Clients => details.push(self.render_card(card))
       Throughput | Interface(Wan) => network.push(self.render_card(card))
       Interface(Lan) => {
@@ -90,8 +88,8 @@ fn Dashboard::content(self : Dashboard) -> View {
     }
   }
   if self.mode is Some(_) {
+    controls.push(self.management_panel())
     controls.push(self.power_panel())
-    controls.push(self.link_panel())
     if self.mode is Some(Dual) {
       details.push(self.nat_panel())
     }
