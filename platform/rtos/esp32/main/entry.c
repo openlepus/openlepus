@@ -146,7 +146,7 @@ int guarded_power(void) {
 #endif
 }
 #ifndef POWER_TRIAL
-int spend_ticket(int op, const unsigned char *ticket) { return 0; }
+int check_power(int op, const unsigned char *value) { return 0; }
 #endif
 int relay_write(int state) {
 #ifdef POWER_TRIAL
@@ -180,6 +180,10 @@ static const char *payload(int op, int state) {
     return _binary_icons_svg_gz_start;
   case 12:
     return _binary_mark_webp_gz_start;
+#ifdef POWER_TRIAL
+  case 15:
+    return power_session();
+#endif
   case 8:
   case 13:
   case 14:

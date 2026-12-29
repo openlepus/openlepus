@@ -2,8 +2,14 @@
 extern "C" fn guarded_power() -> Int32 = "guarded_power"
 
 ///|
-#borrow(ticket)
-extern "C" fn spend_ticket(op : Int32, ticket : Bytes) -> Int32 = "spend_ticket"
+#borrow(value)
+extern "C" fn check_power(op : Int32, value : Bytes) -> Int32 = "check_power"
+
+///|
+let failures : Ref[Int32] = Ref(0)
+
+///|
+let blocked_until : Ref[Int64] = Ref(0L)
 
 ///|
 #borrow(buf)
@@ -48,6 +54,7 @@ fn decode(event : Int32, trial : Int32) -> Int32 {
     ("GET", "/state") => 3
     ("GET", "/events") => 4
     ("GET", "/hardware") => 8
+    ("POST", "/unlock") => if guarded_power() == 1 { 15 } else { 404 }
     ("POST", "/off") => 5
     ("POST", "/on") => 6
     ("POST", "/cycle") => 7
@@ -63,17 +70,31 @@ fn decode(event : Int32, trial : Int32) -> Int32 {
     }
     _ => 404
   }
-  if op >= 5 && op <= 7 && guarded_power() == 1 {
-    let mut ticket = b""
+  if op == 15 || (op >= 5 && op <= 7 && guarded_power() == 1) {
+    let mut value = b""
+    let size = if op == 15 { 6 } else { 32 }
     for field in r.fields {
       if field.name == b"x-openlepus-power" {
-        if ticket.length() != 0 || field.value.length() != 32 {
+        if value.length() != 0 || field.value.length() != size {
           return 403
         }
-        ticket = field.value
+        value = field.value
       }
     }
-    let valid = ticket.length() == 32 && spend_ticket(op, ticket) == 1
+    if value.length() != size || trial != 2 { return 403 }
+    if op == 15 {
+      let t = now()
+      if t < blocked_until.val { return 429 }
+      let count = @plug.pin_failures(failures.val, check_power(op, value) == 1)
+      failures.val = count
+      if count == 5 {
+        blocked_until.val = t + 60000L
+        failures.val = 0
+        return 429
+      }
+      return if count == 0 { 15 } else { 403 }
+    }
+    let valid = check_power(op, value) == 1
     if !@plug.power_allowed(trial, op, valid) {
       return 403
     }
@@ -111,6 +132,7 @@ fn respond(op : Int32, _relay : Int32) -> Unit {
     11 => "image/svg+xml"
     12 => "image/webp"
     4 => "text/event-stream"
+    15 => "text/plain"
     13 => "text/html; charset=utf-8"
     _ => "application/json"
   }

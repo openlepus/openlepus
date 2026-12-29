@@ -22,3 +22,11 @@ test "trial power rejects cycles, unarmed and unauthenticated writes" {
   assert_false(@plug.power_allowed(3, 6, true))
   assert_false(@plug.power_allowed(2, 6, false))
 }
+
+///|
+test "fifth failed PIN starts cooldown and valid PIN resets the count" {
+  for n in 0..<5 {
+    assert_eq(@plug.pin_failures(n, false), n + 1)
+    assert_eq(@plug.pin_failures(n, true), 0)
+  }
+}

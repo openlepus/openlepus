@@ -56,8 +56,7 @@ async fn hardware() -> Unit {
 ///|
 async fn power() -> Unit {
   let url = "http://127.0.0.1:18687"
-  let off = "X-OpenLepus-Power: 00000000000000000000000000000001"
-  let on = "X-OpenLepus-Power: 00000000000000000000000000000002"
+  let pin = "X-OpenLepus-Power: 012345"
   async fn post(path : String, headers : Array[String]) -> String {
     let args = [
       "--noproxy",
@@ -82,13 +81,21 @@ async fn power() -> Unit {
   for path in ["/off", "/on", "/cycle", "/trial/confirm"] {
     assert_eq(post(path, []), "{}403")
   }
-  assert_eq(post("/on", [off]), "{}403")
-  assert_eq(post("/on", [on, on]), "{}403")
-  assert_eq(post("/cycle", [on]), "{}403")
-  assert_eq(post("/on", [on]), "{\"on\":1}200")
-  assert_eq(post("/off", [off]), "{\"on\":0}200")
-  assert_eq(post("/on", [on]), "{}403")
-  assert_eq(post("/off", [off]), "{}403")
+  assert_eq(post("/on", [pin]), "{}403")
+  assert_eq(post("/unlock", [pin, pin]), "{}403")
+  let result = post("/unlock", [pin])
+  assert_true(result.has_suffix("200") && result.length() == 35)
+  let key = "X-OpenLepus-Power: " + result[:32].to_owned()
+  assert_eq(post("/on", [key, key]), "{}403")
+  assert_eq(post("/cycle", [key]), "{}403")
+  assert_eq(post("/on", [key]), "{\"on\":1}200")
+  let wrong = "X-OpenLepus-Power: 000001"
+  for _ in 0..<4 {
+    assert_eq(post("/unlock", [wrong]), "{}403")
+  }
+  assert_eq(post("/unlock", [wrong]), "{}429")
+  assert_eq(post("/unlock", [pin]), "{}429")
+  assert_eq(post("/off", [key]), "{\"on\":0}200")
   assert_eq(
     run("curl", ["--noproxy", "*", "-fsS", url + "/state"]),
     "{\"on\":0}",

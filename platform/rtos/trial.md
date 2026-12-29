@@ -135,7 +135,7 @@ earlier diagnostic builds recorded numeric station failure codes.
 
 ## Guarded power trial
 
-Only the opt-in physical STA build with a fresh private ticket file drives
+Only the opt-in physical STA build with a fresh private PIN file drives
 the non-inverted GPIO6 relay of the verified board. All other boards and
 the guest keep simulated output. Check the board mapping first and leave
 the outlet empty throughout the test. The [driver](esp32/main/power.c)
@@ -145,34 +145,46 @@ cannot guarantee the electrical state during ROM boot, a crash or factory
 recovery. The reported state reflects the GPIO readback at command time.
 There is no independent contact or voltage sensor in this build.
 
-For a single lab run, generate a new private file with
-`(umask 077 && openssl rand -hex 512 >.local/power.key)` and add
-`-DPOWER_TICKETS="$PWD/.local/power.key"` to the physical STA build
-above. Keep the file and build directory private. The image contains
-only SHA-256 digests. Never reuse this image or key. The consumed ticket
-mask is volatile and starts empty on a fresh boot.
-
-Check the device and network before pasting the entire line into the
-Power field. The page holds 16 pairs of independent 128-bit tickets in
-memory and sends one per direct command. The device checks the command,
-ticket and trial state. Missing, incorrect, repeated and duplicate
-credentials fail with 403. The cycle and firmware confirmation operations
-are disabled. A reload loses the browser cursor. A spent ticket stays
-invalid on the device. Never retry a write automatically.
-
-Read access remains public. HTTP does not authenticate the server or
-protect the dashboard against modification. Use only a trusted isolated
-lab network. This is unsuitable for unattended or remote switching.
-
-For the C3 fixture only, use a separate disposable build directory and
-the public test data below. Add `-DPOWER_TICKETS="$PWD/.local/guest.key"`
-to the C3 trial configuration and build as above.
+For one isolated lab run, create a private six-digit PIN before building.
+Leading zeroes matter. The file is local to the operator. Keep it, the
+image and the entire build directory private.
 
 ```sh
-printf '%032d' {1..32} >.local/guest.key
+umask 077
+node -p "require('node:crypto').randomInt(1000000).toString().padStart(6,'0')" >.local/trial.pin
+```
+
+Add `-DPOWER_PIN_FILE="$PWD/.local/trial.pin"` to the physical STA
+build above. Use a fresh PIN and image for each run. The first power
+command opens a dialog. Canceling leaves the output unchanged. The
+device verifies the PIN on POST /unlock. Five consecutive wrong PINs
+block new unlocks for 60 seconds. A successful unlock replaces the
+previous session with a random 128-bit token. The page holds it in
+memory only. Reloading or leaving discards the browser copy. A valid
+session can still switch off during a cooldown. A session ends on the
+device at the next successful unlock or restart.
+
+The device checks direct commands against the active session. It rejects
+duplicate credentials, cycling and confirmation. Never replay a command
+after reconnecting. Read access remains public. HTTP provides no transport
+security and the short PIN cannot protect a disclosed firmware image.
+Use a trusted isolated network. This is unsuitable for unattended or
+remote switching.
+
+For the C3 fixture only, prepare a separate disposable build and public
+test PIN with `printf '012345\n' >.local/guest.pin`. Add
+`-DPOWER_PIN_FILE="$PWD/.local/guest.pin"` to the C3 trial configuration.
+Run the fixture after building.
+
+```sh
 moon run tests/esp32/trial.mbtx --target native --deny-warn -- .local/idf-c3 --power
 ```
 
-The fixture checks initial off, permitted on and off, wrong direction,
-duplicate headers, replay, denied cycle and confirmation, and factory
-selection after reset. It does not test the physical GPIO.
+The fixture checks initial off, permitted on and off, unauthorized
+commands, duplicate headers, cooldown, denied cycle and confirmation,
+and factory selection after reset. It does not test physical GPIO.
+
+A prior physical prototype used one-time tickets. The device reported
+two on/off sequences and automatic return to Safeboot. The original
+firmware was restored and verified. The PIN change has only been
+exercised in the guest.

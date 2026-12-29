@@ -5,28 +5,34 @@
 #include "mbedtls/sha256.h"
 #include "freertos/FreeRTOS.h"
 
-static const unsigned char hashes[32][32] = {
-#include "tickets.inc"
+#include "esp_random.h"
+#include <stdio.h>
+#include <string.h>
+
+static const unsigned char pin_hash[32] = {
+#include "pin.inc"
 };
-static uint32_t spent;
+static char session[33];
 static portMUX_TYPE gate = portMUX_INITIALIZER_UNLOCKED;
 static bool stopped;
 extern int64_t trial_elapsed(void);
 
-// Only the device loop consumes tickets. Even slots authorize off, odd on.
-int spend_ticket(int op, const unsigned char *ticket) {
+// The owner serializes access. A successful unlock replaces the old session.
+int check_power(int op, const unsigned char *value) {
+  if (op != 15)
+    return session[0] && !mbedtls_ct_memcmp(value, session, 32);
   unsigned char digest[32];
-  if ((op != 5 && op != 6) || mbedtls_sha256(ticket, 32, digest, 0))
+  if (mbedtls_sha256(value, 6, digest, 0) ||
+      mbedtls_ct_memcmp(digest, pin_hash, sizeof(digest)))
     return 0;
-  for (unsigned i = op - 5; i < 32; i += 2) {
-    uint32_t bit = 1u << i;
-    if (!(spent & bit) && !mbedtls_ct_memcmp(digest, hashes[i], 32)) {
-      spent |= bit;
-      return 1;
-    }
-  }
-  return 0;
+  unsigned char random[16];
+  esp_fill_random(random, sizeof(random));
+  for (unsigned i = 0; i < sizeof(random); ++i)
+    snprintf(session + i * 2, 3, "%02x", (unsigned)random[i]);
+  return 1;
 }
+
+const char *power_session(void) { return session; }
 
 // GPIO6 is active high only on the verified board. The guest never drives it.
 static int drive(int high) {

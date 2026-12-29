@@ -4,6 +4,8 @@ package "openlepus/model/plug"
 // Values
 pub fn permits(Int32, Bool, Int32, Int32) -> Bool
 
+pub fn pin_failures(Int32, Bool) -> Int32
+
 pub fn power_allowed(Int32, Int32, Bool) -> Bool
 
 pub fn trial_accept(Int32, Bool, Int64) -> Bool
