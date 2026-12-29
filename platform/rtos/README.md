@@ -1,6 +1,6 @@
 # ESP32-C2 smart plug on FreeRTOS
 
-This second hardware target is a cross-build and emulator experiment. The
+This second hardware target is experimental. The
 [Linux router](../../docs/platforms.md) remains the release target. The old
 five-port switch guest and its VLAN management and flash scenarios are retired.
 The [portable switching tests](../../libs/model/switching/) remain independent.
@@ -9,7 +9,8 @@ The [portable switching tests](../../libs/model/switching/) remain independent.
 its own bootloader and partition table. It does not preserve a plug's original
 firmware, calibration data or recovery partitions. The relay is a log entry.
 There is no authenticated management, credential enrollment or production updater.
-The [Safeboot experiment](trial.md) uses separate build directories and virtual media.
+The [Safeboot experiment](trial.md) separates disposable QEMU media from a
+[physical STA trial](trial.md#physical-sta-trial) on one verified plug.
 
 ## One profile per boot
 

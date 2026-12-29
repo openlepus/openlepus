@@ -22,7 +22,7 @@
 #include "nvs_flash.h"
 #endif
 
-static unsigned requests;
+static unsigned requests, startup_low, ready_free;
 static _Atomic unsigned server_free;
 static void stats(const char *phase) {
   printf("MEM %s count=%u free=%u low=%u largest=%u stack_free=%u "
@@ -49,6 +49,21 @@ static void traffic(void *arg, esp_event_base_t base, int32_t id, void *data) {
   if (p->esp_netif == iface)
     link_bytes(0, p->dir == ESP_NETIF_TX, p->len);
 }
+#ifdef TRIAL_SAVED_STA
+static esp_timer_handle_t retry;
+static void retry_sta(void *arg) { esp_wifi_connect(); }
+static void station_event(void *arg, esp_event_base_t base, int32_t id,
+                          void *data) {
+  if (id == WIFI_EVENT_STA_DISCONNECTED) {
+    const wifi_event_sta_disconnected_t *event = data;
+    printf("STA disconnected reason=%u\n", (unsigned)event->reason);
+    esp_timer_start_once(retry, 5000000);
+  } else if (id == WIFI_EVENT_STA_CONNECTED) {
+    esp_timer_stop(retry);
+  }
+}
+#endif
+
 static void network(void) {
   ESP_ERROR_CHECK(esp_netif_init());
   ESP_ERROR_CHECK(esp_event_loop_create_default());
@@ -88,11 +103,25 @@ static void network(void) {
   ap_start();
 #else
   ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
+#ifdef TRIAL_SAVED_STA
+  extern bool trial_load_sta(void);
+  const esp_timer_create_args_t args = {.callback = retry_sta,
+                                        .name = "sta_retry"};
+  ESP_ERROR_CHECK(esp_timer_create(&args, &retry));
+  ESP_ERROR_CHECK(esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID,
+                                             station_event, NULL));
+  ESP_ERROR_CHECK(esp_wifi_start());
+  ESP_ERROR_CHECK(esp_wifi_set_bandwidth(WIFI_IF_STA, WIFI_BW_HT20));
+  ESP_ERROR_CHECK(esp_wifi_set_ps(WIFI_PS_NONE));
+  if (trial_load_sta() && esp_wifi_connect() != ESP_OK)
+    esp_timer_start_once(retry, 5000000);
+#else
   ESP_ERROR_CHECK(esp_wifi_start());
   wifi_config_t saved;
   ESP_ERROR_CHECK(esp_wifi_get_config(WIFI_IF_STA, &saved));
   if (saved.sta.ssid[0])
     ESP_ERROR_CHECK(esp_wifi_connect());
+#endif
 #endif
 #endif
   ESP_ERROR_CHECK(
@@ -285,6 +314,8 @@ void start_services(void) {
 #endif
   serve();
   vTaskDelay(pdMS_TO_TICKS(200));
+  startup_low = heap_caps_get_minimum_free_size(MALLOC_CAP_8BIT);
+  ready_free = heap_caps_get_free_size(MALLOC_CAP_8BIT);
   ESP_ERROR_CHECK(heap_caps_monitor_local_minimum_free_size_start());
   stats("ready");
 }
@@ -295,6 +326,18 @@ void app_main(void) {
   stats("boot");
   moonbit_init();
   run_device();
+}
+
+// ESP32-C2 defaults to nano printf, which cannot consume 64-bit arguments.
+// Keep full-range millisecond timestamps and byte counters as JSON numbers.
+static const char *decimal64(char buf[21], uint64_t value) {
+  char *end = buf + 20;
+  *end = '\0';
+  do {
+    *--end = (char)('0' + value % 10);
+    value /= 10;
+  } while (value);
+  return end;
 }
 
 // The HTTP worker has handed the slot to the owner. Once parsing completes,
@@ -315,27 +358,32 @@ void snapshot_hardware(int leases, int answers, int wan_up) {
   uint32_t flash = 0;
   if (esp_flash_get_size(NULL, &flash) != ESP_OK)
     flash = 0;
+  char digits[7][21];
+  const int64_t ms = clock_ms();
   int n = snprintf(
       input, sizeof(input),
       "{\"chip\":\"%s\",\"arch\":\"" CONFIG_IDF_TARGET_ARCH
       "\",\"guest\":%s,\"profile\":%d,"
       "\"cores\":%u,\"cpu_hz\":%d,\"flash_bytes\":%u,"
       "\"heap_bytes\":%u,\"free_bytes\":%u,\"low_bytes\":%u,"
+      "\"startup_low_bytes\":%u,\"ready_free_bytes\":%u,"
       "\"largest_bytes\":%u,\"uptime_s\":%u,"
-      "\"ms\":%lld,\"idf\":\"%d.%d.%d\",\"kernel\":\"" tskKERNEL_VERSION_NUMBER
+      "\"ms\":%s,\"idf\":\"%d.%d.%d\",\"kernel\":\"" tskKERNEL_VERSION_NUMBER
       "\","
       "\"ip\":\"" IPSTR "\",\"gateway\":\"" IPSTR "\","
-      "\"rx\":[%llu,%llu,%llu],\"tx\":[%llu,%llu,%llu],"
+      "\"rx\":[%s,%s,%s],\"tx\":[%s,%s,%s],"
       "\"leases\":%d,\"answers\":%d,\"wan\":%d}",
       model, guest() ? "true" : "false", profile(), (unsigned)chip.cores,
       esp_clk_cpu_freq(), (unsigned)flash,
       (unsigned)heap_caps_get_total_size(MALLOC_CAP_8BIT),
       (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),
-      (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_8BIT),
-      (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT),
-      (unsigned)(clock_ms() / 1000), clock_ms(), ESP_IDF_VERSION_MAJOR,
+      (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_8BIT), startup_low,
+      ready_free, (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT),
+      (unsigned)(ms / 1000), decimal64(digits[0], ms), ESP_IDF_VERSION_MAJOR,
       ESP_IDF_VERSION_MINOR, ESP_IDF_VERSION_PATCH, IP2STR(&ip.ip),
-      IP2STR(&ip.gw), r[0], r[1], r[2], t[0], t[1], t[2], leases, answers,
+      IP2STR(&ip.gw), decimal64(digits[1], r[0]), decimal64(digits[2], r[1]),
+      decimal64(digits[3], r[2]), decimal64(digits[4], t[0]),
+      decimal64(digits[5], t[1]), decimal64(digits[6], t[2]), leases, answers,
       wan_up);
   if (n < 0 || n >= sizeof(input))
     strcpy(input, "{}");
@@ -344,7 +392,12 @@ void snapshot_hardware(int leases, int answers, int wan_up) {
 #ifdef SAFEBOOT_TRIAL
 int trial_view(int nonce) {
   if (!nonce) {
+#ifdef TRIAL_SAVED_STA
+    strcpy(input, "<title>OpenLepus</title>Automatic return to recovery. "
+                  "Confirmation disabled.");
+#else
     strcpy(input, "<title>OpenLepus</title>Confirmed");
+#endif
   } else {
     snprintf(input, sizeof(input),
              "<title>OpenLepus trial</title><h1>Trial boot</h1>"

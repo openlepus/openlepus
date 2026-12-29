@@ -131,7 +131,14 @@ int trial_arm(void) {
 }
 
 int64_t trial_elapsed(void) { return esp_timer_get_time() - start; }
-int trial_nonce(void) { return nonce; }
+int trial_nonce(void) {
+#ifdef TRIAL_SAVED_STA
+  // This profile always returns to factory, even on a shared LAN.
+  return 0;
+#else
+  return nonce;
+#endif
+}
 
 int trial_select(void) {
   // A queued or running expiration wins. Never write while it can restart us.

@@ -5,6 +5,7 @@ import {
   "moonbitlang/core/async/process",
   "moonbitlang/core/env",
   "moonbitlang/core/buffer",
+  "moonbitlang/core/json",
 }
 ----
 
@@ -20,6 +21,36 @@ fn replace_at(data : Bytes, offset : Int32, section : BytesView) -> Bytes {
   out.write_bytesview(section)
   out.write_bytesview(data[offset + section.length():])
   out.to_bytes()
+}
+
+///|
+#derive(FromJson)
+struct Hardware {
+  ms : Double
+  uptime_s : Double
+  rx : Array[Double]
+  tx : Array[Double]
+  heap_bytes : Int32
+  free_bytes : Int32
+  startup_low_bytes : Int32
+  ready_free_bytes : Int32
+}
+
+///|
+async fn hardware() -> Unit {
+  let response = run("curl", [
+    "--noproxy", "*", "-fsS", "http://127.0.0.1:18687/hardware",
+  ])
+  let h : Hardware = @json.from_json(@json.parse(response))
+  assert_eq((h.ms / 1000.0).to_int(), h.uptime_s.to_int())
+  assert_eq(h.rx.length(), 3)
+  assert_eq(h.tx.length(), 3)
+  assert_true(h.heap_bytes >= h.free_bytes && h.free_bytes > 0)
+  assert_true(
+    h.startup_low_bytes > 0 &&
+    h.startup_low_bytes <= h.ready_free_bytes &&
+    h.ready_free_bytes <= h.heap_bytes,
+  )
 }
 
 ///|
@@ -106,6 +137,7 @@ async fn boot(
         assert_true(uart.contains("TRIAL expired"))
       }
       if commit {
+        hardware()
         confirm()
       }
       if marker == "RECOVERY factory" {
