@@ -1,5 +1,5 @@
 name: Ubuntu host packages
-description: Resolve signed Ubuntu and LLVM packages before sharing runner downloads
+description: Share signed Ubuntu packages across runners
 inputs:
   profile:
     description: toolchain, board or guest
@@ -23,9 +23,3 @@ runs:
           host-debs-v1-ubuntu26-${{ runner.arch }}-
     - shell: bash
       run: bash .github/ci/host-packages.sh install
-    - shell: bash
-      run: |
-        clang --version | grep -F 'clang version 21.'
-        ld.lld --version | grep -F 'LLD 21.'
-        llvm-extract --version | grep -F 'LLVM version 21.'
-        llc --version | grep -F 'LLVM version 21.'

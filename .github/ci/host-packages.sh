@@ -5,14 +5,14 @@ cache="$RUNNER_TEMP/host-debs"
 apt=(bash .github/ci/ubuntu-apt.sh)
 if [[ $1 == plan ]]; then
   mkdir -p "$work"
-  packages=()
+  packages=(clang-21 lld-21 llvm-21 cpio)
   case "$PROFILE" in
     toolchain) ;;
     board)
       packages+=(libatomic1 libfdt1 libglib2.0-0t64 libslirp0 zlib1g device-tree-compiler
-        gdisk e2fsprogs gzip cpio libarchive-tools squashfs-tools u-boot-tools) ;;
+        gdisk e2fsprogs gzip libarchive-tools squashfs-tools u-boot-tools) ;;
     guest)
-      packages=(qemu-system-arm cpio libarchive-tools squashfs-tools)
+      packages+=(qemu-system-arm libarchive-tools squashfs-tools)
       case "$SUITE" in
         smoke|network|native|services|first-https|all) packages+=(tcpdump) ;;
       esac
@@ -28,13 +28,6 @@ if [[ $1 == plan ]]; then
       ;;
     *) exit 1 ;;
   esac
-  for tool in clang clang++ ld.lld llvm-{ar,nm,objcopy,objdump,readelf,strip,extract} llc; do
-    if [[ $PROFILE == board || ! -x "/usr/lib/llvm-21/bin/$tool" ]]; then
-      packages+=(clang-21 lld-21 llvm-21)
-      break
-    fi
-  done
-  if (( ! ${#packages[@]} )); then exit 0; fi
   printf '%s\n' "${packages[@]}" > "$work/packages"
   "${apt[@]}" update -qq
   # Resolve against signed metadata before restoring any bytes.
@@ -47,7 +40,6 @@ if [[ $1 == plan ]]; then
   exit 0
 fi
 [[ $1 == install ]]
-[[ -s "$work/packages" ]] || exit 0
 mapfile -t packages < "$work/packages"
 # Never give root the restored directory. Stage only current files, and
 # verify each copy before allowing APT to reuse it, even on exact hits.

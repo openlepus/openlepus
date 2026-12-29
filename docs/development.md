@@ -49,10 +49,6 @@ With the versioned packages `clang-21`, `lld-21` and `llvm-21` installed, select
 
 ```bash
 export PATH="/usr/lib/llvm-21/bin:$PATH"
-clang --version
-ld.lld --version
-llvm-extract --version
-llc --version
 ```
 
 Use a fresh build directory and regenerate any custom `OPENLEPUS_ARM64_SYSROOT` and startup profile when changing toolchains.
