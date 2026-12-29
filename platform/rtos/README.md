@@ -47,7 +47,7 @@ with the C2 heap budget. These values do not describe a physical plug.
 
 The [shared dashboard renderer](../../libs/web/pages/page.mbt) generates
 the network view, system information and styles for both devices. The
-plug dashboard uses the embedded [Wasm-GC relay controller](esp32/main/ui.mbt)
+plug dashboard includes the [relay controller](../../apps/dashboard/plug/power.mbt) in `app.js`
 and keeps up to 61 metering samples over 60 seconds and 31 traffic samples over 30 seconds.
 Static responses use prebuilt gzip streams.
 Use `curl --compressed` for those files. Clients that explicitly
@@ -92,18 +92,15 @@ access to the management interface can read this information.
 
 ## Build from the repository root
 
-Use a private copy of the [pinned SDK](../../docs/development.md#moonbit-sdk)
-with MOON_HOME and MOON_TOOLCHAIN_ROOT pointing to that copy and its bin first
-on PATH. Install esbuild and gzip. Resolve workspace dependencies including moonhttp 0.16.4. Activate
-ESP-IDF v5.5.2 with its RISC-V toolchain, Python environment and Espressif QEMU
-9.2.2. The device uses the Native C backend and compiles the selected portable
-packages directly.
+Select the [pinned stable SDK](../../docs/development.md#moonbit-sdk) in a fresh Bash shell. Keep its separate build directory and clear any legacy compiler or sysroot overrides. Use Node.js 22 or newer, npm and gzip. The Web installer supplies the locked esbuild binary.
+
+ESP-IDF compiles the device from MoonBit Native C output. The dashboard and relay controller share one MoonBit JS bundle. The ARM64 LLVM toolchain is unnecessary for this build. Use ESP-IDF v5.5.2 with its RISC-V toolchain, Python environment and Espressif QEMU 9.2.2 for the C3 guest below. Follow the [C2 trial instructions](trial.md) for the board-specific ESP-IDF version.
 
 ```sh
-export OPENLEPUS_BUILD_DIR="$PWD/.local/build"
+bash tools/setup/install-web.sh
+export PATH="$PWD/tests/e2e/node_modules/.bin:$PATH"
 moon build apps/dashboard/plug --target js --release --deny-warn --target-dir "$OPENLEPUS_BUILD_DIR"
 moon run apps/manager/build_plug --target-dir "$OPENLEPUS_BUILD_DIR"
-moon -C "$MOON_HOME/lib/core" bundle --target native,wasm-gc
 target=c3
 variant=SETUP
 b=.local/$target$variant
@@ -119,19 +116,7 @@ wc -c "$b/plug.bin"
 ```
 
 Use distinct directories per variant. For C2 select c2 and stop after sizing.
-Regenerate the pages after editing shared components. In the reference builds below, the six embedded
-resources (HTML, CSS, JS, Wasm, icons and logo) occupied 22,948 compressed
-bytes, down from 66,263 bytes before compression. Static D/IRAM includes IRAM code.
-These figures exclude runtime allocations and the application size excludes
-the bootloader and partitions.
-
-| Build | Application bytes | Static D/IRAM bytes | C3 free 8-bit heap at ready |
-| --- | ---: | ---: | ---: |
-| C2 STA | 674640 | 91992 | — |
-| C2 SETUP | 697664 | 92068 | — |
-| C3 STA | 364608 | — | 105884 |
-| C3 SETUP | 397328 | — | 103356 |
-| C3 ROUTER | 402912 | — | 103356 |
+Regenerate the pages after editing shared components. The firmware embeds five gzip streams for the HTML, CSS, JS, icons and logo. Use the build output to check the application size for each profile. Application sizes exclude the bootloader and partition table. Check runtime heap separately in the guest or on the target board.
 
 ## Run only the C3 guest
 
@@ -151,7 +136,7 @@ delivery, C2 dynamic memory or electrical behavior is tested.
 ```
 
 After MEM ready, use another terminal at the repository root. Expect off,
-on, off and then on. Open http://127.0.0.1:18184/ in a Wasm-GC browser.
+on, off and then on. Open http://127.0.0.1:18184/ in a browser.
 
 ```sh
 curl -fsS http://127.0.0.1:18184/state
@@ -207,7 +192,7 @@ cmake -S platform/rtos/esp32 -B "$b" -DGUEST_STRESS=ON
 ninja -C "$b" -j5
 ```
 
-On a clean guest, read /hardware, verify all six gzip streams, fetch /ui.wasm, subscribe to /events for 17 seconds
+On a clean guest, read /hardware, verify all five gzip streams, subscribe to /events for 17 seconds
 and start the matching peer if applicable. Turn on and cycle the mock relay.
 During the subscription, read state 140 times at ten requests per second
 and request /hardware every five seconds.

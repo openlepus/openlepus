@@ -1,4 +1,9 @@
 import {
+  "moonbitlang/core/json",
+  "mizchi/js_core" @js,
+  "mizchi/js_convert",
+  "mizchi/js_builtin/regexp",
+  "moonbitlang/core/encoding/utf8",
   "openlepus/dashboard/components" @widgets,
   "openlepus/ui/browser",
 }

@@ -4,7 +4,7 @@ OpenLepus shares MoonBit services across targets. The build selects the applicat
 
 ![The router, Web Rescue and IoT smart plug run their own network services and share a portable MoonBit core.](diagrams/architecture-en.svg)
 
-The [ESP32-C2 plug](../platform/rtos/) runs a smaller FreeRTOS profile. Its MoonBit Native loop controls the relay (simulated by default) and polls bounded events. The [MoonBit JS dashboard](../apps/dashboard/plug/) polls device information over HTTP and receives relay updates over SSE. Its [Wasm-GC controller](../platform/rtos/esp32/main/ui.mbt) tracks relay state and pending commands. Setup uses the portable DHCPv4 and DNS rules. The [guarded APSTA profile](../platform/rtos/trial.md#simultaneous-ap-and-station-trial) connects to an upstream Wi-Fi network while serving clients on a separate access point.
+The [ESP32-C2 plug](../platform/rtos/) runs a smaller FreeRTOS profile. Its MoonBit Native loop controls the relay (simulated by default) and polls bounded events. The [MoonBit JS dashboard](../apps/dashboard/plug/) polls device information over HTTP and receives relay updates over SSE. Its [relay controller](../apps/dashboard/plug/power.mbt) tracks relay state and pending commands. Setup uses the portable DHCPv4 and DNS rules. The [guarded APSTA profile](../platform/rtos/trial.md#simultaneous-ap-and-station-trial) connects to an upstream Wi-Fi network while serving clients on a separate access point.
 
 ## Presentation
 
