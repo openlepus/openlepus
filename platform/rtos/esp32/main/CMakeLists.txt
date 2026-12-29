@@ -8,11 +8,24 @@ endif()
 if(NOT IDF_TARGET MATCHES "^(esp32c2|esp32c3)$" OR (VARIANT STREQUAL "ROUTER" AND NOT IDF_TARGET STREQUAL "esp32c3"))
   message(FATAL_ERROR "Only ESP32-C2 and C3 guests supported. ROUTER requires the C3 guest.")
 endif()
+option(SAVED_HOTSPOT "Reuse the active station passphrase on the trial hotspot" OFF)
+if(SAVED_HOTSPOT)
+  if(TRIAL_PEER_FILE OR TRIAL_AP_FILE OR NOT TRIAL_LITTLEFS OR
+     NOT CONFIG_PARTITION_TABLE_CUSTOM OR NOT (
+       (IDF_TARGET STREQUAL "esp32c2" AND VARIANT STREQUAL "APSTA" AND
+        INTERNET_TRIAL AND CONFIG_XTAL_FREQ_26 AND NOT CONFIG_ESP_WIFI_NVS_ENABLED AND
+        CONFIG_ESP_WIFI_SOFTAP_SUPPORT) OR
+       (IDF_TARGET STREQUAL "esp32c3" AND VARIANT STREQUAL "STA")))
+    message(FATAL_ERROR "Saved hotspot requires a clean C2 Internet trial or C3 fixture")
+  endif()
+  target_compile_definitions(${COMPONENT_LIB} PRIVATE SAVED_HOTSPOT POWER_TRIAL HOTSPOT_NAME="OpenLepus-Trial")
+  target_sources(${COMPONENT_LIB} PRIVATE power.c)
+endif()
 if(VARIANT STREQUAL "APSTA")
-  if(NOT IDF_TARGET STREQUAL "esp32c2" OR NOT POWER_PIN_FILE OR NOT TRIAL_LITTLEFS OR
-     NOT TRIAL_AP_FILE OR NOT CONFIG_PARTITION_TABLE_CUSTOM OR NOT CONFIG_LWIP_IP_FORWARD OR
+  if(NOT IDF_TARGET STREQUAL "esp32c2" OR NOT TRIAL_LITTLEFS OR
+     (NOT SAVED_HOTSPOT AND (NOT POWER_TRIAL OR NOT TRIAL_AP_FILE)) OR NOT CONFIG_PARTITION_TABLE_CUSTOM OR NOT CONFIG_LWIP_IP_FORWARD OR
      NOT CONFIG_LWIP_IPV4_NAPT OR CONFIG_LWIP_IPV4_NAPT_PORTMAP OR (NOT INTERNET_TRIAL AND NOT TRIAL_PEER_FILE))
-    message(FATAL_ERROR "APSTA requires guarded C2 trials, a test peer and NAPT without port mapping")
+    message(FATAL_ERROR "APSTA requires guarded C2 inputs, Internet or a test peer, and NAPT without port mapping")
   endif()
   if(INTERNET_TRIAL)
     if(NOT CONFIG_LWIP_STATS OR CONFIG_LWIP_MAX_SOCKETS LESS 14)
@@ -127,14 +140,19 @@ endif()
 
 set(TRIAL_LITTLEFS "" CACHE PATH "Optional read-only littlefs sources for the C2 STA trial")
 if(TRIAL_LITTLEFS)
-  if(NOT CONFIG_PARTITION_TABLE_CUSTOM OR NOT IDF_TARGET STREQUAL "esp32c2" OR
-     NOT CONFIG_XTAL_FREQ_26 OR NOT VARIANT MATCHES "^(STA|APSTA)$")
+  if(NOT SAVED_HOTSPOT AND (NOT CONFIG_PARTITION_TABLE_CUSTOM OR NOT IDF_TARGET STREQUAL "esp32c2" OR
+     NOT CONFIG_XTAL_FREQ_26 OR NOT VARIANT MATCHES "^(STA|APSTA)$"))
     message(FATAL_ERROR "Saved STA trial requires the 26 MHz C2 Safeboot profile")
+  endif()
+  if(IDF_TARGET STREQUAL "esp32c2")
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE TRIAL_SAVED_STA)
   endif()
   target_sources(${COMPONENT_LIB} PRIVATE saved_sta.c
     "${TRIAL_LITTLEFS}/lfs.c" "${TRIAL_LITTLEFS}/lfs_util.c")
   target_include_directories(${COMPONENT_LIB} PRIVATE "${TRIAL_LITTLEFS}")
-  target_compile_definitions(${COMPONENT_LIB} PRIVATE TRIAL_SAVED_STA LFS_READONLY
+  # Keep LittleFS assertion source names independent of the local checkout.
+  target_compile_options(${COMPONENT_LIB} PRIVATE "-fmacro-prefix-map=${TRIAL_LITTLEFS}=littlefs")
+  target_compile_definitions(${COMPONENT_LIB} PRIVATE LFS_READONLY
     LFS_NO_DEBUG LFS_NO_WARN LFS_NO_ERROR)
 endif()
 
@@ -159,22 +177,11 @@ if(TRIAL_AP_FILE)
   target_compile_definitions(${COMPONENT_LIB} PRIVATE TRIAL_AP HOTSPOT_NAME="OpenLepus-${suffix}")
 endif()
 
-set(POWER_PIN_FILE "" CACHE FILEPATH "Private six digit trial PIN file")
-if(POWER_PIN_FILE)
+if(POWER_TRIAL AND NOT SAVED_HOTSPOT)
   if(NOT CONFIG_PARTITION_TABLE_CUSTOM OR
      (NOT TRIAL_LITTLEFS AND NOT TRIAL_AP_FILE AND NOT IDF_TARGET STREQUAL "esp32c3"))
     message(FATAL_ERROR "Power requires a guarded C2 trial or its C3 fixture")
   endif()
-  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${POWER_PIN_FILE}")
-  file(READ "${POWER_PIN_FILE}" pin)
-  string(STRIP "${pin}" pin)
-  string(LENGTH "${pin}" length)
-  if(NOT length EQUAL 6 OR NOT pin MATCHES "^[0-9]+$")
-    message(FATAL_ERROR "Expected a six digit PIN")
-  endif()
-  string(SHA256 digest "${pin}")
-  string(REGEX REPLACE "(..)" "0x\\1," bytes "${digest}")
-  file(WRITE "${out}/pin.inc" "${bytes}\n")
   target_sources(${COMPONENT_LIB} PRIVATE power.c)
   target_compile_definitions(${COMPONENT_LIB} PRIVATE POWER_TRIAL)
 endif()

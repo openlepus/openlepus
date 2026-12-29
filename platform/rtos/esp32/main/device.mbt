@@ -11,7 +11,7 @@ extern "C" fn profile() -> Int32 = "profile"
 extern "C" fn guest() -> Int32 = "guest"
 
 ///|
-extern "C" fn start_services() -> Unit = "start_services"
+extern "C" fn start_services() -> Int32 = "start_services"
 
 ///|
 extern "C" fn report_memory(count : Int32) -> Unit = "report_memory"
@@ -36,7 +36,7 @@ pub fn run_device() -> Unit {
   }
   let mut trial = prepare_trial()
   guard trial >= 2 else { return }
-  start_services()
+  guard start_services() == 1 else { return }
   let mut relay = gpio(0)
   let web = Web::new()
   let mut count = 0

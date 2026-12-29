@@ -44,6 +44,67 @@ confirmation. A failed station connection cannot extend its timer. Recovery
 depends on the selector and timer being armed successfully. See the limits
 below before proceeding.
 
+## Saved Wi-Fi hotspot for the experimental APSTA image
+
+Use the same application on each [verified device](#before-a-c2-trial).
+No extra file or individual build is required. Use only a private, trusted
+uplink with an unloaded outlet. **The hotspot uses the upstream Wi-Fi
+passphrase.** Only give access to people already trusted on that network.
+A captured hotspot handshake also exposes the shared passphrase to the
+risks of a second network. Do not show credentials in a recording.
+
+1. Verify the active Tasmota WPA2 Personal profile and the recovery inputs.
+   The trial reads the active profile from LittleFS without changing it.
+   Use an 8–63 character printable ASCII passphrase. A raw 64-digit PSK
+   cannot be reused with a different SSID. The saved SSID must differ
+   from `OpenLepus-Trial`.
+2. The device selects recovery and arms the five-minute timer before
+   reading settings. Missing, corrupt or incompatible settings leave the
+   relay off and start no network services. Wait for Safeboot. A valid
+   saved profile allows local AP access even if the uplink is offline.
+3. Join `OpenLepus-Trial` with the upstream Wi-Fi passphrase. Use one
+   trial device at a time. Open `http://openlepus.plug/` on the AP.
+   The [power dialog](#guarded-power-trial) prevents accidental clicks.
+   Anyone with management access on either interface can control the relay.
+4. Avoid uplinks overlapping `192.0.2.0/24`. A conflicting lease blocks
+   Internet forwarding and triggers a return to recovery. Neither
+   disconnect nor power confirmation extends the deadline. Restore the
+   previous application manually after the trial.
+
+### Build and exercise the saved profile
+
+Use the [C2 toolchain and LittleFS checkout](#physical-sta-trial) and
+[generated pages](README.md#build-from-the-repository-root). Start in
+a fresh directory without any private build inputs.
+
+```sh
+b=.local/hotspot-c2
+cmake -S platform/rtos/esp32 -B "$b" -G Ninja -DIDF_TARGET=esp32c2 \
+  -DSDKCONFIG="$PWD/$b/sdkconfig" -DVARIANT=APSTA \
+  -DPYTHON="$(which python)" -DPYTHON_DEPS_CHECKED=1 \
+  -DSDKCONFIG_DEFAULTS="sdkconfig.defaults;trial.defaults;xtal26.defaults;router.defaults;internet.defaults" \
+  -Dpages="$OPENLEPUS_BUILD_DIR/pages" -DTRIAL_LITTLEFS="$PWD/.local/littlefs" \
+  -DSAVED_HOTSPOT=ON -DINTERNET_TRIAL=ON
+ninja -C "$b" -j7 app0-only
+```
+
+Only `export/app0.bin` is the candidate. To test the file reader and
+authorization with two independent volumes, switch to the C3 guest SDK.
+The guest uses OpenETH and a simulated output. It cannot verify radio
+association, AP key installation, physical switching or meter readings.
+
+```sh
+b=.local/hotspot-c3
+cmake -S platform/rtos/esp32 -B "$b" -G Ninja -DIDF_TARGET=esp32c3 \
+  -DSDKCONFIG="$PWD/$b/sdkconfig" -DVARIANT=STA \
+  -DPYTHON="$(which python)" -DPYTHON_DEPS_CHECKED=1 \
+  -DSDKCONFIG_DEFAULTS="sdkconfig.defaults;trial.defaults" \
+  -Dpages="$OPENLEPUS_BUILD_DIR/pages" -DTRIAL_LITTLEFS="$PWD/.local/littlefs" \
+  -DSAVED_HOTSPOT=ON
+ninja -C "$b" -j7
+moon run tests/esp32/trial.mbtx -- "$b" --hotspot .local/littlefs
+```
+
 ## Boot and confirmation
 
 1. The [adapter](esp32/main/trial.c) checks the layout, running and selected
@@ -179,7 +240,7 @@ earlier diagnostic builds recorded numeric station failure codes.
 
 ## Guarded power trial
 
-Only the opt-in physical STA build with a fresh private PIN file drives
+The guarded physical STA and APSTA profiles drive
 the non-inverted GPIO6 relay of the verified board. All other boards and
 the guest keep simulated output. Check the board mapping first and leave
 the outlet empty throughout the test. The [driver](esp32/main/power.c)
@@ -189,52 +250,35 @@ cannot guarantee the electrical state during ROM boot, a crash or factory
 recovery. The reported state reflects the GPIO readback at command time.
 There is no independent contact or voltage sensor in this build.
 
-For one isolated lab run, create a private six-digit PIN before building.
-Leading zeroes matter. The file is local to the operator. Keep it, the
-image and the entire build directory private.
+For a separate STA or SETUP experiment enable `-DPOWER_TRIAL=ON`.
+The saved hotspot profile already enables the guarded output. The first
+switch action in a page asks for confirmation in the current language.
+Cancel or dismiss to leave the output unchanged. The page checks the
+observed state again before submitting the action. Subsequent changes
+on that page are immediate. Reloading or leaving discards the page token.
 
-```sh
-umask 077
-node -p "require('node:crypto').randomInt(1000000).toString().padStart(6,'0')" >.local/trial.pin
-```
+A confirmed page obtains a boot-scoped token using a bodyless POST to
+`/power/confirm` with `X-OpenLepus-Power: confirm`. Other confirmed pages
+share that boot token. Restart invalidates it. The device rejects missing,
+duplicate or stale headers, cycling and trial confirmation. Reconnection
+must never replay a command. The token guards against stale commands.
+It does not authenticate users or provide transport security. Keep the
+network isolated. This is unsuitable for unattended or remote switching.
 
-Add `-DPOWER_PIN_FILE="$PWD/.local/trial.pin"` to the physical STA
-build above. Use a fresh PIN and image for each run. The first power
-action or a rejected session prompts for a PIN in either direction.
-The sixth digit triggers POST /unlock. After verification, the requested action
-runs immediately if the observed state still matches. Canceling the
-dialog before verification leaves the output unchanged. Subsequent actions in
-the authorized page need no prompt. Five consecutive wrong PINs
-block new unlocks for 60 seconds. A successful unlock replaces the
-previous session with a random 128-bit token. The page holds it in
-memory only. Reloading or leaving discards the browser copy. A valid
-session can still switch off during a cooldown. A session ends on the
-device at the next successful unlock or restart.
-
-The device checks direct commands against the active session. It rejects
-duplicate credentials, cycling and confirmation. Never replay a command
-after reconnecting. Read access remains public. HTTP provides no transport
-security and the short PIN cannot protect a disclosed firmware image.
-Use a trusted isolated network. This is unsuitable for unattended or
-remote switching.
-
-For the C3 fixture only, prepare a separate disposable build and public
-test PIN with `printf '012345\n' >.local/guest.pin`. Add
-`-DPOWER_PIN_FILE="$PWD/.local/guest.pin"` to the C3 trial configuration.
-Run the fixture after building.
+For the simulated C3 output, add `-DPOWER_TRIAL=ON` to the C3 trial
+configuration and run the fixture after building.
 
 ```sh
 moon run tests/esp32/trial.mbtx --target native --deny-warn -- .local/idf-c3 --power
 ```
 
 The fixture checks initial off, permitted on and off, unauthorized
-commands, duplicate headers, cooldown, denied cycle and confirmation,
+commands, duplicate headers, multiple pages, denied cycle and trial confirmation,
 and factory selection after reset. It does not test physical GPIO.
 
 A prior physical prototype used one-time tickets. The device reported
 two on/off sequences and automatic return to Safeboot. The original
-firmware was restored and verified. See the physical setup AP trial for the
-subsequent PIN test.
+firmware was restored and verified. The previous physical prototype used different access controls.
 
 ## Physical setup AP trial
 
@@ -248,13 +292,12 @@ without a default gateway and answer local A queries for `openlepus.plug`.
 The host can query the advertised resolver explicitly without changing
 its default route or DNS configuration.
 
-Use the same SDK, generated pages, fresh private PIN file, verified board
+Use the same SDK, generated pages, verified board
 and empty outlet requirements as above. Generate a separate temporary
 WPA2 passphrase per build. Keep the build directory and firmware private.
 The passphrase is embedded in the image. The network name consists of
 `OpenLepus-` followed by the first eight hex digits of the SHA-256 digest
-of the passphrase without its trailing newline. The PIN protects power
-commands independently of Wi-Fi access.
+of the passphrase without its trailing newline.
 
 ```sh
 umask 077
@@ -264,12 +307,12 @@ cmake -S platform/rtos/esp32 -B "$b" -G Ninja -DIDF_TARGET=esp32c2 \
   -DSDKCONFIG="$PWD/$b/sdkconfig" -DVARIANT=SETUP \
   -DPYTHON="$(which python)" -DPYTHON_DEPS_CHECKED=1 \
   -DSDKCONFIG_DEFAULTS="sdkconfig.defaults;trial.defaults;xtal26.defaults" \
-  -Dpages="$OPENLEPUS_BUILD_DIR/pages" -DPOWER_PIN_FILE="$PWD/.local/trial.pin" \
+  -Dpages="$OPENLEPUS_BUILD_DIR/pages" -DPOWER_TRIAL=ON \
   -DTRIAL_AP_FILE="$PWD/.local/ap.pass"
 ninja -C "$b" -j7 app0-only
 ```
 
-For the C3 power fixture use SETUP with the public guest PIN above and
+For the C3 power fixture use SETUP with the power option above and
 the matching C2 map. Omit the AP file. The guest uses OpenETH and virtual
 links. It cannot measure the physical AP driver.
 
@@ -278,7 +321,7 @@ used 92,896 bytes, including 63,968 bytes of code. The 8-bit heap held
 166,064 bytes with 89,876 bytes free at ready. A station obtained a
 lease, renewed it and resolved the local name. The browser displayed
 the setup profile, one active lease and DNS answers. The operator used
-the PIN dialog and the observed GPIO state changed from off to on and
+the earlier control flow and the observed GPIO state changed from off to on and
 back to off. No loaded switching or independent voltage test was performed.
 
 With the dashboard open and an independent client polling hardware and
@@ -413,8 +456,8 @@ the backups. The restored relay was off.
 
 ## Guarded Internet trial
 
-This opt-in APSTA experiment retains the private WPA2 hotspot, station
-credentials, power PIN and automatic five-minute return to factory recovery.
+The separate build-time APSTA experiment retains the private WPA2 hotspot, station
+credentials and automatic five-minute return to factory recovery.
 It allows connected clients to use the upstream Internet connection. Use
 only trusted test clients. The baseline APSTA build keeps its echo-only
 policy. For the Internet trial set `INTERNET_TRIAL=ON`, append

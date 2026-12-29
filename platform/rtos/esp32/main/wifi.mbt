@@ -22,6 +22,9 @@ extern "C" fn address() -> UInt32 = "wifi_address"
 extern "C" fn mask() -> UInt32 = "wifi_mask"
 
 ///|
+extern "C" fn stop_overlap() -> Unit = "stop_overlap"
+
+///|
 extern "C" fn jitter() -> UInt32 = "esp_random"
 
 ///|
@@ -90,6 +93,10 @@ fn wifi_poll(output : Int32, link : Int32) -> Unit {
     due.val = ms + 500L
     if @plug.permits(profile(), false, link, 5353) {
       let ip = address()
+      if profile() == 3 && @plug.hotspot_overlap(ip, mask()) {
+        stop_overlap()
+        return
+      }
       if ip != active_ip.val {
         active_ip.val = ip
         responder.val = if ip == 0U {

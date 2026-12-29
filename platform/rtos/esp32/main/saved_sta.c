@@ -55,7 +55,7 @@ static bool load(struct scratch *s, const esp_partition_t *part) {
 
 // Tasmota 16.1.0 TSettings, little-endian C2. Read just the active pair
 // from its NUL-delimited text pool. Never try a fallback SSID.
-static bool configure(const uint8_t *data) {
+static bool configure(const uint8_t *data, uint8_t *hotspot) {
   uint32_t crc;
   memcpy(&crc, data + 4092, sizeof(crc));
   if (~lfs_crc(0, data, 4092) != crc)
@@ -85,6 +85,21 @@ static bool configure(const uint8_t *data) {
   if (!n || n > sizeof(config.sta.ssid) || k < 8 ||
       k > sizeof(config.sta.password))
     return false;
+#ifdef SAVED_HOTSPOT
+  if (hotspot) {
+    // A 64-digit raw PSK belongs to the upstream SSID. Only a printable
+    // WPA2 passphrase can be reused under our separate network name.
+    if (k > 63 || (n == sizeof(HOTSPOT_NAME) - 1 &&
+                   !memcmp(ssid, HOTSPOT_NAME, n)))
+      return false;
+    for (size_t i = 0; i < k; ++i)
+      if (key[i] < 32 || key[i] > 126)
+        return false;
+    memcpy(hotspot, key, k);
+    return true;
+  }
+#endif
+#if CONFIG_IDF_TARGET_ESP32C2
   memcpy(config.sta.ssid, ssid, n);
   memcpy(config.sta.password, key, k);
   config.sta.threshold.rssi = -127;
@@ -110,9 +125,12 @@ static bool configure(const uint8_t *data) {
   mbedtls_platform_zeroize(target, sizeof(target));
   mbedtls_platform_zeroize(&config, sizeof(config));
   return result == ESP_OK;
+#else
+  return false;
+#endif
 }
 
-bool trial_load_sta(void) {
+static bool read_profile(uint8_t *hotspot) {
   const esp_partition_t *p = esp_partition_find_first(
       ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_DATA_SPIFFS, "spiffs");
   if (!p || p->address != 0x3b0000 || p->size != 0x50000 || p->encrypted)
@@ -120,8 +138,16 @@ bool trial_load_sta(void) {
   struct scratch *s = calloc(1, sizeof(*s));
   if (!s)
     return false;
-  bool ok = load(s, p) && configure(s->data);
+  bool ok = load(s, p) && configure(s->data, hotspot);
   mbedtls_platform_zeroize(s, sizeof(*s));
   free(s);
   return ok;
 }
+
+#ifdef TRIAL_SAVED_STA
+bool trial_load_sta(void) { return read_profile(NULL); }
+#endif
+
+#ifdef SAVED_HOTSPOT
+bool saved_hotspot(unsigned char *key) { return read_profile(key); }
+#endif

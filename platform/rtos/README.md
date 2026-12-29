@@ -12,6 +12,10 @@ The [Safeboot guide](trial.md) separates disposable QEMU media from a
 [setup AP trial](trial.md#physical-setup-ap-trial) and a guarded
 [APSTA trial](trial.md#simultaneous-ap-and-station-trial) on one verified plug.
 
+The experimental [saved hotspot](trial.md#saved-wi-fi-hotspot-for-the-experimental-apsta-image)
+reuses the upstream Wi-Fi passphrase without embedding it in the application.
+Anyone who can reach its management page can confirm and switch power.
+
 ## One profile per boot
 
 | Build | Network roles | Exclusions |

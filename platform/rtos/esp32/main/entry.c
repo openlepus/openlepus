@@ -1,4 +1,5 @@
 #include "power.h"
+#include "mbedtls/platform_util.h"
 #include "esp_chip_info.h"
 #include "esp_event.h"
 #include "esp_flash.h"
@@ -74,7 +75,7 @@ static void station_event(void *arg, esp_event_base_t base, int32_t id,
 }
 #endif
 
-static void network(void) {
+static void network(const unsigned char *passphrase) {
   ESP_ERROR_CHECK(esp_netif_init());
   ESP_ERROR_CHECK(esp_event_loop_create_default());
 #if CONFIG_IDF_TARGET_ESP32C3
@@ -113,8 +114,8 @@ static void network(void) {
   ESP_ERROR_CHECK(esp_wifi_init(&cfg));
   ESP_ERROR_CHECK(esp_wifi_set_storage(WIFI_STORAGE_RAM));
 #ifdef LAB_SETUP
-  extern void ap_start(void);
-  ap_start();
+  extern void ap_start(const unsigned char *passphrase);
+  ap_start(passphrase);
 #else
 #ifndef LAB_APSTA
   ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
@@ -127,8 +128,8 @@ static void network(void) {
   ESP_ERROR_CHECK(esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID,
                                              station_event, NULL));
 #ifdef LAB_APSTA
-  extern void ap_start(void);
-  ap_start();
+  extern void ap_start(const unsigned char *passphrase);
+  ap_start(passphrase);
 #else
   ESP_ERROR_CHECK(esp_wifi_start());
 #endif
@@ -292,8 +293,21 @@ int guest(void) {
   return 0;
 #endif
 }
-void start_services(void) {
-  network();
+int start_services(void) {
+#ifdef SAVED_HOTSPOT
+  extern bool saved_hotspot(unsigned char *key);
+  unsigned char key[64] = {0};
+  // The recovery selector and timer are armed before this read. A failed
+  // preflight must never expose a fallback hotspot or enable the relay.
+  if (!saved_hotspot(key)) {
+    mbedtls_platform_zeroize(key, sizeof(key));
+    return 0;
+  }
+  network(key);
+  mbedtls_platform_zeroize(key, sizeof(key));
+#else
+  network(NULL);
+#endif
   stats("network");
 #if defined(LAB_ROUTER) || (defined(LAB_SETUP) && CONFIG_IDF_TARGET_ESP32C3)
   extern void links_start(void);
@@ -305,6 +319,7 @@ void start_services(void) {
   ready_free = heap_caps_get_free_size(MALLOC_CAP_8BIT);
   ESP_ERROR_CHECK(heap_caps_monitor_local_minimum_free_size_start());
   stats("ready");
+  return 1;
 }
 void app_main(void) {
 #ifdef POWER_TRIAL

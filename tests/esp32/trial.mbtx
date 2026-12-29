@@ -57,7 +57,7 @@ async fn hardware() -> Unit {
 ///|
 async fn power() -> Unit {
   let url = "http://127.0.0.1:18687"
-  let pin = "X-OpenLepus-Power: 012345"
+  let confirm = "X-OpenLepus-Power: confirm"
   async fn post(path : String, headers : Array[String]) -> String {
     let args = [
       "--noproxy",
@@ -82,24 +82,19 @@ async fn power() -> Unit {
   for path in ["/off", "/on", "/cycle", "/trial/confirm"] {
     assert_eq(post(path, []), "{}403")
   }
-  assert_eq(post("/on", [pin]), "{}403")
-  assert_eq(post("/unlock", [pin, pin]), "{}403")
-  let result = post("/unlock", [pin])
+  assert_eq(post("/power/confirm", [confirm, confirm]), "{}403")
+  let result = post("/power/confirm", [confirm])
   assert_true(result.has_suffix("200") && result.length() == 35)
-  let previous = "X-OpenLepus-Power: " + result[:32].to_owned()
-  let replacement = post("/unlock", [pin])
-  assert_true(replacement.has_suffix("200") && replacement.length() == 35)
-  let key = "X-OpenLepus-Power: " + replacement[:32].to_owned()
-  assert_eq(post("/on", [previous]), "{}403")
+  let key = "X-OpenLepus-Power: " + result[:32].to_owned()
+  assert_eq(
+    post("/on", ["X-OpenLepus-Power: 00000000000000000000000000000000"]),
+    "{}403",
+  )
   assert_eq(post("/on", [key, key]), "{}403")
   assert_eq(post("/cycle", [key]), "{}403")
   assert_eq(post("/on", [key]), "{\"on\":1}200")
-  let wrong = "X-OpenLepus-Power: 000001"
-  for _ in 0..<4 {
-    assert_eq(post("/unlock", [wrong]), "{}403")
-  }
-  assert_eq(post("/unlock", [wrong]), "{}429")
-  assert_eq(post("/unlock", [pin]), "{}429")
+  // A second page confirming cannot revoke the first page's ability to stop.
+  assert_eq(post("/power/confirm", [confirm]), result)
   assert_eq(post("/off", [key]), "{\"on\":0}200")
   assert_eq(
     run("curl", ["--noproxy", "*", "-fsS", url + "/state"]),
@@ -265,8 +260,11 @@ async fn main {
   guard @env.args()[1:] is [build, .. options] else {
     fail("C3 build directory required")
   }
-  guard options is [] || options is ["--timeout"] || options is ["--power"] else {
-    fail("expected --timeout or --power")
+  guard options is [] ||
+    options is ["--timeout"] ||
+    options is ["--power"] ||
+    options is ["--hotspot", _] else {
+    fail("expected --timeout, --power or --hotspot LITTLEFS")
   }
   let dir = run("mktemp", ["-d", ".local/trial.XXXXXXXX"]).trim().to_owned()
   defer @fs.remove(dir, recursive=true)
@@ -304,6 +302,35 @@ async fn main {
   // ESP-IDF app images end with the digest stored by the trial owner.
   let recorded = with_receipt(dir, seed, app[app.length() - 32:])
   let recovery = "RECOVERY factory"
+  if options is ["--hotspot", lib] {
+    let tool = dir + "/volume"
+    let volume = dir + "/profile.bin"
+    ignore(
+      run("cc", [
+        "-I",
+        lib,
+        "tests/esp32/profile_volume.c",
+        lib + "/lfs.c",
+        lib + "/lfs_util.c",
+        lib + "/bd/lfs_rambd.c",
+        "-o",
+        tool,
+      ]),
+    )
+    let missing = boot(dir, recorded, "Returned from app_main")
+    ignore(boot(dir, missing, recovery))
+    for slot in 0..<6 {
+      ignore(run(tool, [volume, slot.to_string()]))
+      let disk = @fs.read_binary(volume)
+      assert_eq(disk.length(), 0x50000)
+      let input = replace_at(recorded, 0x3b0000, disk[:])
+      let valid = slot < 2
+      let marker = if valid { "MEM ready" } else { "Returned from app_main" }
+      let pending = boot(dir, input, marker, guarded=valid)
+      ignore(boot(dir, pending, recovery))
+    }
+    return
+  }
   let armed = boot(dir, seed, "TRIAL armed")
   assert_true(armed[0xe000:0x10000] == Bytes::make(8192, 255)[:])
   ignore(boot(dir, armed, recovery))
