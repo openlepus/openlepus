@@ -18,6 +18,7 @@ pub fn LeaseNames::clear(Self) -> Unit
 pub fn LeaseNames::replace(Self, @model.Settings, Array[@model.Lease], UInt64, UInt64, UInt64) -> Unit
 
 type Server
+pub fn Server::local_addr(Self) -> @socket.Addr
 pub async fn Server::replace(Self, String?, alternate? : String) -> Unit
 pub fn Server::stats(Self) -> @dns.Stats
 

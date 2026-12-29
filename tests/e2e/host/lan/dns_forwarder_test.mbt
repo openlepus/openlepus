@@ -227,18 +227,20 @@ async fn dns_fixture(timeout : Int32, run : async (DnsLab) -> Unit) -> Unit {
     defer first.close()
     let second = endpoints()
     defer second.close()
-    let pair = endpoints()
-    let addr = pair.tcp.local_addr()
-    pair.close()
     @async.with_task_group(group => {
       first.listen(group)
       second.listen(group)
       let vm = @lab.launch(group, executable, [
-        addr.port.to_string(),
         first.tcp.local_addr().port.to_string(),
       ])
       errdefer @async.protect_from_cancel(() => vm.stop())
-      assert_eq(vm.child.stdout.text.read_line(), Some("ready"))
+      guard vm.child.stdout.text.read_line() is Some(line) &&
+        line.has_prefix("ready ") else {
+        fail("DNS fixture did not report its bound port")
+      }
+      let port = @string.parse_int(line[6:])
+      guard port is (1024..<=65535) else { fail("invalid DNS fixture port") }
+      let addr = @socket.Addr::parse("127.0.0.1:\{port}")
       let tcp = @socket.Tcp::connect(addr)
       defer tcp.close()
       let udp = @socket.UdpClient(addr)
@@ -570,5 +572,24 @@ async test "local and cached DNS survive repeated saturation and release" {
       d.first.take(post).answer(record=ipv4(11))
       d.expect(post, record=ipv4(11))
     }
+  })
+}
+
+///|
+async test "two live fixtures own distinct loopback ports on both transports" {
+  dns_fixture(10000, first => {
+    dns_fixture(10000, second => {
+      assert_not_eq(first.tcp.remote_addr().port, second.tcp.remote_addr().port)
+      for lab in [first, second] {
+        for tcp in [true, false] {
+          lab.expect(
+            lab.query("origin.test"),
+            tcp~,
+            record=ipv4(1, ttl=0),
+            cached=true,
+          )
+        }
+      }
+    })
   })
 }
