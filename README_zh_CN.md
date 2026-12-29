@@ -54,7 +54,7 @@ BPI-R3 QEMU 演示在 Linux 启动前进入 Web Rescue。验证镜像使用全�
 
 构建时按目标平台选择启用的服务。Web Rescue 仅在 UEFI 或 U-Boot 救援模式下运行，正常启动无需 Web Rescue。
 
-![应用服务和平台无关的协议核心位于 I/O 适配层之上。](docs/diagrams/architecture-zh-CN.svg)
+![路由服务与启动前的 Web Rescue 复用平台适配层之上的 MoonBit 核心。](docs/diagrams/architecture-zh-CN.svg)
 
 Sans-I/O 协议处理报文、事件和时间，平台适配器负责 I/O。[ESP32-C2 智能插座](platform/rtos/)运行 FreeRTOS，在配网模式下与 Linux 路由器复用 DHCPv4 和 DNS 规则。
 
