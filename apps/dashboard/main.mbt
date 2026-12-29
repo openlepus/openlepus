@@ -34,7 +34,23 @@ fn observe(
       body,
       0,
       res => {
-        res.status() == 200 && res.header("Content-Type") == "text/event-stream"
+        guard res.status() == 200 &&
+          res.header("Content-Type") == "text/event-stream" else {
+          return false
+        }
+        // A loopback server may be replaced between two successful batches.
+        let revision = res.header("X-OpenLepus-UI")
+        if !revision.is_empty() {
+          check_on_resume.val = false
+          let meta = @browser.select("meta[name=ui-revision]")
+          if meta.exists() {
+            @browser.select(".ui-revision").toggle_attr(
+              "hidden",
+              meta.attr("content") == revision,
+            )
+          }
+        }
+        true
       },
       s => chunk(id, s),
       (res, _) => done(id, res.status(), res.header("X-OpenLepus-Code")),
@@ -144,6 +160,10 @@ fn publish(sample : @model.Values?, interrupted~ : Bool) -> Unit {
     service_availability(sample)
   }
   if sample is Some(values) {
+    if check_on_resume.val {
+      check_on_resume.val = false
+      check_dashboard_revision()
+    }
     let updated = clock_ms()
     localized(Updated, () => tr(Updated(time=local_time(updated))))
     has_reading.val = true
@@ -161,6 +181,8 @@ fn publish(sample : @model.Values?, interrupted~ : Bool) -> Unit {
   } else {
     render_operations()
     if interrupted {
+      check_on_resume.val = has_reading.val
+      revision_check.clear()
       chart.history.interrupt()
       traffic.history.interrupted = true
     }
@@ -297,6 +319,7 @@ fn main {
     () => {
       client().unsubscribe(topics)
       requests.clear()
+      revision_check.clear()
       service_work.clear()
       service_ticket.val += 1
       if has(ServiceRestartRefresh) {
@@ -313,4 +336,32 @@ fn main {
   )
   status("loading", () => tr(Reading))
   client().subscribe(topics)
+}
+
+///|
+let check_on_resume : Ref[Bool] = Ref(false)
+
+///|
+let revision_check : @browser.Scope = @browser.Scope::new()
+
+///|
+/// Check once after a gap. A forced reload would discard a draft or
+/// interrupt a confirmation. Never resubmit an operation on reconnect.
+fn check_dashboard_revision() -> Unit {
+  let meta = @browser.select("meta[name=ui-revision]")
+  guard meta.exists() else { return }
+  let revision = meta.attr("content")
+  revision_check.clear()
+  revision_check.keep(
+    @browser.request("GET", "/").send("", 5000, 131072, (res, html, ok) => {
+      if ok &&
+        res.status() == 200 &&
+        res.header("Content-Type").has_prefix("text/html") {
+        @browser.select(".ui-revision").toggle_attr(
+          "hidden",
+          html.contains("content=\"\{revision}\""),
+        )
+      }
+    }),
+  )
 }

@@ -1,5 +1,6 @@
 ///|
 pub(all) struct Assets {
+  paths : Map[String, String]
   compressed : Map[String, Bytes]
   app : Bytes
   html : Bytes
@@ -42,16 +43,22 @@ pub async fn load_assets(
       compressed[key] = @fs.read_binary(path)
     }
   }
-  {
-    compressed,
-    app: @fs.read_binary(scripts + @assets.SCRIPT_PATH),
-    html,
-    html_en,
-    css,
-    gateway: @fs.read_binary(root + "/gateway.webp"),
-    mark: @fs.read_binary(root + @assets.MARK_PATH),
-    icons: @fs.read_binary(root + "/icons.svg"),
+  let app = @fs.read_binary(scripts + @assets.SCRIPT_PATH)
+  let gateway = @fs.read_binary(root + "/gateway.webp")
+  let mark = @fs.read_binary(root + @assets.MARK_PATH)
+  let icons = @fs.read_binary(root + "/icons.svg")
+  let paths : Map[String, String] = Map([])
+  for
+    (path, body) in [
+      (@assets.SCRIPT_PATH, app),
+      ("/style.css", css),
+      ("/gateway.webp", gateway),
+      (@assets.MARK_PATH, mark),
+      ("/icons.svg", icons),
+    ] {
+    paths[@artifacts.versioned(path, body)] = path
   }
+  { paths, compressed, app, html, html_en, css, gateway, mark, icons, }
 }
 
 ///|
@@ -85,6 +92,8 @@ pub async fn page(
   lang : @ui.Locale,
   gzip~ : Bool = false,
 ) -> ResultBody {
+  // Resolve only exact current fingerprints. Stable aliases serve older clients.
+  let path = assets.paths.get(path).unwrap_or(path)
   fn resource(mime : String, raw : Bytes, lang : String) -> ResultBody {
     let key = if lang.is_empty() { path } else { lang }
     if gzip && assets.compressed.get(key) is Some(body) {

@@ -51,6 +51,7 @@ async test "local HTTP serves the client and never substitutes a sample after a 
         abort("missing host page")
       }
       let assets : Assets = {
+        paths: Map([(@artifacts.versioned("/app.js", b"app"), "/app.js")]),
         html: host(ZhCN),
         html_en: host(En),
         css: @utf8.encode(css),
@@ -91,11 +92,22 @@ async test "local HTTP serves the client and never substitutes a sample after a 
         let (res, body) = @http.get(url + path)
         assert_eq(res.code, 200)
         assert_eq(res.headers.get("Content-Type"), Some(mime))
-        let policy = if path == "/" { "no-store" } else { "no-cache" }
-        assert_eq(res.headers.get("Cache-Control"), Some(policy))
+        assert_eq(res.headers.get("Cache-Control"), Some("no-store"))
         assert_eq(body.binary(), content)
       }
-      let (packed, wire) = @http.get(url + "/app.js", headers={
+      let current = @artifacts.versioned("/app.js", assets.app)
+      let (fresh, content) = @http.get(url + current)
+      assert_eq(content.binary(), assets.app)
+      assert_eq(
+        fresh.headers.get("Cache-Control"),
+        Some("private, max-age=31536000, immutable"),
+      )
+      let (stale, _) = @http.get(
+        url + @artifacts.versioned("/app.js", b"prior release"),
+      )
+      assert_eq(stale.code, 404)
+      assert_eq(stale.headers.get("Cache-Control"), Some("no-store"))
+      let (packed, wire) = @http.get(url + current, headers={
         "Accept-Encoding": "br, gzip",
       })
       assert_eq(packed.headers.get("Content-Encoding"), Some("gzip"))

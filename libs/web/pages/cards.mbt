@@ -155,6 +155,9 @@ fn Dashboard::status_bar(self : Dashboard) -> View {
       } else {
         []
       },
+      el(P, attrs=[Class("ui-revision"), Role("status"), Hidden], [
+        Text(lang.text(DashboardUpdated)),
+      ]),
       div("reviews", reviews),
       ..if self.cards.contains(Settings(System)) {
         [

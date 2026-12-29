@@ -164,6 +164,13 @@ async fn dashboard(
           @js.any(route.request().url()),
         ])
         let path = url["pathname"].to_string()
+        let path = if path.strip_prefix("/assets/") is Some(rest) &&
+          rest.split_once("/") is Some((digest, name)) &&
+          digest.length() == 64 {
+          "/" + name.to_owned()
+        } else {
+          path
+        }
         if path == "/api/v1/hardware" {
           return route.fulfill_full(body=String("Virtual board\nLinux test"))
         }

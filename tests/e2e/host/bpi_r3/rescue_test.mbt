@@ -95,14 +95,7 @@ async fn Board::read_only(self : Board, standalone : Bool) -> Unit {
             },
           ),
         )
-        assert_eq(
-          head.headers.get("cache-control"),
-          if path == "/mark.webp" {
-            None
-          } else {
-            Some("no-store")
-          },
-        )
+        assert_eq(head.headers.get("cache-control"), Some("no-store"))
         assert_eq(
           head.headers.get("content-encoding"),
           if path == "/app.js" {

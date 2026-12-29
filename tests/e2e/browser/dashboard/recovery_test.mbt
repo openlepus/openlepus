@@ -109,10 +109,8 @@ async fn history_and_layout(page : @pw.Page) -> Unit {
   assert_eq(page.read_global("dashboardScheme"), "light")
   page.get_by_label("切换深色模式").click()
   assert_eq(page.read_global("dashboardScheme"), "dark")
-  assert_eq(
-    page.locator("#theme-icon").get_attribute("href"),
-    Some("/icons.svg#sun"),
-  )
+  let icon = page.locator("#theme-icon").get_attribute("href").unwrap()
+  assert_true(icon.has_prefix("/assets/") && icon.has_suffix("/icons.svg#sun"))
   assert_eq(page.locator("html").get_attribute("data-theme"), Some("dark"))
   page.get_by_role(Button, name="看板说明").click()
   page.get_by_role(Dialog).wait_for()

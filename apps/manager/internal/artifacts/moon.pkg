@@ -1,3 +1,5 @@
 import {
+  "moonbitlang/core/encoding/utf8",
+  "gmlewis/sha256",
   "moonbitlang/core/env",
 }

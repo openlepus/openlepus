@@ -168,11 +168,12 @@ async fn serve(
   sample : async () -> @model.SystemStatus,
 ) -> Unit {
   let hub = new_hub(sample)
+  let revision = @artifacts.revision(assets.html)
   @async.with_task_group(group => {
     group.spawn_bg(no_wait=true, () => hub.run())
     server.run_forever(allow_failure=true, max_connections=64) <| ((req, conn) => {
       if req.path == @model.EVENTS_PATH {
-        return local_events(req, conn, server.local_addr(), hub)
+        return local_events(req, conn, server.local_addr(), hub, revision)
       }
       if req.meth != Get {
         return reply(req, conn, 405, Method)
@@ -207,18 +208,19 @@ async fn respond(
   conn : @http.ServerConnection,
   path : String,
   result : ResultBody,
+  revision~ : String = "",
 ) -> Unit {
   let head = result.head
   let headers : Map[@http.CaseInsensitiveString, String] = {
     "Content-Type": head.mime,
-    "Cache-Control": if head.code.is_empty() &&
-      !head.mime.has_prefix("text/html") &&
-      path != @model.SYSTEM_PATH &&
-      path != @model.EVENTS_PATH {
-      "no-cache"
+    "Cache-Control": if head.status == 200 && path.has_prefix("/assets/") {
+      "private, max-age=31536000, immutable"
     } else {
       "no-store"
     },
+  }
+  if !revision.is_empty() {
+    headers["X-OpenLepus-UI"] = revision
   }
   if !head.lang.is_empty() {
     headers["Content-Language"] = head.lang
