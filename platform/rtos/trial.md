@@ -6,6 +6,44 @@ slot is app0 at `0xe0000` with 2880 KiB. Returning to factory gives the
 operator a recovery environment. Restoring the previous main firmware
 requires a separate compatible image. Do not install the test builds.
 
+## Before a C2 trial
+
+The installer must bring the restore application for the firmware currently
+on the plug. OpenLepus cannot identify every installed build or provide a
+universal replacement. The five-minute return opens Safeboot. It does not
+restore the previous application.
+
+Use the existing vendor interface and trusted device records to check every
+row before upload. Stop if a value is unknown or differs. A product label
+alone cannot establish compatibility.
+
+| Check | Verified configuration |
+| --- | --- |
+| Hardware | HYDIZI HY-ZGCZ008 batch 27, ESP32-C2 v2.0, 26 MHz crystal and 4 MiB flash |
+| Wiring | Active-high relay on GPIO6 and BL0942 with MCU TX on GPIO18 and RX on GPIO10 |
+| Storage | Exact [partition table](esp32/safeboot.csv), unencrypted, 320 KiB LittleFS, one 2880 KiB app0 slot |
+| Recovery | SHA-256 of the entire 832 KiB factory partition including padding is `2423fddb0ae6af8032522f96586d4549f3399d422de13a71bbaa8972dc660bf6` |
+| Saved network | Tasmota 16.1.0 settings layout 5, active WPA2 personal profile, 2.4 GHz and DHCP |
+
+1. Record the installed version, board template, flash read mode and any
+   local changes. Keep the settings backup and original application private.
+   Check the application against a trusted digest for that build. This
+   unit required a Fast Read patch. A stock file with the same version
+   number is insufficient evidence.
+2. Confirm that you can reach the vendor recovery interface and know how
+   to upload the saved application from a local browser. Keep it available
+   offline. Stop if the file, backup or return path is missing. A full flash
+   dump, factory image or settings export cannot replace an app-only upload.
+3. Keep the outlet unloaded and the network isolated. Use only the verified
+   app0 file for the trial. Once Safeboot returns, restore the saved
+   application through the vendor interface. Check the original version,
+   settings, recovery accessibility and output off before reconnecting a load.
+
+The guarded AP+STA profile ignores previous confirmation records and denies
+confirmation. A failed station connection cannot extend its timer. Recovery
+depends on the selector and timer being armed successfully. See the limits
+below before proceeding.
+
 ## Boot and confirmation
 
 1. The [adapter](esp32/main/trial.c) checks the layout, running and selected
@@ -72,6 +110,12 @@ as a factory boot witness. Its factory entry logs the actual partition and
 returns before starting services. No plug backup is loaded into the VM.
 Confirmation and power tests use loopback port 18687.
 Omit `--timeout` to skip the five-minute case.
+
+Keep `IDF_PATH` set and use the ESP-IDF Python environment with
+`esp_idf_nvs_partition_gen`. The runner generates a valid but incompatible
+layout and checks that rejection leaves the entire flash unchanged. It
+compares matching and stale confirmation records. The guarded fixture
+must arm recovery even with a matching record.
 
 The tests cover cold reset, a surviving OTA sector, a torn record, missing
 OpenETH, corrupt images, rejected and accepted POSTs, persistent confirmation

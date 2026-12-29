@@ -4,6 +4,7 @@ import {
   "moonbitlang/core/async/fs",
   "moonbitlang/core/async/process",
   "moonbitlang/core/env",
+  "moonbitlang/core/encoding/hex",
   "moonbitlang/core/buffer",
   "moonbitlang/core/json",
 }
@@ -215,6 +216,51 @@ async fn boot(
 }
 
 ///|
+/// Use a valid table so the bootloader reaches the application. A smaller
+/// settings volume must stop the trial before any selector or NVS write.
+async fn check_layout(dir : String, seed : Bytes) -> Unit {
+  let idf = @env.get_env_var("IDF_PATH").unwrap()
+  let csv = dir + "/layout.csv"
+  let table = dir + "/layout.bin"
+  let layout = @fs.read_text("platform/rtos/esp32/safeboot.csv")
+  @fs.write_text(csv, layout.replace_all(old="0x50000,", new="0x40000,"))
+  ignore(
+    run("python", [
+      idf + "/components/partition_table/gen_esp32part.py",
+      "--quiet",
+      csv,
+      table,
+    ]),
+  )
+  let invalid = replace_at(seed, 0x8000, @fs.read_binary(table)[:])
+  assert_true(invalid != seed)
+  let result = boot(dir, invalid, "Returned from app_main")
+  assert_true(result == invalid)
+}
+
+///|
+/// Generate a valid receipt without modifying the guest application.
+async fn with_receipt(dir : String, seed : Bytes, digest : BytesView) -> Bytes {
+  let csv = dir + "/nvs.csv"
+  assert_eq(digest.length(), 32)
+  @fs.write_text(
+    csv,
+    "key,type,encoding,value\nol_trial,namespace,,\nimage,data,hex2bin," +
+    @hex.encode(digest) +
+    "\n",
+  )
+  ignore(
+    run("python", [
+      "-m", "esp_idf_nvs_partition_gen", "generate", csv, "receipt.bin", "0x5000",
+      "--outdir", dir,
+    ]),
+  )
+  let nvs = @fs.read_binary(dir + "/receipt.bin")
+  assert_eq(nvs.length(), 0x5000)
+  replace_at(seed, 0x9000, nvs[:])
+}
+
+///|
 async fn main {
   guard @env.args()[1:] is [build, .. options] else {
     fail("C3 build directory required")
@@ -230,9 +276,8 @@ async fn main {
     Bytes::make(20, 255) +
     b"\x02\x00\x00\x00\x9a\x98\x43\x47"
   let image = build + "/plug.bin"
-  guard @fs.read_binary(image).length() <= 0xd0000 else {
-    fail("factory fixture too large")
-  }
+  let app = @fs.read_binary(image)
+  guard app.length() <= 0xd0000 else { fail("factory fixture too large") }
   ignore(
     run("python", [
       "-m",
@@ -255,6 +300,9 @@ async fn main {
     ]),
   )
   let seed = replace_at(@fs.read_binary(path), 0xe000, record[:])
+  check_layout(dir, seed)
+  // ESP-IDF app images end with the digest stored by the trial owner.
+  let recorded = with_receipt(dir, seed, app[app.length() - 32:])
   let recovery = "RECOVERY factory"
   let armed = boot(dir, seed, "TRIAL armed")
   assert_true(armed[0xe000:0x10000] == Bytes::make(8192, 255)[:])
@@ -270,10 +318,16 @@ async fn main {
   let rejected = boot(dir, broken, "Returned from app_main")
   assert_true(broken == rejected)
   if options is ["--power"] {
-    let pending = boot(dir, seed, "MEM ready", guarded=true)
+    // Even a matching receipt must never bypass a guarded trial.
+    let pending = boot(dir, recorded, "MEM ready", guarded=true)
+    assert_true(pending[0xe000:0x10000] == Bytes::make(8192, 255)[:])
     ignore(boot(dir, pending, recovery))
     return
   }
+  // Control for the generated NVS fixture and a receipt from a different app.
+  ignore(boot(dir, recorded, "TRIAL confirmed boot"))
+  let stale = with_receipt(dir, seed, Bytes::make(32, 0)[:])
+  ignore(boot(dir, stale, "TRIAL armed"))
   let saved = boot(dir, seed, "MEM ready", commit=true)
   ignore(boot(dir, saved, "TRIAL confirmed boot"))
   // Power cut after selecting app0 but before recording its digest.
