@@ -74,6 +74,72 @@ async test "writable EFI Rescue rejects two distinct dedicated adapters" {
 }
 
 ///|
+/// QEMU hostfwd exposes the loopback source port to lwIP. The browser can
+/// reuse it while Rescue still has the previous connection in TIME_WAIT.
+/// Select a fresh port before forwarding any bytes, never replay a request.
+async fn fresh_connection(
+  target : @socket.Addr,
+  claim : (UInt16) -> Bool,
+) -> @socket.Tcp {
+  for _ in 0..<8 {
+    let upstream = @socket.Tcp::connect(target)
+    if claim(upstream.local_addr().port) {
+      return upstream
+    }
+    upstream.close()
+  }
+  fail("no fresh Rescue loopback port")
+}
+
+///|
+async fn browser_port(group : @async.TaskGroup, port : String) -> String {
+  let target = @socket.Addr::parse("127.0.0.1:" + port)
+  let server = @socket.TcpServer(@socket.Addr::parse("127.0.0.1:0"))
+  let used : Set[UInt16] = Set([])
+  group.spawn_bg(no_wait=true, () => {
+    defer server.close()
+    server.run_forever(
+      client => {
+        defer client.close()
+        guard client.peek() is Some(_) else { return }
+        let upstream = fresh_connection(target, candidate => {
+          used.insert_and_check(candidate)
+        })
+        defer upstream.close()
+        @async.any([
+          () => upstream.write_reader(client),
+          () => client.write_reader(upstream),
+        ])
+      },
+      max_connections=16,
+    )
+  })
+  server.local_addr().port.to_string()
+}
+
+///|
+async test "a reused Rescue port receives no scan request" {
+  @async.with_timeout(3000, () => {
+    let server = @socket.TcpServer(@socket.Addr::parse("127.0.0.1:0"))
+    defer server.close()
+    let mut attempts = 0
+    let client = fresh_connection(server.local_addr(), _ => {
+      attempts += 1
+      attempts > 1
+    })
+    defer client.close()
+    let request = b"POST /en/check HTTP/1.1\r\n\r\n"
+    client.write(request)
+    let old = server.accept()
+    defer old.close()
+    assert_eq(old.read(), None)
+    let fresh = server.accept()
+    defer fresh.close()
+    assert_eq(fresh.read_exactly(request.length()), request)
+  })
+}
+
+///|
 async fn standalone(kind : String, state : String) -> Unit {
   let dedicated = @env.get_env_var("OPENLEPUS_RESCUE_DEDICATED").unwrap_or("") ==
     "1"
@@ -127,7 +193,7 @@ async fn standalone(kind : String, state : String) -> Unit {
     defer @async.protect_from_cancel(() => vm.machine.stop())
     let qmp = @lab.MediaMonitor::accept(listener)
     defer qmp.close()
-    let port = qmp.forwarded_port(80)
+    let port = browser_port(g, qmp.forwarded_port(80))
     ignore(vm.until("lwIP listening", timeout=30000))
     let initial = qmp.read(!kinds.is_empty(), count=kinds.length())
     assert_true(initial < 1048576L)
