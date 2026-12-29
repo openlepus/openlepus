@@ -380,3 +380,31 @@ test "all dashboard variants load one application module" {
     assert_false(html.contains(".wasm"))
   }
 }
+
+///|
+test "plug compositions include only supported interfaces and service panels" {
+  for mode in [Station, Setup, Lab] {
+    let (html, sheet) = plug_assets(mode~)
+    fn has(id : String) {
+      html.contains(" id=\"\{id}\"")
+    }
+    assert_eq(has("lan-ip"), mode is Lab)
+    assert_eq(has("wan-ip"), mode is (Station | Lab))
+    assert_eq(has("ap-ip"), mode is Setup)
+    assert_eq(has("client"), mode is (Station | Lab))
+    for id in ["pool", "leases", "record", "answers", "mdns"] {
+      assert_eq(has(id), mode is (Setup | Lab))
+    }
+    for id in ["processor", "power-panel", "bar", "traffic-plot", "management"] {
+      assert_true(has(id))
+    }
+    assert_false(has("hostname"))
+    assert_true(sheet.contains("#toggle"))
+  }
+  let (pages, sheet) = dashboard_assets()
+  assert_false(sheet.contains("#toggle"))
+  for item in pages {
+    let (_, _, html) = item
+    assert_false(html.contains("power-panel"))
+  }
+}

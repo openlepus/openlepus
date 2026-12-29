@@ -235,6 +235,7 @@ pub(all) enum Element {
   Review(Editor)
   Remaining(Editor)
   Live
+  PlugField(String)
   Heading(String)
   Range(Int32)
   Tick(Int32)

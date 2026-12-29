@@ -162,9 +162,9 @@ static unsigned acquire(int client) {
   return addr;
 }
 static void dns(unsigned addr) {
-  const byte query[] = {0x23, 0x45, 1,   0,   0,   1,   0,   0,   0,
-                        0,    0,    0,   4,   'p', 'l', 'u', 'g', 4,
-                        't',  'e',  's', 't', 0,   0,   1,   0,   1};
+  const byte query[] = {0x23, 0x45, 1,   0,   0,   1,   0,   0,   0,   0,   0,
+                        0,    9,    'o', 'p', 'e', 'n', 'l', 'e', 'p', 'u', 's',
+                        4,    'p',  'l', 'u', 'g', 0,   0,   1,   0,   1};
   if (setup) {
     send_ip(WAN, addr, GW, 42000, 53, query, sizeof(query));
     assert(!pending(250));
@@ -175,7 +175,7 @@ static void dns(unsigned addr) {
          get16(ip + 20) == 53 && get16(ip + 22) == 42000);
   assert(len >= 43 && get16(body) == 0x2345 && (body[2] & 128) &&
          get16(body + 6) == 1 && get32(body + len - 4) == GW);
-  puts("DNS plug.test A 192.0.2.1 OK");
+  puts("DNS openlepus.plug A 192.0.2.1 OK");
 }
 static unsigned mapping(unsigned addr) {
   send_ip(LAN, addr, REMOTE, 12000, 9000, (byte *)"ping", 4);

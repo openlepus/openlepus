@@ -4,6 +4,7 @@ using @profiles {type Profile}
 ///|
 priv struct Dashboard {
   cards : Array[@ui.Card]
+  mode : PlugMode?
   router : Bool
   tf : Bool
   lang : @ui.Locale
@@ -133,49 +134,6 @@ fn device_card(lang : @ui.Locale) -> View {
 }
 
 ///|
-fn system_info(lang : @ui.Locale) -> View {
-  card("system-info", lang.text(Resources), "server", [
-    el(P, [Text("OpenLepus OS")]),
-    el(Dl, [
-      el(Dt, [Text(lang.text(Hostname))]),
-      el(Dd, attrs=[Class("name")], [
-        el(Span, attrs=[Id(Hostname), Dir("auto")], [Text("—")]),
-        icon_button(
-          Invoke(Copy),
-          lang.text(Copy),
-          icon=page_symbol("copy"),
-          disabled=true,
-        ),
-      ]),
-      el(Dt, [Text(lang.text(HardwareInfo))]),
-      el(Dd, attrs=[Id(HardwareInfo)], [Text("—")]),
-      el(Dt, [Text(lang.text(KernelVersion))]),
-      el(Dd, attrs=[Id(KernelInfo)], [Text("—")]),
-      el(Dt, [Text(lang.text(Uptime))]),
-      el(Dd, attrs=[Id(Uptime)], [Text("—")]),
-    ]),
-    el(Span, attrs=[Id(Notice), Role("status")], []),
-    el(Details, attrs=[Id(Resources)], [
-      el(Summary, [
-        Text(lang.text(Memory)),
-        el(Strong, attrs=[Id(Percent)], [Text("—")]),
-        icon("chevron-down"),
-      ]),
-      div("capacity", [
-        el(Span, attrs=[Id(Used)], [Text("—")]),
-        Text(" / "),
-        el(Span, attrs=[Id(Total)], [Text("—")]),
-      ]),
-      progress(Bar, lang.text(Usage)),
-      el(Dl, [
-        el(Dt, [Text(lang.text(Available))]),
-        el(Dd, attrs=[Id(Available)], [Text("—")]),
-      ]),
-    ]),
-  ])
-}
-
-///|
 fn gauge(lang : @ui.Locale) -> View {
   let circle : Array[Attribute] = [Cx(60), Cy(60), R(54)]
   div("gauge", [
@@ -260,11 +218,35 @@ fn Dashboard::help_dialog(self : Dashboard) -> View {
         icon_button(Close(Help), lang.text(Close), icon=page_symbol("x")),
       ]),
       el(H3, [Text(self.scope)]),
-      el(P, [Text(lang.text(if self.router { NetworkInfo } else { HostInfo }))]),
+      el(P, [
+        Text(
+          if self.mode is Some(_) {
+            if lang is ZhCN {
+              "STA 仅统计本机收发。操作前请核对继电器类型。"
+            } else {
+              "STA counts this device only. Check the relay type before switching."
+            }
+          } else {
+            lang.text(if self.router { NetworkInfo } else { HostInfo })
+          },
+        ),
+      ]),
       ..if self.cards.contains(Throughput) {
         [
           el(H3, [Text(lang.text(RateTitle))]),
-          el(P, [Text(lang.text(RateInfo))]),
+          el(P, [
+            Text(
+              if self.mode is Some(_) {
+                if lang is ZhCN {
+                  "速率由相邻两次采样的字节差和时间差计算。暂停后可查看最近 60 秒内的样本。"
+                } else {
+                  "Rates use successive byte counters. Pause to inspect up to 60 seconds of samples."
+                }
+              } else {
+                lang.text(RateInfo)
+              },
+            ),
+          ]),
         ]
       } else {
         []
@@ -322,6 +304,7 @@ fn Profile::view(
   let page : Dashboard = {
     lang,
     cards: self.compose(cards.unwrap_or(@ui.card_library())),
+    mode: None,
     tf: self is Tf,
     router: cards is None && self is (Router | Tf | System),
     scope: match self {
@@ -359,17 +342,40 @@ pub fn dashboard_assets() -> (Array[(Profile, @ui.Locale, String)], String) {
 }
 
 ///|
+pub(all) enum PlugMode {
+  Station
+  Setup
+  Lab
+}
+
+///|
 /// The plug uses the router view with a smaller catalogue. Keep unsupported
 /// editors and their forms out of the firmware.
-pub fn plug_assets() -> (String, String) {
+pub fn plug_assets(mode~ : PlugMode = Lab) -> (String, String) {
   let styles : StyleRegistry = { entries: [], }
   fn tree(lang : @ui.Locale) {
     let page : Dashboard = {
       lang,
+      mode: Some(mode),
       router: true,
       tf: false,
       scope: "ESP32",
-      cards: [Throughput, Interface(Wan), Interface(Lan), Device, Memory],
+      cards: match mode {
+        Station =>
+          [Throughput, Interface(Wan), Device, Memory, Diagnostics, Clients]
+        Setup => [Throughput, Device, Memory, Diagnostics, Dns, Clients]
+        Lab =>
+          [
+            Throughput,
+            Interface(Wan),
+            Interface(Lan),
+            Device,
+            Memory,
+            Diagnostics,
+            Dns,
+            Clients,
+          ]
+      },
       periods: [],
       selected: 0,
     }
@@ -377,5 +383,8 @@ pub fn plug_assets() -> (String, String) {
   }
   let en = tree(En)
   let zh = tree(ZhCN)
-  (en.to_html(zh, identify=@ui.Element::id), dashboard_stylesheet(styles))
+  (
+    en.to_html(zh, identify=@ui.Element::id),
+    dashboard_stylesheet(styles) + plug_styles(),
+  )
 }

@@ -139,18 +139,14 @@ fn sample(h : Snapshot, link : Int32) -> Unit {
   @browser.set_text("traffic-empty", "")
   @browser.set_attr("traffic-plot", "data-points", history.length().to_string())
   for key in ["download", "upload"] {
-    let path = StringBuilder()
-    for j, p in history {
-      let rate = if key == "download" { p.down } else { p.up }
-      path.write_string(if j == 0 { "M" } else { "L" })
-      path.write_string(
-        decimal(1000.0 * (p.ms - history[0].ms) / span.max(1.0)) +
-        " " +
-        decimal(200.0 - 200.0 * rate / max),
-      )
-    }
-    @browser.set_attr(key + "-line", "d", path.to_string())
-    @browser.set_attr(key + "-area", "d", path.to_string() + " L1000 200 H0 Z")
+    let (line, area) = @widgets.trace(
+      history.length(),
+      i => (1000.0 * (history[i].ms - history[0].ms) / span.max(1.0)).round(),
+      i => if key == "download" { history[i].down } else { history[i].up },
+      max,
+    )
+    @browser.set_attr(key + "-line", "d", line)
+    @browser.set_attr(key + "-area", "d", area)
   }
   draw(history.length() - 1)
 }

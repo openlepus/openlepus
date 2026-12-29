@@ -14,6 +14,7 @@ fn claimed() -> @dns.Mdns {
 test "probe three times before announcing the unique A record and withdraw once" {
   let host = @dns.Mdns::new("rescue.local", 0x0a00020fU, 0UL, 0U).unwrap()
   for t in [0UL, 250UL, 500UL] {
+    assert_false(host.owned())
     guard host.tick(t) is Some(Multicast(probe)) else { fail("no probe") }
     assert_eq(probe[4:10].to_owned(), b"\x00\x01\x00\x00\x00\x01")
     assert_eq(host.receive(probe[:], 5353, t), None)
@@ -24,6 +25,7 @@ test "probe three times before announcing the unique A record and withdraw once"
     guard host.tick(t) is Some(Multicast(reply)) else {
       fail("no announcement")
     }
+    assert_true(host.owned())
     assert_eq(
       reply[26:].to_owned(),
       b"\x00\x01\x80\x01\x00\x00\x00\x78\x00\x04\x0a\x00\x02\x0f",
@@ -66,6 +68,7 @@ test "known answer suppression and complete packet validation before conflict" {
   assert_eq(host.receive(known[:], 5353, 3000UL), None)
   let other = @dns.Mdns::new("rescue.local", 0x0a000210U, 0UL, 0U).unwrap()
   for t in [0UL, 250UL, 500UL] {
+    assert_false(other.owned())
     ignore(other.tick(t))
   }
   guard other.tick(750UL) is Some(Multicast(reply)) else {

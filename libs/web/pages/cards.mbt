@@ -32,6 +32,14 @@ fn Profile::compose(
 ///|
 fn Dashboard::render_card(self : Dashboard, card : @ui.Card) -> View {
   let lang = self.lang
+  if self.mode is Some(_) {
+    match card {
+      Diagnostics => return self.diagnostic_panel()
+      Dns => return self.dns_panel()
+      Clients => return self.dhcp_panel()
+      _ => ()
+    }
+  }
   match card {
     Throughput => traffic_section(lang)
     Interface(port) => interface_card(lang, port, inline_probe=!self.router)
@@ -69,21 +77,34 @@ fn Dashboard::content(self : Dashboard) -> View {
       Throughput | Interface(Wan) => network.push(self.render_card(card))
       Interface(Lan) => {
         network.push(self.render_card(card))
-        network.push(gateway_details(self.lang))
+        if self.mode is None {
+          network.push(gateway_details(self.lang))
+        }
       }
       // The default summary and editor share a heading and disclosure.
       Settings(Wireless) => continue
       Radio | Settings(Wired | System) => controls.push(self.render_card(card))
-      Device => controls.push(system_info(self.lang))
+      Device => controls.push(system_info(self.lang, plug=self.mode is Some(_)))
       Memory | Trend => continue
     }
   }
-  div("dashboard console", [
-    setup_prompt(self.lang),
-    div("network", network),
-    div("controls", controls),
-    div("network-details", details),
-  ])
+  if self.mode is Some(_) {
+    controls.push(self.power_panel())
+    controls.push(self.link_panel())
+  }
+  div(
+    "dashboard console",
+    [
+      ..if self.mode is Some(_) {
+        []
+      } else {
+        [setup_prompt(self.lang)]
+      },
+      div("network", network),
+      div("controls", controls),
+      div("network-details", details),
+    ],
+  )
 }
 
 ///|

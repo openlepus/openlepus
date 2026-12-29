@@ -90,6 +90,7 @@ type Mdns
 pub fn Mdns::conflict(Self) -> Bool
 pub fn Mdns::new(String, UInt32, UInt64, UInt32) -> Self?
 pub fn Mdns::next_due(Self) -> UInt64?
+pub fn Mdns::owned(Self) -> Bool
 pub fn Mdns::receive(Self, BytesView, Int32, UInt64) -> MdnsReply?
 pub fn Mdns::tick(Self, UInt64) -> MdnsReply?
 pub fn Mdns::withdraw(Self) -> MdnsReply?

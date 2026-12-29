@@ -1,4 +1,5 @@
 import {
+  "openlepus/dashboard/components" @widgets,
   "openlepus/ui/browser",
 }
 

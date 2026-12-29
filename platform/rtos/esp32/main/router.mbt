@@ -111,7 +111,7 @@ fn client_action(
 }
 
 ///|
-fn poll_network() -> Unit {
+fn poll_network(_output : Int32) -> Unit {
   let n = receive_frame(frame)
   let t = now().reinterpret_as_uint64()
   if uplink.machine is Some(m) {

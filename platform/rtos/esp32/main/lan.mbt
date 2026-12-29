@@ -24,7 +24,7 @@ let engine : @dhcp.Engine = @dhcp.Engine::start(
 
 ///|
 let records : Array[@dns.Record] = [
-  @dns.Record::new("plug.test", A(0xc0000201U), ttl=30U).unwrap(),
+  @dns.Record::new("openlepus.plug", A(0xc0000201U), ttl=30U).unwrap(),
 ]
 
 ///|

@@ -38,7 +38,7 @@ pub fn run_device() -> Unit {
   let mut due = -1L
   while true {
     let event = take()
-    poll_network()
+    poll_network(relay)
     let t = now()
     if due >= 0L && t >= due {
       due = -1L

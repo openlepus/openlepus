@@ -10,13 +10,18 @@ import {
 // Values
 pub fn dashboard_assets() -> (Array[(@profiles.Profile, @ui.Locale, String)], String)
 
-pub fn plug_assets() -> (String, String)
+pub fn plug_assets(mode? : PlugMode) -> (String, String)
 
 pub fn rescue_page(@ui.Locale, @rescue.Media, writable? : Bool, platform? : @rescue.Platform) -> String
 
 // Errors
 
 // Types and methods
+pub(all) enum PlugMode {
+  Station
+  Setup
+  Lab
+}
 
 // Type aliases
 

@@ -9,7 +9,63 @@
 #include "moonbit.h"
 
 static esp_netif_t *ap;
-static int dhcp, dns;
+static int dhcp, dns, mdns = -1;
+
+static int socket_for(int port) {
+  return port == 67 ? dhcp : port == 53 ? dns : port == 5353 ? mdns : -1;
+}
+
+static int listener(int port);
+
+uint32_t ap_discover(void) {
+  mdns = listener(5353);
+  struct ip_mreq group = {.imr_multiaddr.s_addr = inet_addr("224.0.0.251"),
+                          .imr_interface.s_addr = inet_addr("192.0.2.1")};
+  uint8_t ttl = 255, loop = 0;
+  int hops = 255;
+  if (setsockopt(mdns, IPPROTO_IP, IP_ADD_MEMBERSHIP, &group, sizeof(group)) ||
+      setsockopt(mdns, IPPROTO_IP, IP_MULTICAST_IF, &group.imr_interface,
+                 sizeof(group.imr_interface)) ||
+      setsockopt(mdns, IPPROTO_IP, IP_MULTICAST_LOOP, &loop, sizeof(loop)) ||
+      setsockopt(mdns, IPPROTO_IP, IP_MULTICAST_TTL, &ttl, sizeof(ttl)) ||
+      setsockopt(mdns, IPPROTO_IP, IP_TTL, &hops, sizeof(hops)))
+    abort();
+  return esp_random();
+}
+
+#if defined(TRIAL_AP) && defined(POWER_TRIAL)
+#include "driver/uart.h"
+static bool metering;
+#endif
+
+int meter_open(void) {
+#if defined(TRIAL_AP) && defined(POWER_TRIAL)
+  const uart_config_t cfg = {.baud_rate = 4800,
+                             .data_bits = UART_DATA_8_BITS,
+                             .parity = UART_PARITY_DISABLE,
+                             .stop_bits = UART_STOP_BITS_1,
+                             .source_clk = UART_SCLK_DEFAULT};
+  metering = uart_param_config(UART_NUM_1, &cfg) == ESP_OK &&
+             uart_set_pin(UART_NUM_1, 18, 10, -1, -1) == ESP_OK &&
+             uart_driver_install(UART_NUM_1, 256, 0, 0, NULL, 0) == ESP_OK;
+  return 1;
+#else
+  return 0;
+#endif
+}
+
+// No transmit queue. The device pump borrows both buffers for this call only.
+int meter_exchange(uint8_t *out, const uint8_t *request) {
+#if defined(TRIAL_AP) && defined(POWER_TRIAL)
+  if (metering) {
+    int n = uart_read_bytes(UART_NUM_1, out, 64, 0);
+    uart_flush_input(UART_NUM_1);
+    uart_tx_chars(UART_NUM_1, (const char *)request, 2);
+    return n;
+  }
+#endif
+  return 0;
+}
 
 esp_netif_t *ap_create(void) {
   esp_netif_inherent_config_t cfg = ESP_NETIF_INHERENT_DEFAULT_WIFI_AP();
@@ -41,11 +97,11 @@ void ap_start(void) {
 #ifdef TRIAL_AP
   wifi_config_t config = {.ap = {
 #include "setup.inc"
-      .channel = 6,
-      .authmode = WIFI_AUTH_WPA2_PSK,
-      .max_connection = 4,
-      .pmf_cfg = {.capable = true},
-  }};
+                              .channel = 6,
+                              .authmode = WIFI_AUTH_WPA2_PSK,
+                              .max_connection = 4,
+                              .pmf_cfg = {.capable = true},
+                          }};
   ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_AP, &config));
 #else
   wifi_config_t saved;
@@ -68,7 +124,7 @@ void ap_start(void) {
 int ap_read(int port, uint8_t *buf) {
   struct sockaddr_in src;
   socklen_t len = sizeof(src);
-  int n = recvfrom(port == 67 ? dhcp : dns, buf + 6, 1473, MSG_DONTWAIT,
+  int n = recvfrom(socket_for(port), buf + 6, 1473, MSG_DONTWAIT,
                    (struct sockaddr *)&src, &len);
   if (n <= 0 || n > 1472)
     return 0;
@@ -82,8 +138,8 @@ void ap_write(int port, uint32_t address, int target, const uint8_t *body,
   struct sockaddr_in dest = {.sin_family = AF_INET,
                              .sin_port = htons(target),
                              .sin_addr.s_addr = htonl(address)};
-  sendto(port == 67 ? dhcp : dns, body, n, MSG_DONTWAIT,
-         (struct sockaddr *)&dest, sizeof(dest));
+  sendto(socket_for(port), body, n, MSG_DONTWAIT, (struct sockaddr *)&dest,
+         sizeof(dest));
 }
 
 int32_t moonbit_rt_get_random(moonbit_bytes_t bytes) {

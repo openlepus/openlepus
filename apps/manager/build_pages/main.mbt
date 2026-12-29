@@ -41,9 +41,17 @@ async fn main {
       device.write_string(entry)
     }
   }
-  let (plug, sheet) = @pages.plug_assets()
-  @fs.write_text(root + "plug.html", plug)
-  @fs.write_text(root + "plug.css", sheet)
+  for
+    entry in [
+      ("STA", @pages.Station),
+      ("SETUP", @pages.Setup),
+      ("ROUTER", @pages.Lab),
+    ] {
+    let (variant, mode) = entry
+    let (plug, sheet) = @pages.plug_assets(mode~)
+    @fs.write_text(root + "plug-" + variant + ".html", plug)
+    @fs.write_text(root + "plug-" + variant + ".css", sheet)
+  }
   let (pages, css) = @pages.dashboard_assets()
   emit("style.css", css, true)
   for item in pages {

@@ -115,6 +115,7 @@ pub(all) enum Element {
   Review(Editor)
   Remaining(Editor)
   Live
+  PlugField(String)
   Heading(String)
   Range(Int32)
   Tick(Int32)
@@ -372,6 +373,7 @@ pub fn Element::id(self : Element) -> String {
     DnsCount(kind, metric) => Element::DnsPanel(kind).id() + "-" + metric.name()
     Review(editor) => editor.name() + "-review"
     Remaining(editor) => editor.name() + "-remaining"
+    PlugField(name) => name
     Heading(name) => name + "-title"
     Range(seconds) => "range" + seconds.to_string()
     Tick(index) => "tick" + index.to_string()

@@ -366,6 +366,16 @@ static const char *decimal64(char buf[21], uint64_t value) {
 
 // The HTTP worker has handed the slot to the owner. Once parsing completes,
 // reuse the request buffer for one immutable response until the send finishes.
+static char meter_json[180];
+
+void meter_publish(int enabled, int fresh, int mv, int ma, int mw, int mwh,
+                   int discovery) {
+  snprintf(meter_json, sizeof meter_json,
+           "\"mdns\":%d,\"mdns_name\":\"plug.local\",\"meter\":%d,\"fresh\":%d,"
+           "\"mv\":%d,\"ma\":%d,\"mw\":%d,\"mwh\":%d,",
+           discovery, enabled, fresh, mv, ma, mw, mwh);
+}
+
 void snapshot_hardware(int leases, int answers, int wan_up) {
   esp_netif_ip_info_t ip = {0};
   esp_netif_get_ip_info(iface, &ip);
@@ -386,7 +396,7 @@ void snapshot_hardware(int leases, int answers, int wan_up) {
   const int64_t ms = clock_ms();
   int n = snprintf(
       input, sizeof(input),
-      "{\"chip\":\"%s\",\"arch\":\"" CONFIG_IDF_TARGET_ARCH
+      "{%s\"chip\":\"%s\",\"arch\":\"" CONFIG_IDF_TARGET_ARCH
       "\",\"guest\":%s,\"profile\":%d,"
       "\"guarded\":%d,\"cores\":%u,\"cpu_hz\":%d,\"flash_bytes\":%u,"
       "\"heap_bytes\":%u,\"free_bytes\":%u,\"low_bytes\":%u,"
@@ -397,7 +407,7 @@ void snapshot_hardware(int leases, int answers, int wan_up) {
       "\"ip\":\"" IPSTR "\",\"gateway\":\"" IPSTR "\","
       "\"rx\":[%s,%s,%s],\"tx\":[%s,%s,%s],"
       "\"leases\":%d,\"answers\":%d,\"wan\":%d}",
-      model, guest() ? "true" : "false", profile(), guarded_power(), (unsigned)chip.cores,
+      meter_json, model, guest() ? "true" : "false", profile(), guarded_power(), (unsigned)chip.cores,
       esp_clk_cpu_freq(), (unsigned)flash,
       (unsigned)heap_caps_get_total_size(MALLOC_CAP_8BIT),
       (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),

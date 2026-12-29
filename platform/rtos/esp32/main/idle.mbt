@@ -1,5 +1,5 @@
 ///|
-fn poll_network() -> Unit {
+fn poll_network(_output : Int32) -> Unit {
   ()
 }
 
