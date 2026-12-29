@@ -85,15 +85,15 @@ fn plug_panel(
   value : String,
   rows : Array[(String, String)],
 ) -> View {
-  el(Details, attrs=[Class("ui-settings-panel plug-summary")], [
-    el(Summary, [
+  network_panel(
+    attrs=[Class("ui-settings-panel plug-summary")],
+    summary=[
       icon(symbol),
       Text(title),
       el(Span, attrs=[Id(PlugField(value))], [Text("—")]),
-      icon("chevron-down"),
-    ]),
-    el(Dl, fields(rows)),
-  ])
+    ],
+    body=[el(Dl, fields(rows))],
+  )
 }
 
 ///|
@@ -146,21 +146,18 @@ fn Plug::interface_panel(self : Plug, port : @ui.Port) -> View {
     [Text("—")],
   )
   let overview : Array[View] = [Text(title), status]
-  let panel = el(
-    Details,
+  let panel = network_panel(
     attrs=[
       Class("port-details ui-settings-panel"),
       Id(
         PlugField(if port == Lan { "lease-details" } else { "client-details" }),
       ),
     ],
-    [
-      el(Summary, [..overview, icon("chevron-down")]),
-      ..match port {
-        Wan => [self.dhcp_client()]
-        Lan => self.dhcp_server()
-      },
-    ],
+    summary=overview,
+    body=match port {
+      Wan => [self.dhcp_client()]
+      Lan => self.dhcp_server()
+    },
   )
   interface_card(
     self.lang,
@@ -223,7 +220,7 @@ fn Plug::dhcp_client(self : Plug) -> View {
 
 ///|
 fn Plug::dhcp_server(self : Plug) -> Array[View] {
-  [
+  dhcp_leases(self.lang, expandable=false, before=[
     el(
       Dl,
       fields(
@@ -241,19 +238,29 @@ fn Plug::dhcp_server(self : Plug) -> Array[View] {
       ),
     ),
     el(H3, [Text(self.label("Active leases", "有效租约"))]),
-    ..lease_rows(self.lang, expandable=false),
-  ]
-}
-
-///|
-fn Plug::dns_panel(self : Plug) -> View {
-  plug_panel(self.label("DNS service", "DNS 服务"), "globe", "record", [
-    (self.label("DNS responses", "DNS 应答数"), "answers"),
-    ("mDNS", "mdns"),
   ])
 }
 
 ///|
+fn Plug::dns_panel(self : Plug) -> View {
+  dns_panel(
+    attrs=[Class("ui-settings-panel plug-summary")],
+    summary=[
+      icon("globe"),
+      Text(self.label("DNS service", "DNS 服务")),
+      el(Span, attrs=[Id(PlugField("record"))], [Text("—")]),
+    ],
+    metrics=[
+      (
+        self.label("DNS responses", "DNS 应答数"),
+        PlugField("answers"),
+        false,
+      ),
+      ("mDNS", PlugField("mdns"), false),
+    ],
+    placeholder="—",
+  )
+}
 
 ///|
 fn Plug::nat_panel(self : Plug) -> View {

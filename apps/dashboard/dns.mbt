@@ -86,11 +86,11 @@ fn display_dns(kind : @model.NetworkKind, view : DnsView) -> Unit {
       )
   }
   attr(DnsPanel(kind), "data-state", state)
-  set_label(DnsLocal(kind), label)
+  let local_down = label is DnsLocal(TimedOut | Drifted)
   attr(
     DnsLocal(kind),
     "data-state",
-    if label is DnsLocal(TimedOut | Drifted) {
+    if local_down {
       "down"
     } else {
       "neutral"
@@ -101,17 +101,29 @@ fn display_dns(kind : @model.NetworkKind, view : DnsView) -> Unit {
     _ => None
   }
   localized(DnsUpstream(kind), () => upstream.map(tr).unwrap_or(""))
+  let upstream_down = upstream
+    is Some(
+      DnsNoResolver
+      | DnsUpstream(Some(Timeout | Servfail | Refused | OtherFailure)),
+    )
   attr(
     DnsUpstream(kind),
     "data-state",
-    match upstream {
-      Some(
-        DnsNoResolver
-        | DnsUpstream(Some(Timeout | Servfail | Refused | OtherFailure)),
-      ) => "down"
-      _ => "neutral"
+    if upstream_down {
+      "down"
+    } else {
+      "neutral"
     },
   )
+  localized(DnsLocal(kind), () => {
+    let primary = tr(label)
+    @widgets.dns_warning(
+      "#" + @ui.Element::DnsPanel(kind).id() + " > summary",
+      primary=if local_down { Some(primary) } else { None },
+      upstream=if upstream_down { upstream.map(tr) } else { None },
+    )
+    primary
+  })
   set_label(
     DnsPeriod(kind),
     if view is Measured(_, _) {
@@ -121,15 +133,16 @@ fn display_dns(kind : @model.NetworkKind, view : DnsView) -> Unit {
     },
   )
   for metric in @ui.dns_metrics() {
+    let value : @widgets.DnsCounter = match view {
+      Measured(sample, _) if !sample.local_only || !metric.uses_upstream() =>
+        match metric.value(sample) {
+          Some(count) => Count(count.to_string())
+          None => NotReported
+        }
+      _ => Hidden
+    }
     localized(DnsCount(kind, metric), () => {
-      match view {
-        Measured(sample, _) if !sample.local_only || !metric.uses_upstream() =>
-          match metric.value(sample) {
-            Some(count) => local_count(count.to_string())
-            None => tr(DnsNotReported)
-          }
-        _ => ""
-      }
+      value.text(format=local_count, missing=tr(DnsNotReported))
     })
   }
 }

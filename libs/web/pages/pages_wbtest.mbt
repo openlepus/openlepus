@@ -380,3 +380,21 @@ test "all dashboard variants load one application module" {
     assert_false(html.contains(".wasm"))
   }
 }
+
+///|
+test "router DNS and DHCP cards can be composed independently" {
+  let dns = Profile::Router.html(cards=[Dns])
+  let dhcp = Profile::Router.html(cards=[Clients])
+  fn has(html : String, id : String) {
+    html.contains(" id=\"\{id}\"")
+  }
+  for id in ["dns-wired-queries", "dns-wireless-upstream"] {
+    assert_true(has(dns, id))
+    assert_false(has(dhcp, id))
+  }
+  for id in ["lease-count", "lease-empty", "leases", "lease-row"] {
+    assert_false(has(dns, id))
+    assert_true(has(dhcp, id))
+  }
+  assert_true(has(dhcp, "lease-toggle"))
+}
