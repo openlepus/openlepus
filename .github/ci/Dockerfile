@@ -4,12 +4,12 @@ FROM ubuntu:26.04 AS compile
 ARG DEBIAN_FRONTEND=noninteractive
 RUN apt-get update -qq \
     && apt-get install -y --no-install-recommends \
-       bash build-essential ca-certificates clang-18 cpio curl git jq \
-       lld-18 llvm-18 make openssl pkg-config python3 xz-utils \
+       bash build-essential ca-certificates clang-21 cpio curl git jq \
+       lld-21 llvm-21 make openssl pkg-config python3 xz-utils \
     && rm -rf /var/lib/apt/lists/*
 
 ENV MOON_HOME=/opt/moon \
-    PATH=/opt/moon/bin:/usr/lib/llvm-18/bin:$PATH
+    PATH=/opt/moon/bin:/usr/lib/llvm-21/bin:$PATH
 
 COPY tools/install-moonbit.sh /tmp/moonbit/
 RUN bash /tmp/moonbit/install-moonbit.sh "$MOON_HOME" \

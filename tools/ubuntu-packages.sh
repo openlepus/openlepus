@@ -30,11 +30,11 @@ SOURCES
       tar -C root -cf - usr/include usr/share/doc/gnu-efi/copyright
       ;;
     sysroot)
-      apt-get -o Acquire::Retries=3 download musl-dev:arm64 linux-libc-dev-arm64-cross libclang-rt-18-dev:arm64 >&2
+      apt-get -o Acquire::Retries=3 download musl-dev:arm64 linux-libc-dev-arm64-cross libclang-rt-21-dev:arm64 >&2
       dpkg-deb --extract ./musl-dev_*.deb root
       dpkg-deb --extract ./linux-libc-dev-arm64-cross_*.deb root
-      dpkg-deb --extract ./libclang-rt-18-dev_*.deb runtime
-      cp runtime/usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.builtins-aarch64.a root/
+      dpkg-deb --extract ./libclang-rt-21-dev_*.deb runtime
+      cp runtime/usr/lib/llvm-21/lib/clang/21/lib/linux/libclang_rt.builtins-aarch64.a root/
       tar -C root -cf - .
       ;;
     *) exit 2 ;;

@@ -39,7 +39,19 @@ moon build apps/manager --target-dir "$OPENLEPUS_BUILD_DIR"
 
 Verify the compiler and Core versions above and look for `openlepus/manager` with target `native`. The [ARM64 driver](../tools/driver.mbtx) uses Clang and LLD for static musl binaries. Only the production service C file gets `-Os`. PID 1 and the runtime keep `-O2`. The [firmware build](../tools/firmware.mbtx) uses `-Oz` for generated C and extracts the heap-free loader entry from Clang bitcode.
 
-To match the [ARM64 CI environment](../.github/ci/host-packages.sh), use Clang, LLD and LLVM 18. Keep `clang`, `llvm-extract` and `llc` on the same major version for the EFI loader. The host demo only needs a C compiler.
+### LLVM 21
+
+Use Clang, LLD and LLVM 21 for ARM64 Linux, BPI-R3 and firmware. Keep `clang`, `llvm-extract` and `llc` on the same major version for the EFI loader. The host demo only needs a C compiler.
+
+The [CI runners](../.github/ci/host-packages.sh) and [build image](../.github/ci/Dockerfile) use Ubuntu 26.04’s default LLVM major version. They install versioned packages from Ubuntu’s own repositories. The [sysroot recipe](../tools/ubuntu-packages.sh) also uses Ubuntu’s `libclang-rt-21-dev:arm64`.
+
+With the versioned packages `clang-21`, `lld-21` and `llvm-21` installed, select them in the build shell.
+
+```bash
+export PATH="/usr/lib/llvm-21/bin:$PATH"
+```
+
+Use a fresh build directory and regenerate any custom `OPENLEPUS_ARM64_SYSROOT` and startup profile when changing toolchains.
 
 ## Read-only demo
 

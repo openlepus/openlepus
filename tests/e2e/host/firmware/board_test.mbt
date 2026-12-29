@@ -132,19 +132,19 @@ async fn Board::boot(
         (name == "lan" && role == "upstream") {
         continue
       }
-      let path = if name == "lan" && switch_port is Some(port) {
-        "inet,addr.host=127.0.0.1,addr.port=" + port
+      let (server, path) = if name == "lan" && switch_port is Some(port) {
+        (false, "inet,addr.host=127.0.0.1,addr.port=" + port)
       } else if name == "wan" && third {
-        "inet,addr.host=127.0.0.1,addr.port=" + self.wan
+        (router, "inet,addr.host=127.0.0.1,addr.port=" + self.wan)
       } else {
-        "unix,addr.path=" + self.dir + "/" + name
+        (router, "unix,addr.path=" + self.dir + "/" + name)
       }
       args.append([
         "-netdev",
         "stream,id=" +
         name +
         ",server=" +
-        (if router { "on" } else { "off" }) +
+        (if server { "on" } else { "off" }) +
         ",addr.type=" +
         path,
         "-device",

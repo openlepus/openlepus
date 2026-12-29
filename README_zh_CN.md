@@ -102,7 +102,7 @@ OpenLepus 使用[多入口可执行文件（multi-call binary）](docs/architect
 
 每个服务只使用可执行文件中的一部分代码。Linux 按需映射代码页，但如果函数分布零散，即使启动路径很短，也可能触及大量页面。内核预读可以提前载入附近即将执行的代码，也可能读入用不到的页面。
 
-[稳定通道的 MoonBit 工具链](docs/development.md#moonbit-sdk) 为 ARM64 Linux 生成 C 代码。Clang 用 `-Os` 编译生产服务代码，用 `-O2` 编译 PID 1。生产服务的每个函数都放在独立的代码段中，方便 LLD 按服务排列函数。
+[稳定通道的 MoonBit 工具链](docs/development.md#moonbit-sdk) 为 ARM64 Linux 生成 C 代码。[Clang 21](docs/development.md#llvm-21) 用 `-Os` 编译生产服务代码，用 `-O2` 编译 PID 1。生产服务的每个函数都放在独立的代码段中，方便 LLD 21 按服务排列函数。
 
 [构建发布镜像](docs/development.md#choosing-a-build-tool) 时，先在 QEMU 中采样启动过程，再重新链接同一个目标文件，把各服务启动时用到的函数集中排列。代码、编译器或优化选项的变化都可能改变符号，因此构建输入变化后要重新采样。输入相同时，使用保存的 `startup.profile` 可以复现布局。
 

@@ -105,7 +105,7 @@ In an [early ARM64 QEMU experiment](https://github.com/openlepus/openlepus/pull/
 
 Each service uses only part of the executable. Linux maps code pages on demand, but scattered functions can make a short startup path touch many pages. Read-ahead may fetch nearby code before it runs or bring in pages the service never uses.
 
-The [stable-channel MoonBit SDK](docs/development.md#moonbit-sdk) generates C for ARM64 Linux. Clang uses `-Os` for the production service code and `-O2` for PID 1. It puts each production function in its own section so LLD can group functions by service.
+The [stable-channel MoonBit SDK](docs/development.md#moonbit-sdk) generates C for ARM64 Linux. [Clang 21](docs/development.md#llvm-21) uses `-Os` for the production service code and `-O2` for PID 1. It puts each production function in its own section so LLD 21 can group functions by service.
 
 [Release builds](docs/development.md#choosing-a-build-tool) sample startup in QEMU and relink the same object to bring each service’s startup functions together. Changes to the code, compiler or optimization flags can change the symbols, so take a fresh sample when the inputs change. With identical inputs, replaying `startup.profile` reproduces the layout.
 
