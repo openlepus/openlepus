@@ -366,3 +366,57 @@ does not establish a per-client cost or sustained throughput. The recovery
 page was reachable 307 seconds after upload.
 The restored boot region, factory recovery and vendor application matched
 the backups. The restored relay was off.
+
+## Guarded Internet trial
+
+This opt-in APSTA experiment retains the private WPA2 hotspot, station
+credentials, power PIN and automatic five-minute return to factory recovery.
+It allows connected clients to use the upstream Internet connection. Use
+only trusted test clients. The baseline APSTA build keeps its echo-only
+policy. For the Internet trial set `INTERNET_TRIAL=ON`, append
+`internet.defaults` after `router.defaults` and omit `TRIAL_PEER_FILE`.
+Use a separate build directory. The C2 [filter](esp32/main/forward.c)
+allows unfragmented IPv4 TCP and UDP between the downstream pool and
+external addresses. It excludes the on-link upstream subnet, private,
+shared, link-local and reserved ranges. The AP and station management
+addresses remain local endpoints. No inbound port mappings are installed.
+
+The AP serves its local name before dispatching recursive questions to
+the [shared forwarder](../../libs/model/service/dns/forward.mbt). The
+[adapter](esp32/main/upstream.mbt) allows four pending queries, four cache
+entries and 1.8 seconds per query. Each exchange uses a fresh connected
+UDP socket bound to STA. Observed address or resolver changes invalidate
+outstanding requests and cached answers. Upstream TCP retry on truncation
+is unavailable. The C3 router peer tests TCP translation on virtual links.
+Radio operation, public access and DNS transport require separate tests.
+
+The dashboard samples lwIP's active TCP and UDP mapping counts and
+cumulative forced evictions on the TCP/IP thread. A mapping can outlive a
+request. Eviction does not establish that a particular request failed.
+The 64-entry limit and Wi-Fi buffers make this a short experiment.
+
+### Physical observations
+
+The C2 image used 716,080 bytes of flash and 98,336 bytes of static
+D/IRAM. A hotspot client queried the AP for a public name. Unicast DNS
+and DHCPINFORM to the station remained unreachable. The phone opened
+public sites with cellular data disabled. In one 101-second interval the
+AP sent 39.54 MB while the management client's wireless interface received
+0.11 MB. Interface counters cannot identify the application.
+
+Three separate single-stream HTTPS downloads of 2,000,000 bytes and
+uploads of 1,000,000 random bytes from the computer through the AP returned
+HTTP 200. Median payload rates including connection setup were 5.13 and
+3.41 Mbit/s respectively. These are end-to-end observations, not phone
+benchmarks or radio capacity estimates.
+
+The 8-bit heap held 160,608 bytes, with 75,596 free at ready. Across
+206 samples from seconds 60 through 299, median free space was 55,742
+bytes and the median largest block was 38,912 bytes. The low-water mark
+since ready was only 1,304 bytes. The table was full in 125 samples and
+reported 248 forced evictions by the last sample. Further load testing
+needs to address buffer pressure and mapping lifetime together.
+
+No confirmation was sent. Recovery was reachable 310 seconds after
+upload. The restored boot, factory and main application regions matched
+the backups. The relay was off.

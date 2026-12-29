@@ -99,6 +99,16 @@ fn Dashboard::dns_panel(self : Dashboard) -> View {
 }
 
 ///|
+fn Dashboard::nat_panel(self : Dashboard) -> View {
+  plug_panel(self.label("NAT mappings", "NAT 连接表"), "activity", [
+    (self.label("In use", "已用表项"), "nat-used"),
+    ("TCP", "nat-tcp"),
+    ("UDP", "nat-udp"),
+    (self.label("Forced evictions", "强制淘汰"), "nat-evicted"),
+  ])
+}
+
+///|
 fn Dashboard::dhcp_panel(self : Dashboard) -> View {
   plug_panel(
     if self.mode is Some(Station | Dual) {

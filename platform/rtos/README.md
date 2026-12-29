@@ -21,8 +21,8 @@ The [Safeboot experiment](trial.md) separates disposable QEMU media from a
 | --- | --- | --- |
 | STA (default) | Station with ESP-IDF DHCP client. Connect only with a saved SSID. The C2 advertises plug.local via IPv4 mDNS after acquiring an address. | No AP fallback, DHCP server, DNS server, packet fixture or forwarding. |
 | SETUP | AP only. OpenLepus leases 192.0.2.100–103 for 60 seconds and answers openlepus.plug at 192.0.2.1. The physical AP also claims plug.local via IPv4 mDNS. | No default gateway option, station, uplink or forwarding. |
-| APSTA | Guarded C2 trial only. STA obtains an upstream lease and publishes plug.local. The AP provides its own DHCP pool and local DNS. | Only UDP to the designated on-link peer on port 19081 and translated returns. No port mapping or general Internet access. |
-| ROUTER | C3 guest fixture only. Two virtual links, OpenLepus WAN DHCP client and a 16-entry lwIP NAPT table. | No Wi-Fi routing. Only test UDP traffic to a fixed peer while the test lease is valid. |
+| APSTA | Guarded C2 trial only. STA obtains an upstream lease and publishes plug.local. The AP provides its own DHCP pool and local DNS. | Default forwarding is limited to the UDP echo peer. The [Internet trial](trial.md#guarded-internet-trial) explicitly replaces that path with public IPv4 TCP and UDP. No static port mapping. |
+| ROUTER | C3 guest fixture only. Two virtual links, OpenLepus WAN DHCP client and a 16-entry lwIP NAPT table. | No Wi-Fi routing. Only test UDP and TCP handshake traffic to a fixed peer while the test lease is valid. |
 
 The [device loop](esp32/main/device.mbt) owns the mock relay and its monotonic
 cycle timer. It checks the [proved policy](../../libs/model/plug/policy.mbt)
@@ -147,6 +147,7 @@ timeout 35 .local/peer SETUP
 
 SETUP checks DHCP and DNS, wrong-link silence and absence of forwarding.
 ROUTER checks two clients using the same UDP source port, reversed replies,
+TCP SYN and SYN-ACK translation including both checksums,
 renewal, rebinding, expiry, offline DNS and stale mappings after reacquisition.
 
 ## C2 heap model in C3 QEMU

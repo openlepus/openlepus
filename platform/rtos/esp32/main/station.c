@@ -3,6 +3,10 @@
 #include "esp_netif_net_stack.h"
 #include "lwip/dhcp.h"
 #include "lwip/dns.h"
+#ifdef INTERNET_TRIAL
+#include "lwip/lwip_napt.h"
+#include "lwip/stats.h"
+#endif
 #include "lwip/prot/dhcp.h"
 #include <stdio.h>
 #include <string.h>
@@ -16,10 +20,16 @@ struct station {
   ip4_addr_t server, dns;
   uint32_t seconds, remaining;
   int state;
+#ifdef INTERNET_TRIAL
+  struct stats_ip_napt nat;
+#endif
 };
 
 static esp_err_t lease_info(void *context) {
   struct station *s = context;
+#ifdef INTERNET_TRIAL
+  ip_napt_get_stats(&s->nat);
+#endif
   struct netif *net = esp_netif_get_netif_impl(s->iface);
   if (!net || !netif_is_up(net) || !netif_is_link_up(net) || !s->ip ||
       netif_ip4_addr(net)->addr != s->ip)
@@ -71,7 +81,11 @@ static const char *security(wifi_auth_mode_t mode) {
 
 // The device pump owns the scratch space until the snapshot is serialized.
 const char *station_json(esp_netif_t *iface, uint32_t ip) {
+#ifdef INTERNET_TRIAL
+  static char json[448];
+#else
   static char json[320];
+#endif
   struct station s = {.iface = iface, .ip = ip};
   if (esp_netif_tcpip_exec(lease_info, &s) != ESP_OK)
     return "";
@@ -94,9 +108,16 @@ const char *station_json(esp_netif_t *iface, uint32_t ip) {
 #endif
   int n = snprintf(
       json, sizeof json,
+#ifdef INTERNET_TRIAL
+      "\"nat_max\":%u,\"nat_tcp\":%u,\"nat_udp\":%u,\"nat_evicted\":%u,"
+#endif
       "\"dhcp_state\":%d,\"server\":\"" IPSTR "\",\"resolver\":\"" IPSTR "\","
       "\"lease_s\":%u,\"left_s\":%u,\"ssid_hex\":\"%s\",\"channel\":%d,"
       "\"rssi\":%d,\"auth\":\"%s\",",
+#ifdef INTERNET_TRIAL
+      (unsigned)IP_NAPT_MAX, (unsigned)s.nat.nr_active_tcp,
+      (unsigned)s.nat.nr_active_udp, (unsigned)s.nat.nr_forced_evictions,
+#endif
       s.state, IP2STR(&s.server), IP2STR(&s.dns), (unsigned)s.seconds,
       (unsigned)s.remaining, ssid, channel, signal, auth);
   return n > 0 && n < sizeof json ? json : "";

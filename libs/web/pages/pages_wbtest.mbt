@@ -397,7 +397,9 @@ test "plug compositions include only supported interfaces and service panels" {
       ] {
       assert_eq(has(id), mode is (Station | Dual))
     }
-    assert_eq(has("hotspot"), mode is Dual)
+    for id in ["hotspot", "nat-used", "nat-tcp", "nat-udp", "nat-evicted"] {
+      assert_eq(has(id), mode is Dual)
+    }
     assert_eq(has("lan-ip"), mode is (Lab | Dual))
     assert_eq(has("wan-ip"), mode is (Station | Lab | Dual))
     assert_eq(has("ap-ip"), mode is Setup)

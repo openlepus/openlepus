@@ -79,6 +79,44 @@ static void read_ip(int side, int ms) {
   assert(!get16(ip + 26) ||
          sum(ip + 20, len + 8, sum(ip + 12, 8, 17 + len + 8)) == 65535);
 }
+// One TCP handshake round trip on the same isolated virtual links.
+static unsigned syn(int side, unsigned client, unsigned mapped) {
+  byte *p = tx + 1;
+  tx[0] = side;
+  memset(p, 0, 40);
+  p[0] = 0x45;
+  p[8] = 64;
+  p[9] = 6;
+  put16(p + 2, 40);
+  put32(p + 12, side == LAN ? client : REMOTE);
+  put32(p + 16, side == LAN ? REMOTE : OUT);
+  put16(p + 10, 65535 - sum(p, 20, 0));
+  put16(p + 20, side == LAN ? 12000 : 443);
+  put16(p + 22, side == LAN ? 443 : mapped);
+  put32(p + 24, side == LAN ? 10 : 20);
+  put32(p + 28, side == LAN ? 0 : 11);
+  p[32] = 0x50;
+  p[33] = side == LAN ? 2 : 18;
+  put16(p + 34, 4096);
+  put16(p + 36, 65535 - sum(p + 20, 20, sum(p + 12, 8, 26)));
+  uint16_t size = htons(41);
+  assert(send(fd, &size, 2, 0) == 2 && send(fd, tx, 41, 0) == 41);
+  assert(pending(1200));
+  assert(recv(fd, &size, 2, MSG_WAITALL) == 2 && ntohs(size) == 41);
+  assert(recv(fd, rx, 41, MSG_WAITALL) == 41);
+  assert(rx[0] == (side == LAN ? WAN : LAN) && ip[9] == 6 && ip[8] == 63);
+  assert(sum(ip, 20, 0) == 65535 && ip[33] == p[33]);
+  assert(sum(ip + 20, 20, sum(ip + 12, 8, 26)) == 65535);
+  if (side == LAN) {
+    assert(get32(ip + 12) == OUT && get32(ip + 16) == REMOTE &&
+           get16(ip + 22) == 443 && get16(ip + 20) >= 49152);
+    return get16(ip + 20);
+  }
+  assert(get32(ip + 12) == REMOTE && get32(ip + 16) == client &&
+         get16(ip + 20) == 443 && get16(ip + 22) == 12000);
+  return 0;
+}
+
 static unsigned option(int id) {
   assert(len >= 240 && get32(body + 236) == 0x63825363);
   for (int i = 240; i < len && body[i] != 255;) {
@@ -233,6 +271,8 @@ int main(int argc, char **argv) {
   reverse(pb, b);
   reverse(pa, a);
   puts("Reverse delivery OK");
+  syn(WAN, a, syn(LAN, a, 0));
+  puts("TCP SYN and reverse SYN-ACK checksums PASS");
   read_ip(WAN, 5500);
   assert(option(53) == 3 && get32(body + 12) == OUT && get32(ip + 16) == ISP);
   isp(5, get32(body + 4));
