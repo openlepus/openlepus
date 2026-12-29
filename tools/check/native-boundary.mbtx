@@ -18,7 +18,6 @@ async fn main {
     "platform/efi/rescue/runtime.c:openlepus_boot": 2,
     "platform/efi/rescue/runtime.c:openlepus_main": 2,
     "platform/rtos/esp32/main/CMakeLists.txt:-exported_functions run_device": 1,
-    "platform/rtos/esp32/main/CMakeLists.txt:-exported_functions observe,command": 1,
     "platform/rtos/esp32/main/entry.c:run_device": 2,
     "platform/uboot/runtime.c:openlepus_main": 2,
     "tests/dns-probe/main.mbt:#export_name(\"openlepus_main\")": 1,
