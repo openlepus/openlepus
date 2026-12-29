@@ -119,6 +119,11 @@ pub fn Mdns::next_due(self : Mdns) -> UInt64? {
 }
 
 ///|
+pub fn Mdns::owned(self : Mdns) -> Bool {
+  self.claim is Owned
+}
+
+///|
 pub fn Mdns::conflict(self : Mdns) -> Bool {
   self.claim is Conflict
 }

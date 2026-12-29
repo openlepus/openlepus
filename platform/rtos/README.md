@@ -19,7 +19,7 @@ The [Safeboot experiment](trial.md) separates disposable QEMU media from a
 | Build | Network roles | Exclusions |
 | --- | --- | --- |
 | STA (default) | Station with ESP-IDF DHCP client. Connect only with a saved SSID. | No AP fallback, DHCP server, DNS server, packet fixture or forwarding. |
-| SETUP | AP only. OpenLepus leases 192.0.2.100–103 for 60 seconds and answers plug.test at 192.0.2.1. The physical AP also claims plug.local via IPv4 mDNS. | No default gateway option, station, uplink or forwarding. |
+| SETUP | AP only. OpenLepus leases 192.0.2.100–103 for 60 seconds and answers openlepus.plug at 192.0.2.1. The physical AP also claims plug.local via IPv4 mDNS. | No default gateway option, station, uplink or forwarding. |
 | ROUTER | C3 guest fixture only. Two virtual links, OpenLepus WAN DHCP client and a 16-entry lwIP NAPT table. | No Wi-Fi routing. Only test UDP traffic to a fixed peer while the test lease is valid. |
 
 The [device loop](esp32/main/device.mbt) owns the mock relay and its monotonic

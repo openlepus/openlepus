@@ -200,7 +200,7 @@ It uses neither a STA uplink nor the vendor settings reader. The AP driver
 uses RAM storage. The [adapter](esp32/main/ap.c) waits for the interface
 before binding DHCP and DNS to it. The SDK DHCP server is disabled.
 The [OpenLepus services](esp32/main/lan.mbt) offer a 60-second lease
-without a default gateway and answer local A queries for `plug.test`.
+without a default gateway and answer local A queries for `openlepus.plug`.
 The host can query the advertised resolver explicitly without changing
 its default route or DNS configuration.
 
@@ -269,5 +269,25 @@ and 596. The snapshot exposes mV, mA, absolute mW and estimated mWh.
 A failed read does not become a zero. The next poll after two seconds
 without a valid sample marks the readings stale. Energy integrates
 adjacent valid readings up to two seconds apart, without persistence
-or vendor history. Sensor noise can accumulate at no load. Line voltage
+or vendor history. Only integrate between consecutive accepted readings
+while the relay is on and power exceeds one watt. Smaller loads show
+zero watts and amps. Discard the pending frame on transitions. Line voltage
 is independent of the relay state and cannot verify the outlet voltage.
+
+The first metering build (667,936 bytes, static D/IRAM 97,032 bytes)
+was measured with an unloaded outlet. A multicast query sourced from
+the lease resolved the host and the browser loaded its dashboard.
+The 8-bit heap held 161,920 bytes. It had 85,568 bytes free at ready,
+a median of 72,328 bytes free across 223 samples between 60 and 300
+seconds, and a low of 45,176 bytes. The median largest block was 69,632
+bytes. No confirmation was sent. Factory recovery was reachable 307
+seconds after upload. The restored vendor images matched their backups.
+These measurements predate the one-watt gate, DNS rename and chart.
+The revised build uses 668,480 bytes and 97,096 bytes of static D/IRAM.
+Its live heap and loaded accuracy have not been measured.
+
+The page builder selects interface, resolver and lease components by
+profile. SETUP shows AP traffic, STA shows the uplink and the router
+fixture includes both ports. The browser keeps at most 61 electrical
+samples over 60 seconds. Switching languages preserves the page session.
+A second tab can read relay state without reserving another event stream.

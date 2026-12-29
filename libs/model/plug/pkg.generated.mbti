@@ -25,9 +25,10 @@ pub struct Meter {
   mut integral : Int64
 }
 pub fn Meter::fresh(Self, Int64) -> Bool
+pub fn Meter::interrupt(Self) -> Unit
 pub fn Meter::mwh(Self) -> Int32
 pub fn Meter::new() -> Self
-pub fn Meter::sample(Self, BytesView, Int64) -> Bool
+pub fn Meter::sample(Self, BytesView, Int64, on~ : Bool) -> Bool
 
 // Type aliases
 

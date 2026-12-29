@@ -27,11 +27,13 @@ extern "C" fn exchange(out : FixedArray[Byte], request : Bytes) -> Int32 = "mete
 
 ///|
 extern "C" fn publish(
+  enabled : Int32,
   fresh : Int32,
   mv : Int32,
   ma : Int32,
   mw : Int32,
   mwh : Int32,
+  discovery : Int32,
 ) -> Unit = "meter_publish"
 
 ///|
@@ -39,6 +41,9 @@ let meter : @plug.Meter = @plug.Meter::new()
 
 ///|
 let serial : FixedArray[Byte] = FixedArray::make(64, 0)
+
+///|
+let metering : Ref[Int32] = Ref(0)
 
 ///|
 let due : Ref[Int64] = Ref(-1L)
@@ -57,11 +62,15 @@ fn send_mdns(reply : @dns.MdnsReply?, peer : UInt32, port : Int32) -> Unit {
 }
 
 ///|
-fn poll_network() -> Unit {
+let previous_output : Ref[Int32] = Ref(-1)
+
+///|
+fn poll_network(output : Int32) -> Unit {
   let ms = now()
   let ticks = ms.reinterpret_as_uint64()
   if due.val < 0L {
-    due.val = if meter_open() == 1 { ms } else { 0x7fffffffffffffffL }
+    metering.val = meter_open()
+    due.val = ms
     if @plug.permits(profile(), false, 1, 5353) {
       responder.val = @dns.Mdns::new(
         "plug.local",
@@ -71,12 +80,23 @@ fn poll_network() -> Unit {
       )
     }
   }
-  if ms >= due.val {
+  let switched = output != previous_output.val
+  if switched {
+    previous_output.val = output
+    meter.interrupt()
+  }
+  if switched || ms >= due.val {
     due.val = ms + 500L
-    if exchange(serial, b"\x58\xaa") == 23 {
-      ignore(meter.sample(Bytes::makei(23, i => serial[i])[:], ms))
+    if metering.val == 1 &&
+      exchange(serial, b"\x58\xaa") == 23 &&
+      !switched &&
+      output >= 0 {
+      ignore(
+        meter.sample(Bytes::makei(23, i => serial[i])[:], ms, on=output == 1),
+      )
     }
     publish(
+      metering.val,
       if meter.fresh(ms) {
         1
       } else {
@@ -86,6 +106,17 @@ fn poll_network() -> Unit {
       meter.ma,
       meter.mw,
       meter.mwh(),
+      match responder.val {
+        None => 0
+        Some(owner) =>
+          if owner.conflict() {
+            3
+          } else if owner.owned() {
+            2
+          } else {
+            1
+          }
+      },
     )
   }
   if responder.val is Some(owner) {

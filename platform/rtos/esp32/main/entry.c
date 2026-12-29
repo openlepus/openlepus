@@ -366,12 +366,14 @@ static const char *decimal64(char buf[21], uint64_t value) {
 
 // The HTTP worker has handed the slot to the owner. Once parsing completes,
 // reuse the request buffer for one immutable response until the send finishes.
-static char meter_json[120];
+static char meter_json[180];
 
-void meter_publish(int fresh, int mv, int ma, int mw, int mwh) {
+void meter_publish(int enabled, int fresh, int mv, int ma, int mw, int mwh,
+                   int discovery) {
   snprintf(meter_json, sizeof meter_json,
-           "\"meter\":1,\"fresh\":%d,\"mv\":%d,\"ma\":%d,\"mw\":%d,\"mwh\":%d,",
-           fresh, mv, ma, mw, mwh);
+           "\"mdns\":%d,\"mdns_name\":\"plug.local\",\"meter\":%d,\"fresh\":%d,"
+           "\"mv\":%d,\"ma\":%d,\"mw\":%d,\"mwh\":%d,",
+           discovery, enabled, fresh, mv, ma, mw, mwh);
 }
 
 void snapshot_hardware(int leases, int answers, int wan_up) {
