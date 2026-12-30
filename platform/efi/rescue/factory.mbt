@@ -114,5 +114,11 @@ fn factory_identity() -> Bool {
 
 ///|
 fn init {
-  prepare_identity.val = Some(factory_identity)
+  prepare_identity.val = Some(() => {
+    guard factory_identity() else {
+      console("OpenLepus Rescue: identity unavailable\r\n\u0000")
+      return false
+    }
+    true
+  })
 }

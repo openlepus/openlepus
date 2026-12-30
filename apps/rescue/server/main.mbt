@@ -265,7 +265,6 @@ fn Session::respond(self : Session) -> Unit {
 #export_name("openlepus_main")
 pub fn run() -> Int32 {
   if prepare_identity.val is Some(prepare) && !prepare() {
-    console("OpenLepus Rescue: identity unavailable\r\n\u0000")
     return 1
   }
   publish(Idle, media=inspect_media())
