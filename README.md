@@ -26,7 +26,7 @@ The experiment demonstrates how portable the networking core is. **We don’t re
 > [!NOTE]
 > **v0.0.1 is a proof of concept.** We’ve tested basic installation, connectivity and management on the hardware below. Long-term production use remains untested. Try it on spare hardware or in an emulator.
 
-[↓ Download releases](https://github.com/openlepus/openlepus/releases) · [▶ Watch the demos](#how-to-use-openlepus) · [→ First use and recovery](docs/getting-started.md)
+[↓ RC3 assets](https://github.com/openlepus/openlepus/releases/tag/v0.0.1-rc.3) · [▶ Watch the demos](#how-to-use-openlepus) · [→ First use and recovery](docs/getting-started.md)
 
 ## OpenLepus architecture
 
@@ -55,10 +55,11 @@ The last row lists the features tested on each device. Other models, batches and
 
 ### Hardware demos
 
-Download the [OpenLepus release assets](https://github.com/openlepus/openlepus/releases) and [verify the files](docs/getting-started.md). Filenames and the hotspot name may differ from the recordings. Check the card’s device path before writing.
+Download the files for your device. Read the [installation precautions](#installing-on-hardware) before flashing.
 
 #### Boot the BPI-R3 from microSD and install Linux
 
+Download [Rescue image](https://github.com/openlepus/openlepus/releases/download/v0.0.1-rc.3/openlepus-v0.0.1-bpi-r3-rescue.img.gz) · [Linux package](https://github.com/openlepus/openlepus/releases/download/v0.0.1-rc.3/openlepus-v0.0.1-bpi-r3-linux.olup)<br>
 3:21 · [Install and recover](docs/getting-started.md#bpi-r3-installation-and-repair) · [MP4](assets/demo/bpi-r3.mp4)
 
 <table><tr><td width="640">
@@ -71,7 +72,8 @@ The recording shortens the write and readback waits. [Web Rescue screenshot](ass
 
 #### Turning a smart plug into a router
 
-2:13 · ESP32-C2 hardware · Wi-Fi sharing and voltage chart · [Flash and recover](docs/getting-started.md#experimental-esp32-c2-plug) · [MP4](assets/demo/hy-zgcz008.mp4)
+Download [ESP32-C2 firmware](https://github.com/openlepus/openlepus/releases/download/v0.0.1-rc.3/openlepus-v0.0.1-esp32c2-app0.bin)<br>
+2:13 · [Flash and recover](docs/getting-started.md#experimental-esp32-c2-plug) · [MP4](assets/demo/hy-zgcz008.mp4)
 
 <table><tr><td width="640">
 
@@ -81,11 +83,12 @@ https://github.com/user-attachments/assets/61373853-1943-4a81-abc4-431b810fc1fc
 
 ### QEMU demos
 
-No hardware required. Follow the [QEMU guide](docs/qemu.md) to download the matching [emulator releases](https://github.com/openlepus/emulator/releases) on x86-64 Linux. Start either guest and open its dashboard in a local browser.
+On x86-64 Linux, choose a guest and follow the [recorded commands](docs/qemu.md) to open its dashboard in your browser.
 
 #### Install Linux on a virtual router with Web Rescue
 
-2:19 · [Download and run](docs/qemu.md#bpi-r3) · [MP4](assets/demo/qemu-router.mp4)
+Use both BPI-R3 hardware files above, plus [BPI-R3 emulator](https://github.com/openlepus/emulator/releases/download/v0.3.0/openlepus-emulator-v0.3.0-linux-x86_64.tar.gz) · [QEMU Rescue EFI](https://github.com/openlepus/emulator/releases/download/qemu-v0.0.1-rc.2/openlepus-qemu-rescue-v0.0.1-rc.2.tar.gz)<br>
+2:19 · [Launch commands](docs/qemu.md#bpi-r3) · [MP4](assets/demo/qemu-router.mp4)
 
 <table><tr><td width="640">
 
@@ -95,6 +98,7 @@ https://github.com/user-attachments/assets/3ead4527-2b4b-47cd-99e6-a455da617c34
 
 #### Control the virtual plug’s relay in a browser
 
+Download [Espressif QEMU](https://github.com/espressif/qemu/releases/download/esp-develop-9.2.2-20261109/qemu-riscv32-softmmu-esp_develop_9.2.2_20261109-x86_64-linux-gnu.tar.xz) · [ESP32-C3 guest](https://github.com/openlepus/emulator/releases/download/plug-qemu-v0.0.1/openlepus-plug-qemu-esp32c3-v0.0.1.tar.gz)<br>
 0:45 · [Run the ESP32-C3 guest](docs/qemu.md#esp32-c3) · [MP4](assets/demo/qemu-plug.mp4)
 
 <table><tr><td width="640">
@@ -112,9 +116,7 @@ https://github.com/user-attachments/assets/2265beca-054b-4bdc-98f2-6d82d74a0fce
 
 The BPI-R3 and QEMU use the same release image and matching Linux package. Write the unmodified, decompressed Rescue image to the physical card. Only QEMU uses the modified `sd.img` with the replacement boot component.
 
-1. [Verify the downloads](docs/getting-started.md), write the decompressed Rescue image to a spare TF card and [set SW1 for TF boot](docs/getting-started.md#bpi-r3-installation-and-repair) before powering on. See the [first-visit warning](docs/getting-started.md#first-visit) before continuing.
-2. Open [Web Rescue](https://rescue.local). Select the matching unsigned package from a trusted source and check the BPI-R3 SD target and version. Check the box to confirm the disk write, then select **Install and restart**.
-3. Follow the write and verification progress. Keep the cable connected while the computer renews its lease. Open the [router dashboard](https://router.local) and expect a separate certificate warning.
+Follow the [TF card and SW1 instructions](docs/getting-started.md#bpi-r3-installation-and-repair). Upload the matching unsigned Linux package in [Web Rescue](https://rescue.local/). After restart, open the [router dashboard](https://router.local/). Each site has its own [certificate warning](docs/getting-started.md#first-visit).
 
 ## Known issues and limitations
 

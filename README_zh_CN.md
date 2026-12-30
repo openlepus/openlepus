@@ -26,7 +26,7 @@ OpenLepus 是一个使用 MoonBit 全栈开发的开源项目。它的家用路�
 > [!NOTE]
 > **v0.0.1 处于可行性验证阶段。** 目前只在下列硬件上验证了安装、联网和管理等基本流程，尚未经过长期生产环境验证。建议使用备用设备或模拟器体验。
 
-[↓ 下载发布文件](https://github.com/openlepus/openlepus/releases) · [▶ 观看录屏](#如何使用) · [→ 首次使用与恢复](docs/getting-started_zh_CN.md)
+[↓ RC3 发布附件](https://github.com/openlepus/openlepus/releases/tag/v0.0.1-rc.3) · [▶ 观看录屏](#如何使用) · [→ 首次使用与恢复](docs/getting-started_zh_CN.md)
 
 ## OpenLepus 系统架构
 
@@ -55,10 +55,11 @@ Linux 为各项网络服务运行独立进程。Web Rescue 只在 UEFI 或 U-Boo
 
 ### 真机演示
 
-从 [OpenLepus Releases](https://github.com/openlepus/openlepus/releases) 下载固件并[核对文件](docs/getting-started_zh_CN.md)。文件名和热点名可能与录屏不同。写卡前请核对本机设备路径。
+下载与设备匹配的文件。写入前请阅读[安装注意事项](#真机安装注意事项)。
 
 #### 从 TF 卡启动 BPI-R3 并安装 Linux
 
+下载 [Rescue 启动镜像](https://github.com/openlepus/openlepus/releases/download/v0.0.1-rc.3/openlepus-v0.0.1-bpi-r3-rescue.img.gz) · [Linux 安装包](https://github.com/openlepus/openlepus/releases/download/v0.0.1-rc.3/openlepus-v0.0.1-bpi-r3-linux.olup)<br>
 3:21 · [安装与修复](docs/getting-started_zh_CN.md#bpi-r3-安装与修复) · [MP4](assets/demo/bpi-r3.mp4)
 
 <table><tr><td width="640">
@@ -71,7 +72,8 @@ https://github.com/user-attachments/assets/67e74099-fc1c-42b1-b03d-717cdad0fb93
 
 #### 把智能插座刷成路由器
 
-2:13 · ESP32-C2 真机 · 热点共享与电压曲线 · [刷写与恢复](docs/getting-started_zh_CN.md#实验性-esp32-c2-插座) · [MP4](assets/demo/hy-zgcz008.mp4)
+下载 [ESP32-C2 固件](https://github.com/openlepus/openlepus/releases/download/v0.0.1-rc.3/openlepus-v0.0.1-esp32c2-app0.bin)<br>
+2:13 · [刷写与恢复](docs/getting-started_zh_CN.md#实验性-esp32-c2-插座) · [MP4](assets/demo/hy-zgcz008.mp4)
 
 <table><tr><td width="640">
 
@@ -81,11 +83,12 @@ https://github.com/user-attachments/assets/61373853-1943-4a81-abc4-431b810fc1fc
 
 ### QEMU 模拟器演示
 
-没有设备也可以体验。在 x86-64 Linux 上按 [QEMU 指南](docs/qemu_zh_CN.md)下载配套的[模拟器发布包](https://github.com/openlepus/emulator/releases)，启动后用本机浏览器访问。
+在 x86-64 Linux 上选择一组附件，按[录屏命令](docs/qemu_zh_CN.md)启动，用本机浏览器访问。
 
 #### 在虚拟路由器上通过 Web Rescue 安装 Linux
 
-2:19 · [下载与启动](docs/qemu_zh_CN.md#bpi-r3) · [MP4](assets/demo/qemu-router.mp4)
+另需上方路由器的两份文件。下载 [BPI-R3 模拟器](https://github.com/openlepus/emulator/releases/download/v0.3.0/openlepus-emulator-v0.3.0-linux-x86_64.tar.gz) · [QEMU Rescue EFI](https://github.com/openlepus/emulator/releases/download/qemu-v0.0.1-rc.2/openlepus-qemu-rescue-v0.0.1-rc.2.tar.gz)<br>
+2:19 · [启动命令](docs/qemu_zh_CN.md#bpi-r3) · [MP4](assets/demo/qemu-router.mp4)
 
 <table><tr><td width="640">
 
@@ -95,6 +98,7 @@ https://github.com/user-attachments/assets/3ead4527-2b4b-47cd-99e6-a455da617c34
 
 #### 在浏览器中控制虚拟插座的继电器
 
+下载 [乐鑫 QEMU](https://github.com/espressif/qemu/releases/download/esp-develop-9.2.2-20261109/qemu-riscv32-softmmu-esp_develop_9.2.2_20261109-x86_64-linux-gnu.tar.xz) · [ESP32-C3 虚拟机包](https://github.com/openlepus/emulator/releases/download/plug-qemu-v0.0.1/openlepus-plug-qemu-esp32c3-v0.0.1.tar.gz)<br>
 0:45 · [运行 ESP32-C3 模拟器](docs/qemu_zh_CN.md#esp32-c3) · [MP4](assets/demo/qemu-plug.mp4)
 
 <table><tr><td width="640">
@@ -112,9 +116,7 @@ https://github.com/user-attachments/assets/2265beca-054b-4bdc-98f2-6d82d74a0fce
 
 BPI-R3 真机和 QEMU 共用同一版本的 Rescue 原始镜像和 Linux 安装包。真机写卡使用解压后的原始镜像。替换过启动组件的 `sd.img` 仅供 QEMU 使用。
 
-1. [核对下载文件](docs/getting-started_zh_CN.md)，把解压后的 Rescue 镜像写入备用 TF 卡，断电后[设置 SW1 从 TF 卡启动](docs/getting-started_zh_CN.md#bpi-r3-安装与修复)。继续前请阅读[首次访问提示](docs/getting-started_zh_CN.md#首次访问)。
-2. 打开 [Web Rescue](https://rescue.local)，选择来源可信、与镜像配套的无签名安装包，核对 BPI-R3 SD 目标和版本。勾选写盘确认框，点击「安装并重启」。
-3. 在浏览器中查看写入和校验进度。保持网线连接，等待电脑更新租约。Linux 启动后，打开[路由管理页面](https://router.local)，此时可能再次出现证书警告。
+按[写卡和 SW1 拨码说明](docs/getting-started_zh_CN.md#bpi-r3-安装与修复)启动，在 [Web Rescue](https://rescue.local/) 上传配套的无签名 Linux 包。重启后打开[路由器管理页](https://router.local/)。两个页面会分别提示[证书警告](docs/getting-started_zh_CN.md#首次访问)。
 
 ## 已知问题与限制
 
