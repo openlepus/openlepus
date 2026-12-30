@@ -15,7 +15,7 @@ async fn compact(kind : String) -> Unit {
     pins.trim().to_owned(),
     digest(region(path, 34 * 512, 205204)) +
     "  bl2.img\n" +
-    digest(region(path, 13312 * 512, 1177284)) +
+    digest(region(path, 13312 * 512, 1177252)) +
     "  u-boot.fip",
   )
   let rescue = kind == "rescue"

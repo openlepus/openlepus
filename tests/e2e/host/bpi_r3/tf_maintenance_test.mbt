@@ -169,10 +169,10 @@ async fn raw_tf(path : String, name : String) -> Unit {
     buf.write_bytesview(payload)
     verify(4 * mib + i * 0x40000, buf.to_bytes())
   }
-  let fip = region(path, 0x680000, 0x11f6c4)
+  let fip = region(path, 0x680000, 0x11f6a4)
   assert_eq(
     digest(fip),
-    "2e029203fa5e7a593758879fe97a759e8cd6e9caa6e58743a603682d63d19692",
+    "ba2a65effb86dd8cbc70ff64c2d62507ca4f10596bb17c08dd72871fa0ecb27c",
   )
   verify(0x680000, fip)
   verify(64 * mib, fit)

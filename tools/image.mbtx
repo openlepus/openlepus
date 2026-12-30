@@ -1432,7 +1432,7 @@ async fn compact_stages(dir : String, lines : Array[String]) -> (Bytes, Bytes) {
     }
     bytes
   }
-  (checked("bl2.img", 205204, bl2), checked("u-boot.fip", 1177284, fip))
+  (checked("bl2.img", 205204, bl2), checked("u-boot.fip", 1177252, fip))
 }
 
 ///|

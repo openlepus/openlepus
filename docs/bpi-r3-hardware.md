@@ -72,7 +72,7 @@ See the [operations test](../tests/e2e/host/bpi_r3/operations_test.mbt) for rest
 All BPI-R3 SD images use this layout. The commands below build the two optional local-address variants.
 Install the Ubuntu packages `libarchive-tools`, `squashfs-tools` and
 `u-boot-tools`. The builder downloads the [pinned SD archive](../platform/boards/bpi-r3/compact-release.sha256)
-from the [firmware prerelease](https://github.com/openlepus/openlepus-firmware/releases/tag/firmware-v0.0.1-rc.1)
+from the [firmware prerelease](https://github.com/openlepus/openlepus-firmware/releases/tag/firmware-v0.0.1-rc.2)
 on first use. It checks the archive digest even on cache hits, extracts
 only the two boot stages and checks both [component digests](../platform/boards/bpi-r3/compact.sha256).
 A mismatch stops the build.
@@ -86,7 +86,7 @@ moon run tools/image.mbtx -- bpi-r3 --tf-local --native-shell
 moon run tools/e2e.mbtx -- bpi-r3-compact
 ```
 
-For a [source rebuild](https://github.com/openlepus/openlepus-firmware/tree/364e78e56e21529f0419f1cc9dee845656a9cc9f),
+For a [source rebuild](https://github.com/openlepus/openlepus-firmware/tree/cc05c447fa2e99c880e3dd4d8c5713569c5cae03),
 run `make compact` and `make verify-compact` there, then pass its
 `build/compact` directory after `--compact` in each board command. This
 bypasses the download and retains the same component checks.
@@ -110,6 +110,17 @@ inspect both images and boot a disposable copy of the Rescue variant
 in the BPI-R3 emulator. Only disposable emulator copies are expanded to 256 MiB.
 
 The native Shell build is for isolated maintenance only. Anyone with console access can use it without a password. Keep it out of release media.
+
+#### Known issues
+
+On one new 32 GB TF card, [U-Boot intermittently failed to read the environment or FIT](https://github.com/openlepus/openlepus/issues/328)
+before Linux started, both on cold boot and on restart. Here `MMC(0)`
+refers to the TF slot. The cause remains unconfirmed.
+
+Compact firmware RC2 limits U-Boot SD reads to 25 MHz. The same card
+passed seven unattended cold boots, a Web restart and a factory reset
+with this change. Existing cards keep their installed firmware. If boot
+fails, power off before switching to a known-good spare.
 
 ### First installation on Compact media
 
