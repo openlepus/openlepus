@@ -1,8 +1,15 @@
-# 在 QEMU 中运行 OpenLepus Router RC2
+# 用 QEMU 体验路由器和智能插座
 
 [English](qemu.md) · 简体中文
 
-需要 Linux x86-64、两个终端、Bash、curl、OpenSSL、GNU coreutils、gzip 和 tar。虚拟机使用 2 GiB 内存，本机回环端口 19443 和 20443 需要空闲。无需开发板、root 权限或本地编译。
+两台虚拟机相互独立。在 Linux x86-64 上选择一条路径即可。只在可信电脑上使用本机回环端口，管理页面没有登录保护。无需真实设备、root 权限或编译源码。
+
+- [BPI-R3 路由器](#bpi-r3) · [观看录屏](../assets/demo/qemu-router.mp4)
+- [ESP32-C3 智能插座](#esp32-c3) · [观看录屏](../assets/demo/qemu-plug.mp4)
+
+## BPI-R3
+
+需要 Bash、curl、OpenSSL、GNU coreutils、gzip、tar 和两个终端。浏览器安装还需要 Chromium 和第三个终端。虚拟机使用 2 GiB 内存，本机回环端口 19443 和 20443 需要空闲。
 
 请配套使用以下三个发布包。
 
@@ -12,7 +19,7 @@
 
 > 严禁将虚拟机 EFI 或虚拟磁盘写入真实硬件。请使用全新的私有目录，启动后的磁盘包含设备私钥，不要分享。管理页没有登录保护，请仅在可信电脑上使用以下受限回环端口转发。
 
-## 1. 准备虚拟磁盘
+### 1. 准备虚拟磁盘
 
 在终端 A 执行一次，出现错误就停止。以下偏移量和摘要仅适用于这组 RC2 文件。最后一步将虚拟磁盘补齐到 QEMU 要求的 2 的整数次幂大小，保留两份 GPT 的原位置。
 
@@ -45,7 +52,7 @@ echo '6cdfab62d24e2ca0cf71a02cabe8d8839061b64fc813d170158458299347ce9c  sd.img' 
 truncate -s 256M sd.img
 ```
 
-## 2. 启动 Rescue 并安装 Linux
+### 2. 启动 Rescue 并安装 Linux
 
 在终端 A 运行下列命令，等到出现 Rescue 证书指纹和监听地址。
 
@@ -66,7 +73,17 @@ openssl s_client -connect 127.0.0.1:19443 -servername rescue.local </dev/null 2>
 openssl x509 -in rescue.pem -noout -fingerprint -sha256
 ```
 
-以下命令会确认写入虚拟磁盘。核对指纹后在终端 B 执行，应依次看到 received、verified 和 installed。重启期间保持终端 A 运行，等 Linux 输出 startup https 和 routing ready。
+**浏览器安装。** 核对指纹后，在第三个终端用独立配置启动 Chromium。命令只为这个浏览器进程映射两个域名，无需修改系统 DNS 或 hosts 文件。请按本机安装情况替换 `chromium` 命令。
+
+```sh
+chromium --user-data-dir="$(mktemp -d)" --no-proxy-server \
+  --host-resolver-rules="MAP rescue.local 127.0.0.1:19443, MAP router.local 127.0.0.1:20443" \
+  https://rescue.local/en
+```
+
+浏览器会提示证书不受信任。只在确认连接到本次虚拟机且证书指纹一致后继续。首次启动显示 **Incomplete installation** 属于正常现象。在 Web Rescue 中选择 `openlepus-v0.0.1-bpi-r3-linux.olup`，核对 BPI-R3 和 SD 目标，勾选写入确认，选择 **Install and restart**。保留这个浏览器窗口。等终端 A 显示 `startup https` 和 `routing ready`，直接进入第 3 步。此时 Linux 使用的转发端口尚未启用，页面可能仍在等待。
+
+**命令行安装（与浏览器安装二选一）。** 以下命令会确认写入虚拟磁盘。核对指纹后在终端 B 执行，应依次看到 received、verified 和 installed。重启期间保持终端 A 运行，等 Linux 输出 startup https 和 routing ready。
 
 ```sh
 curl -qfsS --noproxy '*' --cacert rescue.pem --connect-to rescue.local:443:127.0.0.1:19443 \
@@ -77,7 +94,7 @@ curl -qfsS --noproxy '*' --cacert rescue.pem --connect-to rescue.local:443:127.0
   --data-binary @openlepus-v0.0.1-bpi-r3-linux.olup --max-time 230 https://rescue.local:443/install
 ```
 
-## 3. 访问已安装的路由器
+### 3. 访问已安装的路由器
 
 Linux 的 LAN 网段不同。启动完成后，在终端 A 按 Ctrl+C 停止 QEMU，在同一目录中执行下列命令。以后直接用这条命令启动，重新制作磁盘会丢失安装结果。
 
@@ -97,10 +114,38 @@ openssl s_client -connect 127.0.0.1:20443 -servername router.local </dev/null 2>
 openssl x509 -in router.pem -noout -fingerprint -sha256
 ```
 
-在终端 B 检查 HTTP 状态码是否为 200。如需浏览管理页面，在临时浏览器配置中打开[本机转发地址](https://127.0.0.1:20443/)。证书名称是 router.local，只有核对指纹一致后才可接受该地址的临时例外。不要全局关闭证书校验。
+在刚才的 Chromium 窗口中打开 [Linux 管理页](https://router.local/)，核对新的证书指纹后再继续。若只用命令行安装，可运行上面的 Chromium 命令，将末尾的网址换成 `https://router.local/`。也可以在终端 B 检查 HTTP 状态码是否为 200。
 
 ```sh
 curl -qfsS --noproxy '*' --cacert router.pem --connect-to router.local:443:127.0.0.1:20443 -o /dev/null -w '%{http_code}\n' https://router.local/
 ```
 
-在终端 A 按 Ctrl+C 停止 QEMU。若要演练 DHCP、mDNS 和完整浏览器流程，请使用[源码构建的隔离环境](showcase_zh_CN.md)。
+在终端 A 按 Ctrl+C 停止 QEMU。若要演练 DHCP 和 mDNS，请使用[源码构建的隔离环境](showcase_zh_CN.md)。
+
+## ESP32-C3
+
+使用 [Espressif QEMU 9.2.2](https://github.com/espressif/qemu/releases/tag/esp-develop-9.2.2-20261109) 和[插座虚拟机包](https://github.com/openlepus/emulator/releases/tag/plug-qemu-v0.0.1)。电脑需要 Bash、curl、GNU coreutils、tar、xz、gzip 和空闲的本机端口 18184。以下命令在新目录中下载、校验并启动虚拟机。出错就停止。
+
+**仅供模拟器使用。** 这份镜像在 ESP32-C3 上通过 OpenETH 运行 SETUP 管理页面。请勿写入真机。模拟继电器可操作，无法验证 ESP32-C2 的真实 Wi-Fi、上网转发或电压计量。
+
+```sh
+set -eu
+umask 077
+mkdir plug-lab
+cd plug-lab
+emu=qemu-riscv32-softmmu-esp_develop_9.2.2_20261109-x86_64-linux-gnu.tar.xz
+guest=openlepus-plug-qemu-esp32c3-v0.0.1.tar.gz
+curl -qfsSLO "https://github.com/espressif/qemu/releases/download/esp-develop-9.2.2-20261109/$emu"
+curl -qfsSLO "https://github.com/openlepus/emulator/releases/download/plug-qemu-v0.0.1/$guest"
+sha256sum -c <<EOF_HASH
+afa59465495295b8aa4f804768983fa30b0bbf33d0f68a047f9caa436b9164c0  $emu
+bfefb78c0ab1d45693143439fcab9898278f19b349c95965e76b0098a6f9131a  $guest
+EOF_HASH
+tar xJf "$emu"
+tar xzf "$guest"
+./qemu/bin/qemu-system-riscv32 -machine esp32c3 -nographic \
+  -nic user,model=open_eth,restrict=on,hostfwd=tcp:127.0.0.1:18184-:80 \
+  -drive file=plug-c3.bin,if=mtd,format=raw,snapshot=on
+```
+
+等终端显示 `MEM ready`，在同一台电脑上打开 [http://127.0.0.1:18184/](http://127.0.0.1:18184/)。系统信息应显示 **ESP32-C3 · QEMU**。选择 **Cycle for 1 s**，观察终端先后输出 `GPIO 0` 和 `GPIO 1`，随后关闭模拟开关。可展开 DHCP 和 DNS 面板查看配置。按 Ctrl+A，松开后按 X 退出。磁盘使用快照，退出后不保留更改。再次运行时进入 `plug-lab`，只执行最后一条 QEMU 命令。

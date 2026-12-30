@@ -1,8 +1,15 @@
-# Run OpenLepus Router RC2 in QEMU
+# Try the router and smart plug in QEMU
 
 English · [简体中文](qemu_zh_CN.md)
 
-Use Linux x86-64, two terminals, Bash, curl, OpenSSL, GNU coreutils, gzip and tar. The VM needs 2 GiB of RAM and free loopback ports 19443 and 20443. No board, root access or MoonBit build is needed.
+Choose either guest on Linux x86-64. They run independently. Use only loopback ports on a trusted computer because the dashboards have no login. Neither guest requires hardware, root access or a source build.
+
+- [BPI-R3 router](#bpi-r3) · [Watch the recording](../assets/demo/qemu-router.mp4)
+- [ESP32-C3 smart plug](#esp32-c3) · [Watch the recording](../assets/demo/qemu-plug.mp4)
+
+## BPI-R3
+
+Use two terminals, Bash, curl, OpenSSL, GNU coreutils, gzip and tar. Browser installation also needs Chromium and a third terminal. The VM needs 2 GiB of RAM and free loopback ports 19443 and 20443.
 
 Use these three releases together.
 
@@ -12,7 +19,7 @@ Use these three releases together.
 
 > Never write the virtual EFI or disk to hardware. Use a fresh private directory. Keep the disk private after boot. The dashboard has no login. Use the restricted loopback forwards below only on a trusted computer.
 
-## 1. Prepare the virtual disk
+### 1. Prepare the virtual disk
 
 Run once in terminal A. Stop on any error. Only this RC2 layout uses the offsets and digests below. The final padding gives QEMU a power-of-two disk size. Leave both GPTs in place.
 
@@ -45,7 +52,7 @@ echo '6cdfab62d24e2ca0cf71a02cabe8d8839061b64fc813d170158458299347ce9c  sd.img' 
 truncate -s 256M sd.img
 ```
 
-## 2. Start Rescue and install Linux
+### 2. Start Rescue and install Linux
 
 In A, run the following command and wait for the Rescue certificate and listening address.
 
@@ -66,7 +73,17 @@ openssl s_client -connect 127.0.0.1:19443 -servername rescue.local </dev/null 2>
 openssl x509 -in rescue.pem -noout -fingerprint -sha256
 ```
 
-The following command confirms a write to the virtual disk. Run it in B only after verifying the fingerprint. Expect received, verified and installed. Keep A running through the reboot until Linux prints startup https and routing ready.
+**Browser installation.** After checking the fingerprint, start Chromium in a third terminal with a temporary profile. The two name mappings apply only to this process. Use the name of your Chromium executable.
+
+```sh
+chromium --user-data-dir="$(mktemp -d)" --no-proxy-server \
+  --host-resolver-rules="MAP rescue.local 127.0.0.1:19443, MAP router.local 127.0.0.1:20443" \
+  https://rescue.local/en
+```
+
+Expect a certificate warning. Continue only for this local guest after matching its fingerprint. On a fresh disk, **Incomplete installation** is expected. In Web Rescue, select `openlepus-v0.0.1-bpi-r3-linux.olup`, verify the BPI-R3 SD target, confirm the write and choose **Install and restart**. Leave the browser open. When A prints `startup https` and `routing ready`, skip to step 3. The page may still be waiting because the Linux port forward is not active yet.
+
+**Command-line alternative.** The following command confirms a write to the virtual disk. Run it in B only after verifying the fingerprint. Expect received, verified and installed. Keep A running through the reboot until Linux prints startup https and routing ready.
 
 ```sh
 curl -qfsS --noproxy '*' --cacert rescue.pem --connect-to rescue.local:443:127.0.0.1:19443 \
@@ -77,7 +94,7 @@ curl -qfsS --noproxy '*' --cacert rescue.pem --connect-to rescue.local:443:127.0
   --data-binary @openlepus-v0.0.1-bpi-r3-linux.olup --max-time 230 https://rescue.local:443/install
 ```
 
-## 3. Reach the installed router
+### 3. Reach the installed router
 
 Linux uses a different LAN subnet. Stop QEMU with Ctrl+C in A after startup, then run the following in the same directory. Reuse this command on later boots. Repeating step 1 discards the installation if you replace the disk.
 
@@ -97,10 +114,38 @@ openssl s_client -connect 127.0.0.1:20443 -servername router.local </dev/null 2>
 openssl x509 -in router.pem -noout -fingerprint -sha256
 ```
 
-Check for HTTP 200 in B. To browse the dashboard, open [the local forward](https://127.0.0.1:20443/) in a temporary browser profile. The certificate names router.local. Check its fingerprint before accepting any local exception. Never disable browser-wide certificate checks.
+Open the [Linux dashboard](https://router.local/) in the same Chromium window. Check the new certificate fingerprint before continuing. If you installed with curl, run the Chromium command above with `https://router.local/` as its final argument. You can also check for HTTP 200 in B.
 
 ```sh
 curl -qfsS --noproxy '*' --cacert router.pem --connect-to router.local:443:127.0.0.1:20443 -o /dev/null -w '%{http_code}\n' https://router.local/
 ```
 
-Stop QEMU in A with Ctrl+C. For DHCP, mDNS and the full browser workflow, use the [isolated source-build lab](showcase.md).
+Stop QEMU in A with Ctrl+C. For DHCP and mDNS, use the [isolated source-build lab](showcase.md).
+
+## ESP32-C3
+
+Use [Espressif QEMU 9.2.2](https://github.com/espressif/qemu/releases/tag/esp-develop-9.2.2-20261109) and the [plug guest](https://github.com/openlepus/emulator/releases/tag/plug-qemu-v0.0.1). You need Bash, curl, GNU coreutils, tar, xz, gzip and a free local port 18184. Run these commands in a fresh terminal to download, verify and boot the guest. Stop on any error.
+
+**For emulation only.** This ESP32-C3 image uses OpenETH for the SETUP dashboard. Never flash it to hardware. The relay is simulated. The guest cannot test ESP32-C2 Wi-Fi, Internet forwarding or line voltage.
+
+```sh
+set -eu
+umask 077
+mkdir plug-lab
+cd plug-lab
+emu=qemu-riscv32-softmmu-esp_develop_9.2.2_20261109-x86_64-linux-gnu.tar.xz
+guest=openlepus-plug-qemu-esp32c3-v0.0.1.tar.gz
+curl -qfsSLO "https://github.com/espressif/qemu/releases/download/esp-develop-9.2.2-20261109/$emu"
+curl -qfsSLO "https://github.com/openlepus/emulator/releases/download/plug-qemu-v0.0.1/$guest"
+sha256sum -c <<EOF_HASH
+afa59465495295b8aa4f804768983fa30b0bbf33d0f68a047f9caa436b9164c0  $emu
+bfefb78c0ab1d45693143439fcab9898278f19b349c95965e76b0098a6f9131a  $guest
+EOF_HASH
+tar xJf "$emu"
+tar xzf "$guest"
+./qemu/bin/qemu-system-riscv32 -machine esp32c3 -nographic \
+  -nic user,model=open_eth,restrict=on,hostfwd=tcp:127.0.0.1:18184-:80 \
+  -drive file=plug-c3.bin,if=mtd,format=raw,snapshot=on
+```
+
+Wait for `MEM ready`, then visit [http://127.0.0.1:18184/](http://127.0.0.1:18184/) on the same computer. System information should show **ESP32-C3 · QEMU**. Select **Cycle for 1 s** and watch the terminal print `GPIO 0` followed by `GPIO 1`. Turn the simulated relay off. Expand the DHCP and DNS panels to inspect the configuration. Press Ctrl+A, release, then press X to exit. Snapshot mode discards changes. To run again, enter `plug-lab` and repeat only the final QEMU command.

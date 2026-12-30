@@ -24,6 +24,16 @@ OpenLepus is the open-source project behind **OpenLepus Router**, a home router 
 >
 > The wired target has no Web login. Anyone who can reach the dashboard can administer the router. Connect one trusted computer directly and unplug the WAN during setup.
 
+## Try QEMU without hardware
+
+Download either guest on an x86-64 Linux computer, start it with the linked commands and open the dashboard in a local browser. No build or SD card is required.
+
+| BPI-R3 router emulator | ESP32-C3 plug emulator |
+| --- | --- |
+| [![Virtual router in Chromium beside the QEMU console](assets/demo/qemu-router.gif)](assets/demo/qemu-router.mp4) | [![Simulated plug switch and GPIO changes in QEMU](assets/demo/qemu-plug.gif)](assets/demo/qemu-plug.mp4) |
+| [Download and run](docs/qemu.md#bpi-r3) · [▶ Watch (2:19)](assets/demo/qemu-router.mp4) | [Download and run](docs/qemu.md#esp32-c3) · [▶ Watch (0:45)](assets/demo/qemu-plug.mp4) |
+| Use the guide’s Chromium command to visit Web Rescue, install Linux and open the dashboard. | Visit `http://127.0.0.1:18184/` to operate the mock relay. Wi-Fi, Internet sharing and voltage readings require hardware. |
+
 ## Install on a BPI-R3
 
 Local builds passed installation on 256MB, 8GB and 32GB cards. We tested interrupted upgrades and rollback on 256MB and 32GB.
@@ -34,7 +44,7 @@ Local builds passed installation on 256MB, 8GB and 32GB cards. We tested interru
 
 Both `.local` names resolve via mDNS on the wired LAN. Rescue assigns the client an address over DHCPv4 and serves the installer over HTTPS. Linux advertises `router.local` and also provides ordinary DNS.
 
-[Run the RC2 downloads in QEMU](docs/qemu.md) · [Compact SD layout and recovery](docs/bpi-r3-hardware.md#compact-sd)
+[Compact SD layout and recovery](docs/bpi-r3-hardware.md#compact-sd)
 
 [Watch the BPI-R3 recording (MP4, 3:21)](assets/demo/bpi-r3.mp4) · [Web Rescue screenshot](assets/demo/bpi-r3-rescue.png)
 
