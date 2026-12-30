@@ -162,6 +162,13 @@ or authorizes a reinstall.
 
 #### Factory identity on fresh Compact media
 
+The factory image reserves p10 (sectors 262144–294911) for a second FIT
+and p11 (294912–327679) for a second root. The first nine partitions
+retain their locations. This profile checks both GPTs before enrollment
+and installation. It rejects the single-system lab layout. Keep the
+previous card intact and start with fresh media. The reserved partitions
+do not yet enable upgrades or rollback.
+
 Use a clean TF-local Rescue template from the build above. For a private
 hardware candidate run `moon run tools/showcase.mbtx -- factory board`.
 For an independent virtual test use `moon run tools/showcase.mbtx -- factory qemu`

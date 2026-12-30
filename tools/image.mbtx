@@ -1314,21 +1314,27 @@ fn r3_read(
 
 ///|
 /// Compact SD keeps the first six descriptors and shortens production.
-fn r3_partitions() -> Array[String] {
+fn r3_partitions(dual~ : Bool = false) -> Array[String] {
   let guid = "5452574F-2211-4433-5566-778899AABB0"
   let args = ["--clear", "--set-alignment=1", "--disk-guid=\{guid}0"]
-  for
-    i, (extent, name, kind) in [
-      ("34:8191", "bl2", "8300"),
-      ("8192:9215", "ubootenv", "8300"),
-      ("9216:13311", "factory", "8300"),
-      ("13312:21503", "fip", "ef00"),
-      ("24576:90111", "recovery", "ef00"),
-      ("90112:131071", "install", "ef00"),
-      ("131072:163839", "production", "CAE9BE83-B15F-49CC-863F-081B744A2D93"),
-      ("163840:229375", "state", "8300"),
-      ("229376:262143", "rootfs", "8300"),
-    ] {
+  let entries = [
+    ("34:8191", "bl2", "8300"),
+    ("8192:9215", "ubootenv", "8300"),
+    ("9216:13311", "factory", "8300"),
+    ("13312:21503", "fip", "ef00"),
+    ("24576:90111", "recovery", "ef00"),
+    ("90112:131071", "install", "ef00"),
+    ("131072:163839", "production", "CAE9BE83-B15F-49CC-863F-081B744A2D93"),
+    ("163840:229375", "state", "8300"),
+    ("229376:262143", "rootfs", "8300"),
+  ]
+  if dual {
+    entries.append([
+      ("262144:294911", "production-b", "CAE9BE83-B15F-49CC-863F-081B744A2D93"),
+      ("294912:327679", "rootfs-b", "8300"),
+    ])
+  }
+  for i, (extent, name, kind) in entries {
     let n = i + 1
     args.append([
       "-n",
@@ -1338,7 +1344,7 @@ fn r3_partitions() -> Array[String] {
       "-t",
       "\{n}:\{kind}",
       "-u",
-      "\{n}:\{guid}\{n}",
+      "\{n}:\{guid}\{n.to_string(radix=16)}",
     ])
     if n <= 6 {
       args.append(["-A", "\{n}:set:0"])
@@ -3113,6 +3119,29 @@ async fn compact_card(
     }
     let dir = @fs.tmpdir(prefix="compact-state-")
     defer @fs.remove(dir, recursive=true)
+    // Build fresh GPTs in a disposable file. Never repartition a caller's
+    // template, an installed card or an existing output in place.
+    let layout = dir + "/layout"
+    @process.run("truncate", ["-s", "240M", layout]) |> ignore
+    @process.run("sgdisk", [..r3_partitions(dual=true), layout], stdout=Collect)
+    |> ignore
+    let table = @fs.open(layout, mode=ReadOnly)
+    defer table.close()
+    for
+      (start, sectors, expected) in [
+        (
+          0L, 34, "3938cbc79f0bc43afa0f6074e61b7b959a1c7fea97e0bfb45501ff2c62523d21",
+        ),
+        (
+          491487L, 33, "36e77672079f028cb0506f54374ddc37bcc129ae6883086e8070578ea031e40a",
+        ),
+      ] {
+      let data = table.at(start * 512L).read_exactly(sectors * 512)
+      guard @hex.encode(@sha256.sum256(data)) == expected else {
+        fail("Unexpected Compact A/B layout")
+      }
+      disk.at(start * 512L).write(data)
+    }
     let image = dir + "/state"
     let data = input.at(80L * 1048576L).read_exactly(32 * MIB)
     @fs.write_binary(image, data, permission=0o600)
