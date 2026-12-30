@@ -54,7 +54,9 @@ fn Stream::activate(self : Stream) -> Bool {
 
 ///|
 fn valid_manifest(size : Int32) -> Bool {
-  let key = @proton_rsa.PublicKey::parse(trust_anchor) catch { _ => return false }
+  let key = @proton_rsa.PublicKey::parse(trust_anchor) catch {
+    _ => return false
+  }
   @proton_rsa.verify_pkcs1_sha256(
     key,
     digest(@rescue.SIGNATURE_BYTES, size),
