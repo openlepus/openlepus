@@ -1,7 +1,22 @@
 ///|
-fn device_lease(state : @js.Any) -> Unit raise {
+/// The worker acknowledges socket ownership before restoring its lease table.
+async fn device_lease(lab : Lab, page : @pw.Page) -> @js.Any {
+  let stream = lab.subscription(page)
+  let initial = stream.data["network.status"]
+  let state = if json(initial["dhcp"]["storage"]) == "Loading" {
+    frame_network(
+      observe(stream.feed, 15000, frame => {
+        let net = frame_network(frame)
+        !@js.is_undefined(net) && json(net["dhcp"]["storage"]) != "Loading"
+      }),
+    )
+  } else {
+    initial
+  }
+  assert_eq(json(state["dhcp"]["storage"]), "Ready")
   assert_eq(number(state["leases"]["length"]), 1L)
   assert_eq(state["leases"]["0"]["address"].to_string(), option("ADDRESS"))
+  state
 }
 
 ///|
@@ -38,7 +53,7 @@ async fn restart_trials(lab : Lab, page : @pw.Page) -> Unit {
   let dhcp = restart(en, "dhcp", "Service restarted.")
   assert_eq(json(dhcp["lan-dnsd"]), json(dns["lan-dnsd"]))
   assert_not_eq(json(dhcp["lan-dhcpd"]), json(dns["lan-dhcpd"]))
-  device_lease(lab.reload(en))
+  ignore(device_lease(lab, en))
   @runner.check_width(en)
   page.locator("#wired-toggle").click()
   for confirm in [true, false] {
@@ -68,8 +83,7 @@ async fn restart_trials(lab : Lab, page : @pw.Page) -> Unit {
     } else {
       act("restore")
     }
-    let done = lab.reload(en)
-    device_lease(done)
+    let done = device_lease(lab, en)
     assert_eq(number(done["deadline"]), 0L)
     assert_eq(json(done["settings"]["last"]), "10.42.0.160")
   }
@@ -79,9 +93,8 @@ async fn restart_trials(lab : Lab, page : @pw.Page) -> Unit {
 ///|
 async fn embedded(lab : Lab) -> Unit {
   let page = lab.admin()
-  let net = lab.reload(page)
+  let net = device_lease(lab, page)
   assert_eq(json(net["controller"]), "Current")
-  device_lease(net)
   assert_eq(json(net["leases"]["0"]["name"]), "Desk")
   let api = @pw.driver()
     .request()
@@ -104,17 +117,15 @@ async fn embedded(lab : Lab) -> Unit {
   act("pending")
   page.locator("#confirm:enabled").click()
   act("commit")
-  let waiting = lab.reload(page)
+  let waiting = device_lease(lab, page)
   assert_eq(json(waiting["controller"]), "Current")
   assert_eq(json(waiting["uplink"]["state"]), "Waiting")
-  device_lease(waiting)
   act("waiting")
   page.locator("#wan-ip", has_text="192.0.2.40/24").wait_for(timeout=80000)
   page.locator("#wan-link[data-state=up]").wait_for()
   act("bound")
-  let bound = lab.reload(page)
+  let bound = device_lease(lab, page)
   assert_eq(json(bound["uplink"]["state"]), "Bound")
-  device_lease(bound)
   device_reports(api, lab, page, bound)
 }
 
