@@ -50,7 +50,11 @@ bash "$here/assets.sh" verify "$assets" "$dest" "$sha" "$digest"
 # Preserve reviewed operator instructions and replace only our generated history.
 jq -r .body "$tmp/input" | tr -d '\r' | sed '/^<!-- generated changes -->/,$d' >"$tmp/body"
 grep -Fq "$DIGEST" "$tmp/body"
-sed -i "s/$DIGEST/$digest/g; s/$rc/$dest/g" "$tmp/body"
+if [[ $mode == stable ]]; then
+  jq -Rs -r --arg rc "$rc" --arg dest "$dest" --arg old "$DIGEST" --arg new "$digest" \
+    -f "$here/stable.jq" "$tmp/body" >"$tmp/stable"
+  mv "$tmp/stable" "$tmp/body"
+fi
 {
   echo
   echo '<!-- generated changes -->'
