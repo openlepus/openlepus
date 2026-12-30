@@ -1,4 +1,23 @@
 ///|
+async test "only an immediate reset can satisfy the full DNS listener probe during connect" {
+  expect_dns_refusal(() => {
+    raise @os_error.OsError::from_errno(104, context="connect")
+  })
+  for code in [111, 110] {
+    try
+      expect_dns_refusal(() => {
+        raise @os_error.OsError::from_errno(code, context="connect")
+      })
+    catch {
+      @os_error.OsError(_, raw_code~, ..) => assert_eq(raw_code, code)
+      err => raise err
+    } noraise {
+      _ => fail("unexpected connect failure accepted")
+    }
+  }
+}
+
+///|
 async test "a live UDP probe retains its peer, expires once and drops pending work on restart" {
   @async.with_timeout(6000, () => {
     let socket = @socket.UdpServer(@socket.Addr::parse("127.0.0.1:0"))

@@ -42,9 +42,7 @@ async fn rescue_transport(source : String) -> Unit {
     check(two, b"03")
     // Hold a partial length on one connection. Leave the other idle.
     one.write(b"\x00")
-    let extra = session()
-    defer extra.close()
-    expect_dns_close(extra)
+    expect_dns_refusal(session)
     let datagram = @socket.UdpClient(target)
     defer datagram.close()
     datagram.send(b"04" + request)
@@ -77,6 +75,19 @@ async fn rescue_transport(source : String) -> Unit {
     check(right, b"06")
   })
   println("wr dns transport ready")
+}
+
+///|
+/// The full listener resets the third peer immediately after the handshake.
+/// Linux can report ECONNRESET through SO_ERROR before connect returns or
+/// through the first read. Only this extra connection may fail to open.
+async fn expect_dns_refusal(connect : async () -> @socket.Tcp) -> Unit {
+  let extra = connect() catch {
+    @os_error.OsError(_, raw_code=104, ..) => return
+    err => raise err
+  }
+  defer extra.close()
+  expect_dns_close(extra)
 }
 
 ///|
