@@ -15,7 +15,7 @@
 
 OpenLepus is an open-source home router OS written in MoonBit. Connect over Ethernet to manage the router from a local Web dashboard, even without Internet access or a synchronized clock.
 
-**v0.0.1 is in preparation** for the Banana Pi BPI-R3 booting Linux from a fresh TF card. The first release focuses on wired IPv4 routing.
+[**v0.0.1-rc.1**](https://github.com/openlepus/openlepus/releases/tag/v0.0.1-rc.1) offers a wired BPI-R3 router that runs in RAM and a five-minute experimental ESP32-C2 plug trial. The plug trial replaces the installed application and requires manual restoration.
 
 [First use and recovery](docs/getting-started.md) · [Platforms and limits](docs/platforms.md) · [Release checks](docs/first-release.md)
 

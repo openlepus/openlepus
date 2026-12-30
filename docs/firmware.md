@@ -6,7 +6,7 @@ On writable Web Rescue builds, check the target and version before confirming a 
 
 ## Choose a boot path
 
-The [wired TF release target](getting-started.md) boots a fixed payload. Its recovery path uses a spare TF card. The following profiles apply to virtual disks only.
+The [internal wired TF profile](tf-qualification.md) boots a fixed payload. Its recovery path uses a spare TF card. The following profiles apply to virtual disks only.
 
 | Path | System disk | Recovery |
 | --- | --- | --- |
