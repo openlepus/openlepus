@@ -49,15 +49,12 @@ digest=$(sha256sum "$assets/SHA256SUMS" | cut -d' ' -f1)
 bash "$here/assets.sh" verify "$assets" "$dest" "$sha" "$digest"
 # Preserve reviewed operator instructions and replace only our generated history.
 jq -r .body "$tmp/input" | tr -d '\r' | sed '/^<!-- generated changes -->/,$d' >"$tmp/body"
-if [[ $rc == v0.0.1-rc.1 ]]; then sed -i '/^<details>$/,$d' "$tmp/body"; fi
 grep -Fq "$DIGEST" "$tmp/body"
 sed -i "s/$DIGEST/$digest/g; s/$rc/$dest/g" "$tmp/body"
 {
   echo
   echo '<!-- generated changes -->'
-  echo '## Changelog'
-  echo
-  sed "1s/${base#v}/${dest#v}/g" "$out/CHANGELOG.md"
+  sed "/^## /s/${base#v}/${dest#v}/g" "$out/RELEASE_NOTES.md"
 } >>"$tmp/body"
 [[ $(wc -c <"$tmp/body") -lt 125000 ]]
 if git ls-remote --exit-code --tags origin "refs/tags/$dest" >/dev/null; then
