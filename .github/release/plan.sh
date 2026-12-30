@@ -25,7 +25,7 @@ if [[ $base == v0 ]]; then local_tag=v0.0.0; fi
 
 # Only the stable baseline is visible in this local mirror. An RC (even one
 # pointing at target itself) cannot truncate the range or suppress promotion.
-git init -q --bare "$tmp/mirror.git"
+git init -q --bare -b main "$tmp/mirror.git"
 git -C "$tmp/mirror.git" fetch -q --no-tags "$(git rev-parse --show-toplevel)" "$target:refs/heads/main"
 git -C "$tmp/mirror.git" tag "$local_tag" "$baseline"
 git clone -q --no-tags --no-checkout -b main "$tmp/mirror.git" "$tmp/work"
