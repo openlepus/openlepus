@@ -1,8 +1,23 @@
 ///|
 /// Only an attempted boot with the exact receipt consumed by U-Boot can be
 /// confirmed. Never infer an installation from a working control plane.
-fn confirmation(records : Bytes, boot_id : String) -> Bytes? {
-  guard records.length() == 1024 &&
+fn confirmation(
+  records : Bytes,
+  boot_id : String,
+  slot~ : @rescue.CompactSlot = A,
+) -> Bytes? {
+  if records.length() == 1024 && records[:8] == b"OLR3SD02"[:] {
+    let receipt = records[:512].to_owned()
+    let digest = @sha2.hash(receipt, kind=Sha256)
+    guard @hex.encode(digest) == boot_id &&
+      slot.decode(receipt, records[512:].to_owned(), digest) is Some(record) &&
+      record.state == Attempted else {
+      return None
+    }
+    return Some(b"OLR3GOOD" + records[520:].to_owned())
+  }
+  guard slot == A &&
+    records.length() == 1024 &&
     records[:8] == b"OLR3SD01"[:] &&
     records[512:520] == b"OLR3TRIE"[:] &&
     records[8:512] == records[520:] &&
@@ -19,6 +34,8 @@ fn trial_location(id : String) -> (@rescue.CompactSlot, String) {
   // Existing single-slot media pass the plain digest for p9.
   if id.has_prefix("b-") {
     (B, id[2:].to_owned())
+  } else if id.has_prefix("a-") {
+    (A, id[2:].to_owned())
   } else {
     (A, id)
   }
@@ -84,8 +101,13 @@ async fn confirm_compact(trial : String) -> Unit {
   let file = @fs.open(device, mode=ReadWrite, create_mode=OpenExisting)
   defer file.close()
   let records = file.at(offset).read_exactly(1024)
-  guard confirmation(records, id) is Some(next) else {
+  guard confirmation(records, id, slot~) is Some(next) else {
     fail("unmatched Compact trial")
+  }
+  let factory = trial != id
+  guard factory == (records[:8] == b"OLR3SD02"[:]) &&
+    (!factory || uptime() < @model.SYSTEM_TRIAL_SECONDS) else {
+    fail("unexpected or expired Compact trial")
   }
   let selection = offset + 512L
   guard write_selection(file.fd(), next, 512UL, selection) == 512L else {
@@ -94,6 +116,9 @@ async fn confirm_compact(trial : String) -> Unit {
   file.sync()
   guard file.at(selection).read_exactly(512) == next else {
     fail("Compact confirmation readback")
+  }
+  if factory {
+    @router.publish(SystemConfirmed)
   }
 }
 

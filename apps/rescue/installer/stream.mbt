@@ -15,6 +15,8 @@ pub struct Stream {
   priv mut needed : Int32
   priv mut cursor : @rescue.StreamCursor?
   priv mut opened : Bool
+  priv mut target : @rescue.CompactSlot
+  priv mut receipt : Bytes
   priv mut slot : Int32
   priv mut error : Int32
 }
@@ -36,6 +38,8 @@ pub fn Stream::new(
     needed: @rescue.SIGNED_HEADER_BYTES,
     cursor: None,
     opened: false,
+    target: A,
+    receipt: b"",
     slot: 0,
     error: 0,
   }

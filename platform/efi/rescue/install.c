@@ -37,16 +37,19 @@ int stage_hash(int offset, int size, unsigned char *out) {
 }
 
 #ifdef OPENLEPUS_RESCUE_COMPACT
-int compact_write(unsigned lba, unsigned pos, unsigned count, int commit) {
+int compact_write(unsigned lba, unsigned pos, unsigned count, int commit, int replace) {
   if (!count || count > CHUNK || pos > CHUNK - count ||
       (pos + count) * 512 > length ||
       !((lba >= 131072 && lba <= 163840 - count) ||
-        (lba >= 229376 && lba <= 262144 - count))) return -1;
+        (lba >= 229376 && lba <= 262144 - count) ||
+        (replace && lba >= 262144 && lba <= 294912 - count) ||
+        (replace && lba >= 294912 && lba <= 327680 - count))) return -1;
   const unsigned char *data = bundle + pos * 512;
   if (commit) return media_write(lba, count, data);
   const unsigned char *old = media_read(lba, count);
   if (!old) return -1;
   if (!memcmp(old, data, count * 512)) return 0;
+  if (replace) return 1;
   for (unsigned i = 0; i < count * 512; i++)
     if (old[i] && old[i] != data[i]) return -1;
   return 1;

@@ -57,9 +57,9 @@ fn Stream::check_component(
   let physical = if COMPACT {
     guard size <= 16 * 1024 * 1024 else { return -1 }
     if sector == 1 {
-      131072
+      self.target.fit_sector()
     } else if sector == self.slot {
-      229376
+      self.target.root_sector()
     } else {
       return -1
     }

@@ -65,7 +65,8 @@ fn factory_identity() -> Bool {
   rescue_mac.val = address
   guard media_open() == 1 else { return false }
   defer media_close()
-  guard compact_probe() is (Incomplete | Recognized | Damaged) else {
+  // A trial blocks uploads, but must not lock out read-only diagnostics.
+  guard compact_probe() is (Incomplete | Recognized | Damaged | Unavailable) else {
     return false
   }
   let header = FixedArray::make(512, b'\x00')

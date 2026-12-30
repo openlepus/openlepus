@@ -3,6 +3,7 @@ import {
   "moonbitlang/core/buffer",
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/encoding/hex",
+  "moonbitstack/mooncrypt/hash/sha2",
   "openlepus/model",
   "openlepus/model/rescue",
   "openlepus/model/service",

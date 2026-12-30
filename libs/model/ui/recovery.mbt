@@ -48,7 +48,7 @@ fn transfer_message(state : @rescue.Transfer) -> (String, String) {
       )
     Repaired =>
       (
-        "修复完成，重启后请确认试用版本", "Repaired. Confirm the trial after restart.",
+        "写入完成，重启后请核对运行版本", "Updated. Check the running version after restart.",
       )
     Denied =>
       (
@@ -93,9 +93,9 @@ pub fn Locale::media_note(
   let action = if writable { media.action() } else { None }
   if action is Some(Repair) {
     if en {
-      "Choose a signed .olup file to repair the inactive slot. Keep your settings and confirm the trial after restart."
+      "Choose a trusted .olup file to upgrade or repair the inactive slot. Settings are preserved. Use the same file to resume."
     } else {
-      "选择签名的 .olup 文件修复非活动槽，保留设置。重启后请确认试用版本。"
+      "选择来源可信的 .olup 文件，在备用分区升级或修复系统。设置会保留。若写入中断，请使用原文件。"
     }
   } else if action is Some(Install) {
     if en {

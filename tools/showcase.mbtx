@@ -602,6 +602,9 @@ async fn factory_check(build : String) -> Unit {
   assert_eq(first, boot(false, false))
   assert_eq(saved, output("sha256sum", [disk]))
   assert_true(first != boot(true, false))
+  let trial_disk = dir + "/trial.img"
+  run("cp", ["--sparse=always", disk, trial_disk])
+  factory_trials(build, trial_disk, log)
   {
     let file = @fs.open(disk, mode=ReadWrite, create_mode=OpenExisting)
     defer file.close()
@@ -613,6 +616,99 @@ async fn factory_check(build : String) -> Unit {
   assert_eq(damaged, output("sha256sum", [disk]))
   println(
     "Factory Rescue identities are distinct, stable and never silently replaced",
+  )
+}
+
+///|
+/// Exercise the actual environment and PID 1 on a disposable factory
+/// disk. Construct the two independent writer records from the package,
+/// then cut power between U-Boot consumption and Linux confirmation.
+async fn factory_trials(build : String, disk : String, log : String) -> Unit {
+  let source = build + "/compact-install/"
+  let manifest = @fs.read_binary(source + "manifest")
+  let fit = @fs.read_binary(source + "router.fit")
+  let root = @fs.read_binary(build + "/device-tf-local/root.sqfs")
+  let base = 90112L * 512L
+  fn receipt(index : Byte) -> Bytes {
+    let field = Bytes::from_array([index, 0, 0, 0])
+    b"OLR3SD02" +
+    field +
+    field +
+    manifest[4:12].to_owned() +
+    manifest[32:96].to_owned() +
+    @sha256.sum256(manifest) +
+    Bytes::make(392, 0)
+  }
+  let a = receipt(1)
+  let b = receipt(2)
+  fn selection(tag : Bytes, record : Bytes) -> Bytes {
+    tag + @sha256.sum256(record) + Bytes::make(472, 0)
+  }
+  let stable = a + selection(b"OLR3GOOD", a)
+  let next = b + selection(b"OLR3PEND", b)
+  {
+    let file = @fs.open(disk, mode=ReadWrite, create_mode=OpenExisting)
+    defer file.close()
+    for (start, data) in [(64L, fit), (112L, root), (128L, fit), (144L, root)] {
+      file.at(start * 1048576L).write(data)
+    }
+    file.at(base).write(stable + next)
+    file.sync()
+  }
+  async fn start(marker : String, part : String, trial : Bool) -> Unit {
+    @fs.write_text(log, "")
+    @async.with_timeout(90000, () => {
+      @async.with_task_group(group => {
+        let vm = @process.spawn(
+          group,
+          build + "/bpi-r3/qemu/qemu-system-aarch64",
+          board_args(
+            disk,
+            "socket,id=lan,listen=127.0.0.1:0",
+            serial="file:" + log,
+          ),
+          no_wait=true,
+        )
+        defer vm.cancel()
+        for ;; {
+          @async.sleep(100)
+          let serial = @fs.read_text(log)
+          if serial.contains("lwIP listening") ||
+            serial.contains("Kernel panic") {
+            fail("unexpected factory fallback")
+          }
+          if serial.contains(marker) {
+            assert_true(serial.contains("root=/dev/mmcblk0p" + part + " "))
+            assert_eq(serial.contains("OPENLEPUS_COMPACT_TRIAL="), trial)
+            break
+          }
+        }
+      })
+    })
+  }
+  async fn records() -> Bytes {
+    let file = @fs.open(disk, mode=ReadOnly)
+    defer file.close()
+    file.at(base).read_exactly(2048)
+  }
+  start("Kernel command line:", "11", true)
+  let attempted = stable + b + selection(b"OLR3TRIE", b)
+  assert_eq(records(), attempted)
+  start("routing ready", "9", false)
+  assert_eq(records(), attempted)
+  {
+    let file = @fs.open(disk, mode=ReadWrite, create_mode=OpenExisting)
+    defer file.close()
+    file.at(base + 1024L).write(next)
+    file.sync()
+  }
+  start("routing ready", "11", true)
+  let confirmed = stable + b + selection(b"OLR3GOOD", b)
+  assert_eq(records(), confirmed)
+  start("routing ready", "11", false)
+  assert_eq(records(), confirmed)
+  println(
+    "Factory B trial consumed once, A fallback and confirmed B cold boot verified",
   )
 }
 

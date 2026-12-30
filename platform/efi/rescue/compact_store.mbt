@@ -11,7 +11,8 @@ extern "C" fn write_sectors(
 
 ///|
 fn write_record(lba : Int32, record : Bytes) -> Int32 {
-  guard lba is (90112 | 90113) && record.length() == @rescue.SECTOR_BYTES else {
+  guard (lba is (90112 | 90113) || (DUAL && lba is (90114 | 90115))) &&
+    record.length() == @rescue.SECTOR_BYTES else {
     return -1
   }
   write_sectors(lba, 1, record)
@@ -23,26 +24,42 @@ extern "C" fn compact_chunk(
   pos : Int32,
   count : Int32,
   commit : Bool,
+  replace : Bool,
 ) -> Int32 = "compact_write"
 
 ///|
 // No pump between inspecting and writing this checked block.
 fn write_chunk(lba : Int32, pos : Int32, count : Int32) -> Int32 {
-  match compact_chunk(lba, pos, count, false) {
+  match compact_chunk(lba, pos, count, false, DUAL) {
     0 => 0
-    1 => compact_chunk(lba, pos, count, true)
+    1 => compact_chunk(lba, pos, count, true, DUAL)
     _ => -1
   }
 }
 
 ///|
-fn read_record(lba : Int32) -> Bytes {
-  let buf = FixedArray::make(512, b'\x00')
-  if sector(lba, buf) == 0 {
-    Bytes::from_array(buf[:])
-  } else {
-    b""
+/// Recompute the inactive destination before the first write and before
+/// publishing. A stale upload must not retire a newly confirmed selection.
+fn Stream::destination(
+  self : Stream,
+) -> (@rescue.CompactSlot, Int32, @rescue.CompactRecord)? {
+  guard compact_pair() is Some((a, b)) else { return None }
+  let (baseline, generation) = @rescue.compact_baseline(a, b)
+  guard generation < 0x3fffffff &&
+    baseline.target(self.action, a.state != Pending && b.state != Pending)
+    is Some(target) else {
+    return None
   }
+  let next = generation + 1
+  let old = if target == A { a } else { b }
+  if self.receipt.length() != 0 {
+    guard self.target == target &&
+      self.receipt[8:12] is [i32le(seq)] &&
+      seq == next else {
+      return None
+    }
+  }
+  Some((target, next, old))
 }
 
 ///|
@@ -50,19 +67,42 @@ fn Stream::prepare_target(
   self : Stream,
   cursor : @rescue.StreamCursor,
 ) -> Int32 {
-  guard self.action == Install && compact_probe() == Incomplete else {
-    return 4
-  }
-  let receipt = read_record(90112)
+  let media = compact_probe()
   let blank = Bytes::make(512, 0)
-  guard read_record(90113) == blank &&
-    (receipt == blank || receipt == compact_receipt()) else {
+  if DUAL {
+    guard media.action() == Some(self.action) &&
+      self.destination() is Some((target, next, old)) else {
+      return 4
+    }
+    self.target = target
+    let start = @rescue.SIGNATURE_BYTES
+    let manifest = digest(start, self.used - start)
+    let header = staged(start, 512)
+    guard header.length() == 512 && manifest.length() == 32 else { return 2 }
+    self.receipt = target.receipt(next, header, manifest)
+    // Only an interrupted request is pinned. An attempted trial may be
+    // replaced after fallback, even if the failed package cannot boot.
+    if old.generation == next &&
+      old.state == Unavailable &&
+      read_record(target.receipt_sector()) != self.receipt {
+      return 4
+    }
+  } else {
+    guard self.action == Install &&
+      media == Incomplete &&
+      read_record(90113) == blank else {
+      return 4
+    }
+    self.receipt = compact_receipt()
+  }
+  let receipt = read_record(self.target.receipt_sector())
+  guard receipt.length() == 512 &&
+    (DUAL || receipt == blank || receipt == self.receipt) else {
     return 4
   }
-  // The slot field holds the first archive sector in the incoming payload.
   self.slot = cursor.plan.root_offset() / 512
   if receipt == blank {
-    for base in [131072, 229376] {
+    for base in [self.target.fit_sector(), self.target.root_sector()] {
       for pos = 0; pos < 32768; pos = pos + 256 {
         (self.pump)()
         let out = FixedArray::make(32, b'\x00')
@@ -85,8 +125,16 @@ fn compact_receipt() -> Bytes {
 fn Stream::store_chunk(self : Stream, offset : Int32) -> Int32 {
   if offset == 0 {
     self.receipt_attempted = true
-    if read_record(90112) != compact_receipt() &&
-      write_record(90112, compact_receipt()) != 0 {
+    let base = self.target.receipt_sector()
+    let blank = Bytes::make(512, 0)
+    if DUAL {
+      guard self.destination() is Some((_, _, old)) else { return 5 }
+      if old.state != Unavailable && write_record(base + 1, blank) != 0 {
+        return 5
+      }
+    }
+    if read_record(base) != self.receipt &&
+      write_record(base, self.receipt) != 0 {
       return 5
     }
   }
@@ -95,16 +143,16 @@ fn Stream::store_chunk(self : Stream, offset : Int32) -> Int32 {
   let fit = first.max(1)
   if fit < self.slot && fit < end {
     let count = end.min(self.slot) - fit
-    let lba = 131072 + fit - 1
-    guard @rescue.CompactRegion::Fit.contains(lba, count) &&
+    let lba = self.target.fit_sector() + fit - 1
+    guard self.target.contains(Fit, lba, count) &&
       write_chunk(lba, fit - first, count) == 0 else {
       return 5
     }
   }
   let root = first.max(self.slot)
   if root < end {
-    let lba = 229376 + root - self.slot
-    guard @rescue.CompactRegion::Root.contains(lba, end - root) &&
+    let lba = self.target.root_sector() + root - self.slot
+    guard self.target.contains(Root, lba, end - root) &&
       write_chunk(lba, root - first, end - root) == 0 else {
       return 5
     }
@@ -114,18 +162,27 @@ fn Stream::store_chunk(self : Stream, offset : Int32) -> Int32 {
 
 ///|
 fn Stream::activate(self : Stream) -> Bool {
-  self.action == Install &&
-  read_record(90112) == compact_receipt() &&
-  read_record(90113) == Bytes::make(512, 0) &&
-  write_record(90113, b"OLR3PEND" + expected_manifest + Bytes::make(472, 0)) ==
-  0
+  let base = self.target.receipt_sector()
+  guard read_record(base) == self.receipt &&
+    read_record(base + 1) == Bytes::make(512, 0) else {
+    return false
+  }
+  let id = if DUAL {
+    guard self.destination() is Some(_) else { return false }
+    let out = FixedArray::make(32, b'\x00')
+    guard media_digest(base, 1, out) == 0 else { return false }
+    Bytes::from_array(out[:])
+  } else {
+    expected_manifest
+  }
+  write_record(base + 1, b"OLR3PEND" + id + Bytes::make(472, 0)) == 0
 }
 
 ///|
-/// Compact reserves the OLUP prefix so the Web reader and block table
-/// retain their offsets. Only the matching build may populate this card.
+/// Factory media accept other BPI-R3 builds. Private single-slot kits
+/// remain pinned to their matching manifest.
 fn valid_manifest(size : Int32) -> Bool {
   let reserved = @rescue.SIGNATURE_BYTES
   staged(0, reserved) == Bytes::make(reserved, 0) &&
-  digest(reserved, size) == expected_manifest
+  (DUAL || digest(reserved, size) == expected_manifest)
 }

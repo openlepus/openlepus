@@ -35,6 +35,18 @@ fn compact_probe() -> @rescue.Media {
     guard media_digest(lba, count, digest) == 0 else { return Unreadable }
     guard Bytes::from_array(digest[:]) == expected else { return Unsupported }
   }
+  if DUAL {
+    guard compact_pair() is Some((a, b)) else { return Unavailable }
+    if a.state == Pending || b.state == Pending {
+      return Unavailable
+    }
+    let (baseline, _) = @rescue.compact_baseline(a, b)
+    return match baseline {
+      Fresh => Incomplete
+      Active(_) => Recognized
+      Invalid => Unavailable
+    }
+  }
   let data = FixedArray::make(512, b'\x00')
   guard sector(90112, data) == 0 else { return Unreadable }
   if Bytes::from_array(data[:8]) == b"OLR3SD01" {
@@ -50,4 +62,34 @@ fn compact_probe() -> @rescue.Media {
   } else {
     Damaged
   }
+}
+
+///|
+fn read_record(lba : Int32) -> Bytes {
+  let buf = FixedArray::make(512, b'\x00')
+  if sector(lba, buf) == 0 {
+    Bytes::from_array(buf[:])
+  } else {
+    b""
+  }
+}
+
+///|
+fn compact_record(slot : @rescue.CompactSlot) -> @rescue.CompactRecord? {
+  let base = slot.receipt_sector()
+  let out = FixedArray::make(32, b'\x00')
+  guard media_digest(base, 1, out) == 0 else { return None }
+  slot.decode(
+    read_record(base),
+    read_record(base + 1),
+    Bytes::from_array(out[:]),
+  )
+}
+
+///|
+fn compact_pair() -> (@rescue.CompactRecord, @rescue.CompactRecord)? {
+  guard compact_record(A) is Some(a) && compact_record(B) is Some(b) else {
+    return None
+  }
+  Some((a, b))
 }

@@ -270,13 +270,18 @@ fn supervise(
     Router(_) | Demo => boot.manager
   }
   let mut owner = Child::initial(0L)
-  let trial = @env.get_env_var("OPENLEPUS_TRY") == Some("1")
-  let mut trial_pending = trial
   let onboard = @env.get_env_var("OPENLEPUS_SLOT") is Some(_)
   let tf = !onboard &&
     boot.program is Router(_) &&
     proc_text(b"/etc/tf-operations\x00") == "board\n" &&
     r3_compatible(proc_text(b"/sys/firmware/devicetree/base/compatible\x00"))
+  // The same PID 1 deadline covers factory A/B trials. Legacy TF kits
+  // pass an unprefixed digest and retain their original boot behavior.
+  let compact = tf &&
+    @env.get_env_var("OPENLEPUS_COMPACT_TRIAL") is Some(id) &&
+    (id.has_prefix("a-") || id.has_prefix("b-"))
+  let trial = compact || @env.get_env_var("OPENLEPUS_TRY") == Some("1")
+  let mut trial_pending = trial
   @env.set_env_var("OPENLEPUS_TF_OPERATIONS", if tf { "1" } else { "0" })
   let restart : RestartWindow = { due: None, }
   if onboard || boot.program is Router(_) {
