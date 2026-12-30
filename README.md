@@ -83,33 +83,27 @@ Sans-I/O protocols process packets, events and time. Platform adapters handle I/
 
 [Explore the architecture](docs/architecture.md) · [Compare platform capabilities](docs/platforms.md)
 
-## Design FAQ
+## Known issues
+
+**BPI-R3 TF boot.** On one new 32 GB card, U-Boot intermittently failed to read the environment or FIT before Linux started. Compact firmware RC2 limits U-Boot SD reads to 25 MHz. The same card [passed repeated boot tests](https://github.com/openlepus/openlepus/issues/328#issuecomment-8212200311). The cause remains unconfirmed. Power off before switching to a known-good spare.
+
+## Q & A
 
 ### Why build DHCP, DNS, mDNS and HTTP services?
 
-Many existing daemons expect a running OS with sockets, files and processes. Web Rescue needs to answer HTTP requests before Linux starts. UEFI can also give a directly connected computer an address and advertise `rescue.local` over mDNS. OpenLepus can reuse protocol decisions with firmware I/O, and builds the same Rescue server for UEFI and U-Boot. It still uses libraries such as lwIP for transport.
+Web Rescue needs to serve HTTP before Linux starts. Separating protocol logic from I/O lets [UEFI and U-Boot](docs/architecture.md#web-rescue) share one recovery application and reuse transport libraries such as lwIP.
 
 ### Why keep DHCP in Web Rescue when mDNS is available?
 
-mDNS resolves `rescue.local`. A short DHCP lease gives the connected computer an IPv4 address without relying on its support for automatic link-local addressing. In the Compact SD showcase, Rescue leaves the default gateway and DNS server unset. The installed router provides both.
+DHCP gives the connected computer an IPv4 address. mDNS lets it find [Web Rescue](docs/architecture.md#web-rescue) at `rescue.local`.
 
 ### Why do Linux services share a multi-call binary?
 
-Several services use the same MoonBit runtime, libraries and dependencies. Linking each service statically into a separate file duplicates common code. Linux normally caches those copies separately, even when the bytes match.
-
-A [multi-call binary](docs/architecture.md#linux-processes) lets several command names point to the same executable. Each service runs in its own process. Linux can map the same read-only code pages into all of them. Each process still needs its own stack, heap and page tables.
-
-In an [early ARM64 QEMU experiment](https://github.com/openlepus/openlepus/pull/511), four services shared one executable while PID 1 stayed separate. Two services were test workers. Over ten boots per layout, median total proportional set size (PSS) for all five processes fell from **3,804 to 2,588 KiB (32%)**. PSS divides the cost of shared resident pages among the processes mapping them.
+Linux can share read-only code pages across [separate service processes](docs/architecture.md#linux-processes), saving memory. An [early ARM64 QEMU experiment](https://github.com/openlepus/openlepus/pull/511) measured a 32% drop in median total proportional set size across five processes.
 
 ### Why group functions in the multi-call binary?
 
-Each service uses only part of the executable. Linux maps code pages on demand, but scattered functions can make a short startup path touch many pages. Read-ahead may fetch nearby code before it runs or bring in pages the service never uses.
-
-The [stable-channel MoonBit SDK](docs/development.md#moonbit-sdk) generates C for ARM64 Linux. [Clang 21](docs/development.md#llvm-21) uses `-Os` for the production service code and `-O2` for PID 1. It puts each production function in its own section so LLD 21 can group functions by service.
-
-[Release builds](docs/development.md#choosing-a-build-tool) sample startup in QEMU and relink the same object to bring each service’s startup functions together. Changes to the code, compiler or optimization flags can change the symbols, so take a fresh sample when the inputs change. With identical inputs, replaying `startup.profile` reproduces the layout.
-
-Development, test and release images use read-only SquashFS roots. Linux loads executable pages on demand. On [BPI-R3](docs/bpi-r3-hardware.md#compact-sd), U-Boot first reads the compressed root in full to verify it. Code placement can reduce Linux reads during startup, but the firmware still verifies the same number of bytes for a given image.
+Grouping startup functions can reduce the number of code pages Linux reads at boot. [Release builds](docs/development.md#choosing-a-build-tool) use a QEMU boot trace to decide which functions to place together.
 
 ## Development
 
