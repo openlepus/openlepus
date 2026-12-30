@@ -26,7 +26,7 @@ OpenLepus 是一个使用 MoonBit 全栈开发的开源项目。它的家用路�
 > [!NOTE]
 > **v0.0.1 处于可行性验证阶段。** 目前只在下列硬件上验证了安装、联网和管理等基本流程，尚未经过长期生产环境验证。建议使用备用设备或模拟器体验。
 
-[↓ RC3 发布附件](https://github.com/openlepus/openlepus/releases/tag/v0.0.1-rc.3) · [▶ 观看录屏](#如何使用) · [→ 首次使用与恢复](docs/getting-started_zh_CN.md)
+[↓ v0.0.1 发布附件](https://github.com/openlepus/openlepus/releases/tag/v0.0.1) · [▶ 观看录屏](#如何使用) · [→ 首次使用与恢复](docs/getting-started_zh_CN.md)
 
 ## OpenLepus 系统架构
 
@@ -59,7 +59,7 @@ Linux 为各项网络服务运行独立进程。Web Rescue 只在 UEFI 或 U-Boo
 
 #### 从 TF 卡启动 BPI-R3 并安装 Linux
 
-下载 [Rescue 启动镜像](https://github.com/openlepus/openlepus/releases/download/v0.0.1-rc.3/openlepus-v0.0.1-bpi-r3-rescue.img.gz) · [Linux 安装包](https://github.com/openlepus/openlepus/releases/download/v0.0.1-rc.3/openlepus-v0.0.1-bpi-r3-linux.olup)<br>
+下载 [Rescue 启动镜像](https://github.com/openlepus/openlepus/releases/download/v0.0.1/openlepus-v0.0.1-bpi-r3-rescue.img.gz) · [Linux 安装包](https://github.com/openlepus/openlepus/releases/download/v0.0.1/openlepus-v0.0.1-bpi-r3-linux.olup)<br>
 3:21 · [安装与修复](docs/getting-started_zh_CN.md#bpi-r3-安装与修复) · [MP4](assets/demo/bpi-r3.mp4)
 
 <table><tr><td width="640">
@@ -72,7 +72,7 @@ https://github.com/user-attachments/assets/67e74099-fc1c-42b1-b03d-717cdad0fb93
 
 #### 把智能插座刷成路由器
 
-下载 [ESP32-C2 固件](https://github.com/openlepus/openlepus/releases/download/v0.0.1-rc.3/openlepus-v0.0.1-esp32c2-app0.bin)<br>
+下载 [ESP32-C2 固件](https://github.com/openlepus/openlepus/releases/download/v0.0.1/openlepus-v0.0.1-esp32c2-app0.bin)<br>
 2:13 · [刷写与恢复](docs/getting-started_zh_CN.md#实验性-esp32-c2-插座) · [MP4](assets/demo/hy-zgcz008.mp4)
 
 <table><tr><td width="640">

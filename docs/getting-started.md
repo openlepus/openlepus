@@ -2,13 +2,13 @@
 
 English · [简体中文](getting-started_zh_CN.md)
 
-These Linux commands follow the two hardware recordings using RC3 filenames. Without hardware, [run QEMU](qemu.md).
+These Linux commands follow the two hardware recordings using v0.0.1 filenames. Without hardware, [run QEMU](qemu.md).
 
-Use one set of [RC3 assets](https://github.com/openlepus/openlepus/releases/tag/v0.0.1-rc.3). For older versions, see [RC2](https://github.com/openlepus/openlepus/blob/3c6c4bfc00a6966b50899cdc02665ec295394a14/docs/getting-started.md) or [RC1 Live](https://github.com/openlepus/openlepus/releases/tag/v0.0.1-rc.1).
+Use one set of [v0.0.1 assets](https://github.com/openlepus/openlepus/releases/tag/v0.0.1). For older versions, see [RC2](https://github.com/openlepus/openlepus/blob/3c6c4bfc00a6966b50899cdc02665ec295394a14/docs/getting-started.md) or [RC1 Live](https://github.com/openlepus/openlepus/releases/tag/v0.0.1-rc.1).
 
 ## BPI-R3 installation and repair
 
-Download the [Rescue image](https://github.com/openlepus/openlepus/releases/download/v0.0.1-rc.3/openlepus-v0.0.1-bpi-r3-rescue.img.gz) and [Linux package](https://github.com/openlepus/openlepus/releases/download/v0.0.1-rc.3/openlepus-v0.0.1-bpi-r3-linux.olup). Decompress the image and keep the `.olup` file for the browser.
+Download the [Rescue image](https://github.com/openlepus/openlepus/releases/download/v0.0.1/openlepus-v0.0.1-bpi-r3-rescue.img.gz) and [Linux package](https://github.com/openlepus/openlepus/releases/download/v0.0.1/openlepus-v0.0.1-bpi-r3-linux.olup). Decompress the image and keep the `.olup` file for the browser.
 
 ```sh
 gzip -dk openlepus-v0.0.1-bpi-r3-rescue.img.gz
@@ -42,7 +42,7 @@ Photo from the [Banana Pi getting started guide](https://docs.banana-pi.org/en/B
 
 ## Experimental ESP32-C2 plug
 
-For HYDIZI HY-ZGCZ008 batch 27 only. Keep it unloaded and attended on an isolated trusted network. Check [partition and Safeboot requirements](../platform/rtos/trial.md#before-a-c2-trial) and keep a compatible original application. Download the [ESP32-C2 firmware](https://github.com/openlepus/openlepus/releases/download/v0.0.1-rc.3/openlepus-v0.0.1-esp32c2-app0.bin), set `PLUG` to the current device URL and back up settings.
+For HYDIZI HY-ZGCZ008 batch 27 only. Keep it unloaded and attended on an isolated trusted network. Check [partition and Safeboot requirements](../platform/rtos/trial.md#before-a-c2-trial) and keep a compatible original application. Download the [ESP32-C2 firmware](https://github.com/openlepus/openlepus/releases/download/v0.0.1/openlepus-v0.0.1-esp32c2-app0.bin), set `PLUG` to the current device URL and back up settings.
 
 ```sh
 PLUG='http://REPLACE-WITH-PLUG-IP'
@@ -51,7 +51,7 @@ curl -fsS -e "$PLUG/" "$PLUG/dl" -o settings.dmp
 wc -c settings.dmp
 ```
 
-Compare the digest with [SHA256SUMS](https://github.com/openlepus/openlepus/releases/download/v0.0.1-rc.3/SHA256SUMS). Keep `settings.dmp` private. It contains settings only. Confirm the backup and recovery access. Enter Safeboot from the vendor upgrade page and upload the `.bin` without formatting. **This replaces the original application.** After reboot, inspect the hardware from the upstream network.
+Compare the digest with [SHA256SUMS](https://github.com/openlepus/openlepus/releases/download/v0.0.1/SHA256SUMS). Keep `settings.dmp` private. It contains settings only. Confirm the backup and recovery access. Enter Safeboot from the vendor upgrade page and upload the `.bin` without formatting. **This replaces the original application.** After reboot, inspect the hardware from the upstream network.
 
 ```sh
 curl -fsS "$PLUG/hardware" | jq "{chip, arch, cores, cpu_hz, flash_bytes, kernel, idf}"

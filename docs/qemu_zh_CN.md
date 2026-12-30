@@ -6,9 +6,9 @@
 
 ## BPI-R3
 
-**[安装录屏](../assets/demo/qemu-router.mp4)** · 下载 [Rescue 启动镜像](https://github.com/openlepus/openlepus/releases/download/v0.0.1-rc.3/openlepus-v0.0.1-bpi-r3-rescue.img.gz)、[Linux 安装包](https://github.com/openlepus/openlepus/releases/download/v0.0.1-rc.3/openlepus-v0.0.1-bpi-r3-linux.olup)、[BPI-R3 模拟器](https://github.com/openlepus/emulator/releases/download/v0.3.0/openlepus-emulator-v0.3.0-linux-x86_64.tar.gz) 和 [QEMU Rescue EFI](https://github.com/openlepus/emulator/releases/download/qemu-v0.0.1-rc.2/openlepus-qemu-rescue-v0.0.1-rc.2.tar.gz)。需要 2 GiB 虚拟机内存、[运行库](testing.md#install-the-bpi-r3-emulator)和 Chromium。
+**[安装录屏](../assets/demo/qemu-router.mp4)** · 下载 [Rescue 启动镜像](https://github.com/openlepus/openlepus/releases/download/v0.0.1/openlepus-v0.0.1-bpi-r3-rescue.img.gz)、[Linux 安装包](https://github.com/openlepus/openlepus/releases/download/v0.0.1/openlepus-v0.0.1-bpi-r3-linux.olup)、[BPI-R3 模拟器](https://github.com/openlepus/emulator/releases/download/v0.3.0/openlepus-emulator-v0.3.0-linux-x86_64.tar.gz) 和 [QEMU Rescue EFI](https://github.com/openlepus/emulator/releases/download/qemu-v0.0.1-rc.2/openlepus-qemu-rescue-v0.0.1-rc.2.tar.gz)。需要 2 GiB 虚拟机内存、[运行库](testing.md#install-the-bpi-r3-emulator)和 Chromium。
 
-**1. 准备虚拟磁盘。** 只运行一次。以下命令将 RC3 镜像解压到普通文件，用模拟器专用 EFI 替换启动组件。重复执行会覆盖安装结果。真机写卡用原始镜像。
+**1. 准备虚拟磁盘。** 只运行一次。以下命令将 v0.0.1 镜像解压到普通文件，用模拟器专用 EFI 替换启动组件。重复执行会覆盖安装结果。真机写卡用原始镜像。
 
 ```sh
 set -e

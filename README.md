@@ -26,7 +26,7 @@ The experiment demonstrates how portable the networking core is. **We don’t re
 > [!NOTE]
 > **v0.0.1 is a proof of concept.** We’ve tested basic installation, connectivity and management on the hardware below. Long-term production use remains untested. Try it on spare hardware or in an emulator.
 
-[↓ RC3 assets](https://github.com/openlepus/openlepus/releases/tag/v0.0.1-rc.3) · [▶ Watch the demos](#how-to-use-openlepus) · [→ First use and recovery](docs/getting-started.md)
+[↓ v0.0.1 assets](https://github.com/openlepus/openlepus/releases/tag/v0.0.1) · [▶ Watch the demos](#how-to-use-openlepus) · [→ First use and recovery](docs/getting-started.md)
 
 ## OpenLepus architecture
 
@@ -59,7 +59,7 @@ Download the files for your device. Read the [installation precautions](#install
 
 #### Boot the BPI-R3 from microSD and install Linux
 
-Download [Rescue image](https://github.com/openlepus/openlepus/releases/download/v0.0.1-rc.3/openlepus-v0.0.1-bpi-r3-rescue.img.gz) · [Linux package](https://github.com/openlepus/openlepus/releases/download/v0.0.1-rc.3/openlepus-v0.0.1-bpi-r3-linux.olup)<br>
+Download [Rescue image](https://github.com/openlepus/openlepus/releases/download/v0.0.1/openlepus-v0.0.1-bpi-r3-rescue.img.gz) · [Linux package](https://github.com/openlepus/openlepus/releases/download/v0.0.1/openlepus-v0.0.1-bpi-r3-linux.olup)<br>
 3:21 · [Install and recover](docs/getting-started.md#bpi-r3-installation-and-repair) · [MP4](assets/demo/bpi-r3.mp4)
 
 <table><tr><td width="640">
@@ -72,7 +72,7 @@ The recording shortens the write and readback waits. [Web Rescue screenshot](ass
 
 #### Turning a smart plug into a router
 
-Download [ESP32-C2 firmware](https://github.com/openlepus/openlepus/releases/download/v0.0.1-rc.3/openlepus-v0.0.1-esp32c2-app0.bin)<br>
+Download [ESP32-C2 firmware](https://github.com/openlepus/openlepus/releases/download/v0.0.1/openlepus-v0.0.1-esp32c2-app0.bin)<br>
 2:13 · [Flash and recover](docs/getting-started.md#experimental-esp32-c2-plug) · [MP4](assets/demo/hy-zgcz008.mp4)
 
 <table><tr><td width="640">

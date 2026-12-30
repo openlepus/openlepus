@@ -6,9 +6,9 @@ Choose the [router](#bpi-r3) or [plug](#esp32-c3) on x86-64 Linux. Download each
 
 ## BPI-R3
 
-**[Installation video](../assets/demo/qemu-router.mp4)** · Download the [Rescue image](https://github.com/openlepus/openlepus/releases/download/v0.0.1-rc.3/openlepus-v0.0.1-bpi-r3-rescue.img.gz), [Linux package](https://github.com/openlepus/openlepus/releases/download/v0.0.1-rc.3/openlepus-v0.0.1-bpi-r3-linux.olup), [BPI-R3 emulator](https://github.com/openlepus/emulator/releases/download/v0.3.0/openlepus-emulator-v0.3.0-linux-x86_64.tar.gz) and [QEMU Rescue EFI](https://github.com/openlepus/emulator/releases/download/qemu-v0.0.1-rc.2/openlepus-qemu-rescue-v0.0.1-rc.2.tar.gz). Allow 2 GiB for the VM and install the [runtime libraries](testing.md#install-the-bpi-r3-emulator) and Chromium.
+**[Installation video](../assets/demo/qemu-router.mp4)** · Download the [Rescue image](https://github.com/openlepus/openlepus/releases/download/v0.0.1/openlepus-v0.0.1-bpi-r3-rescue.img.gz), [Linux package](https://github.com/openlepus/openlepus/releases/download/v0.0.1/openlepus-v0.0.1-bpi-r3-linux.olup), [BPI-R3 emulator](https://github.com/openlepus/emulator/releases/download/v0.3.0/openlepus-emulator-v0.3.0-linux-x86_64.tar.gz) and [QEMU Rescue EFI](https://github.com/openlepus/emulator/releases/download/qemu-v0.0.1-rc.2/openlepus-qemu-rescue-v0.0.1-rc.2.tar.gz). Allow 2 GiB for the VM and install the [runtime libraries](testing.md#install-the-bpi-r3-emulator) and Chromium.
 
-**1. Prepare the virtual disk once.** Extract the RC3 image to a regular file and replace its boot component with the emulator EFI. Repeating this overwrites the installation. Use the original image for physical cards.
+**1. Prepare the virtual disk once.** Extract the v0.0.1 image to a regular file and replace its boot component with the emulator EFI. Repeating this overwrites the installation. Use the original image for physical cards.
 
 ```sh
 set -e

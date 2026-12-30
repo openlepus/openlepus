@@ -2,13 +2,13 @@
 
 [English](getting-started.md) · 简体中文
 
-以下为两段真机录屏中的 Linux 命令，文件名按 RC3 发布附件更新。没有硬件可直接[运行 QEMU](qemu_zh_CN.md)。
+以下为两段真机录屏中的 Linux 命令，文件名按 v0.0.1 发布附件更新。没有硬件可直接[运行 QEMU](qemu_zh_CN.md)。
 
-请从 [RC3 发布附件](https://github.com/openlepus/openlepus/releases/tag/v0.0.1-rc.3) 获取同一版本的文件。[RC2](https://github.com/openlepus/openlepus/blob/3c6c4bfc00a6966b50899cdc02665ec295394a14/docs/getting-started_zh_CN.md) 和 [RC1 Live](https://github.com/openlepus/openlepus/releases/tag/v0.0.1-rc.1) 请使用对应版本的说明。
+请从 [v0.0.1 发布附件](https://github.com/openlepus/openlepus/releases/tag/v0.0.1) 获取同一版本的文件。[RC2](https://github.com/openlepus/openlepus/blob/3c6c4bfc00a6966b50899cdc02665ec295394a14/docs/getting-started_zh_CN.md) 和 [RC1 Live](https://github.com/openlepus/openlepus/releases/tag/v0.0.1-rc.1) 请使用对应版本的说明。
 
 ## BPI-R3 安装与修复
 
-下载 [Rescue 启动镜像](https://github.com/openlepus/openlepus/releases/download/v0.0.1-rc.3/openlepus-v0.0.1-bpi-r3-rescue.img.gz) 和 [Linux 安装包](https://github.com/openlepus/openlepus/releases/download/v0.0.1-rc.3/openlepus-v0.0.1-bpi-r3-linux.olup)。解压镜像，保留 `.olup` 文件供网页安装。
+下载 [Rescue 启动镜像](https://github.com/openlepus/openlepus/releases/download/v0.0.1/openlepus-v0.0.1-bpi-r3-rescue.img.gz) 和 [Linux 安装包](https://github.com/openlepus/openlepus/releases/download/v0.0.1/openlepus-v0.0.1-bpi-r3-linux.olup)。解压镜像，保留 `.olup` 文件供网页安装。
 
 ```sh
 gzip -dk openlepus-v0.0.1-bpi-r3-rescue.img.gz
@@ -42,7 +42,7 @@ sudo dd if="$image" of="$card" bs=4M oflag=direct conv=fsync status=progress &&
 
 ## 实验性 ESP32-C2 插座
 
-仅限 HYDIZI HY-ZGCZ008 第 27 批。保持空载、现场看护，使用可信隔离网络。先核对[分区和 Safeboot 要求](../platform/rtos/trial.md#before-a-c2-trial)，备好兼容的原应用。下载 [ESP32-C2 固件](https://github.com/openlepus/openlepus/releases/download/v0.0.1-rc.3/openlepus-v0.0.1-esp32c2-app0.bin)，将 `PLUG` 设为插座当前地址并备份配置。
+仅限 HYDIZI HY-ZGCZ008 第 27 批。保持空载、现场看护，使用可信隔离网络。先核对[分区和 Safeboot 要求](../platform/rtos/trial.md#before-a-c2-trial)，备好兼容的原应用。下载 [ESP32-C2 固件](https://github.com/openlepus/openlepus/releases/download/v0.0.1/openlepus-v0.0.1-esp32c2-app0.bin)，将 `PLUG` 设为插座当前地址并备份配置。
 
 ```sh
 PLUG='http://REPLACE-WITH-PLUG-IP'
@@ -51,7 +51,7 @@ curl -fsS -e "$PLUG/" "$PLUG/dl" -o settings.dmp
 wc -c settings.dmp
 ```
 
-将摘要与 [SHA256SUMS](https://github.com/openlepus/openlepus/releases/download/v0.0.1-rc.3/SHA256SUMS) 对照。离线保存 `settings.dmp`，它只含配置。确认备份成功并能进入恢复页面后，通过厂商升级页进入 Safeboot，上传 `.bin`，保留文件系统。**这会覆盖原应用。** 重启后在上游网络查看系统信息。
+将摘要与 [SHA256SUMS](https://github.com/openlepus/openlepus/releases/download/v0.0.1/SHA256SUMS) 对照。离线保存 `settings.dmp`，它只含配置。确认备份成功并能进入恢复页面后，通过厂商升级页进入 Safeboot，上传 `.bin`，保留文件系统。**这会覆盖原应用。** 重启后在上游网络查看系统信息。
 
 ```sh
 curl -fsS "$PLUG/hardware" | jq "{chip, arch, cores, cpu_hz, flash_bytes, kernel, idf}"
