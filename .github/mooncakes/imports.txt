@@ -1,0 +1,2 @@
+import { "openlepus/openlepus/model/plug", "openlepus/openlepus/model/rescue" } for "test"
+supported_targets = "native+js"

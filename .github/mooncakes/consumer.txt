@@ -1,0 +1,10 @@
+///|
+test "hotspot address overlap" {
+  assert_true(@plug.hotspot_overlap(0xc0000201U, 0xffffff00U))
+  assert_false(@plug.hotspot_overlap(0xc0000301U, 0xffffff00U))
+}
+
+///|
+test "Rescue write progress" {
+  assert_eq(@rescue.write_percent(1, 2), 50)
+}

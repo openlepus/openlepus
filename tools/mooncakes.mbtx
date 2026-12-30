@@ -1,0 +1,233 @@
+----
+import {
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/crypto/sha256",
+  "moonbitlang/core/encoding/hex",
+  "moonbitlang/core/env",
+}
+----
+
+///|
+/// The release tag shares files between the device and host entry points.
+/// Drop host-only declarations without changing the device functions.
+fn select_source(path : String, text : String) -> String {
+  let skip = match path {
+    "network/radio.mbt" => ["station_denied"]
+    "manager/internal/dashboard/config.mbt" => ["locale"]
+    "manager/internal/dashboard/server.mbt" =>
+      [
+        "port", "bind_ip", "listen", "run_guest", "run", "run_demo", "serve", "respond",
+        "reply",
+      ]
+    _ => []
+  }
+  if !skip.is_empty() {
+    return text
+      .split("///|")
+      .filter(block => !skip.any(name => block.contains("fn " + name + "(")))
+      .map(block => block.to_owned())
+      .collect()
+      .join("///|")
+  }
+  let omit : Array[String] = match path {
+    "network/moon.pkg" =>
+      ["moonbitlang/core/buffer", "model/service/probe", "async/http"]
+    "manager/internal/dashboard/moon.pkg" =>
+      ["async/fs", "async/stdio", "core/env", "service/http", "async/http"]
+    "manager/internal/dashboard/channel.mbt" =>
+      ["  selection,", "  invalid_selection,", "  load_assets,"]
+    "network/main.mbt" =>
+      [
+        "Only PID", "Some(\"station-", "let measure =", "OPENLEPUS_STATION", "OPENLEPUS_SLOT",
+        "Some(\"probe-", "Some(\"rescue-client", "Some(\"upstream", "Some(\"client",
+        "Some(\"lease",
+      ]
+    _ => return text
+  }
+  text
+  .split("\n")
+  .filter(line => !omit.any(pattern => line.contains(pattern)))
+  .map(line => line.to_owned())
+  .collect()
+  .join("\n")
+}
+
+///|
+fn device_source(name : String, file : String) -> Bool {
+  match name {
+    "network" =>
+      ![
+        "peer_lease.mbt", "peers.mbt", "uplink_fixture.mbt", "forwarding_probe.mbt",
+        "probe.mbt", "probe_client.mbt", "probe_http.mbt", "rescue_client.mbt", "rescue_http.mbt",
+        "rescue_transport.mbt",
+      ].contains(file)
+    "manager/internal/dashboard" => file != "events.mbt"
+    _ => true
+  }
+}
+
+///|
+fn imports(text : String) -> String {
+  text
+  .replace_all(old="\"openlepus/", new="\"openlepus/openlepus/")
+  .replace_all(old="\"openlepus/openlepus/ui", new="\"openlepus/ui")
+  .replace_all(old="\"+js\"", new="\"js\"")
+  .replace_all(old="\"+native\"", new="\"native\"")
+}
+
+///|
+async fn copy(src : String, dst : String, files : Array[String]) -> Unit {
+  for f in files {
+    @fs.write_binary(dst + "/" + f, @fs.read_binary(src + "/" + f))
+  }
+}
+
+///|
+fn anchors(upload : Bytes) -> String raise {
+  guard @hex.encode(@sha256.sum256(upload)) ==
+    "1381876a868e3db50846e785ac8916f8e9b42229088612c5fcb9bafbc9bd5bbb" else {
+    fail("expected the v0.0.1 Linux release")
+  }
+  let table = upload[256:]
+  guard table[4:12] is [i32le(fit), i32le(root)] else {
+    fail("invalid Linux package")
+  }
+  let length = 512 + (fit + 511) / 512 * 512 + root
+  let header = 512 + 32 * ((length + 131071) / 131072)
+  let manifest = @sha256.sum256(table[:header])
+  let zero = @sha256.sum256(Bytes::make(131072, 0))
+  "///|\nlet expected_manifest : Bytes = \{manifest}\n///|\nlet zero_block : Bytes = \{zero}\n"
+}
+
+///|
+async fn main {
+  guard @env.args() is [_, src, out, pages, linux] else {
+    fail(
+      "expected source, new output directory, generated pages and Linux package",
+    )
+  }
+  let config = ".github/mooncakes"
+  @fs.mkdir(out)
+  copy(src, out, ["LICENSE"])
+  copy(config, out, ["README.md"])
+  @fs.write_text(out + "/moon.mod", @fs.read_text(config + "/module.txt"))
+  for line in @fs.read_text(config + "/packages").split("\n") {
+    if line.is_empty() {
+      continue
+    }
+    let path = line.to_owned()
+    let name = path.replace(old="libs/", new="").replace(old="apps/", new="")
+    let from = src + "/" + path
+    let dest = out + "/" + name
+    @fs.mkdir(dest, recursive=true, allow_existing=true)
+    let files = @fs.readdir(from).filter(f => {
+      (
+        f.has_suffix(".mbt") &&
+        !f.has_suffix("_test.mbt") &&
+        !f.has_suffix("_wbtest.mbt")
+      ) ||
+      f.has_suffix(".c") ||
+      f.has_suffix(".mbtp")
+    })
+    for f in files {
+      if device_source(name, f) {
+        @fs.write_text(
+          dest + "/" + f,
+          select_source(name + "/" + f, @fs.read_text(from + "/" + f)),
+        )
+      }
+    }
+    let pkg = select_source(
+      name + "/moon.pkg",
+      imports(
+        @fs.read_text(from + "/moon.pkg")
+        .split("\n\n")
+        .filter(block => !block.contains("} for \""))
+        .map(block => block.to_owned())
+        .collect()
+        .join("\n\n"),
+      ),
+    )
+    let target = if name.has_prefix("dashboard") {
+      "js"
+    } else if path.has_prefix("libs/") {
+      "native+js"
+    } else {
+      "native"
+    }
+    let extra = if pkg.contains("supported_targets") {
+      ""
+    } else {
+      "\nsupported_targets = \"\{target}\"\n"
+    }
+    @fs.write_text(dest + "/moon.pkg", pkg + extra)
+  }
+  let server = out + "/firmware"
+  let installer = out + "/installer"
+  let plug = out + "/rtos"
+  let rescue = src + "/apps/rescue"
+  let efi = src + "/platform/efi/rescue"
+  for dir in [server, installer, plug] {
+    @fs.mkdir(dir)
+  }
+  for dir in [server, installer] {
+    @fs.write_text(dir + "/layout.mbt", "///|\nconst DUAL = true\n")
+  }
+  copy(rescue + "/installer", installer, ["staging.mbt", "stream.mbt"])
+  copy(efi, installer, ["compact.mbt", "compact_store.mbt", "disk.mbt"])
+  @fs.write_text(installer + "/anchor.mbt", anchors(@fs.read_binary(linux)))
+  @fs.write_text(
+    installer + "/moon.pkg",
+    (
+      #|import { "openlepus/openlepus/model/rescue" }
+      #|supported_targets = "native"
+      #|
+    ),
+  )
+  copy(rescue + "/server", server, [
+    "main.mbt", "route.mbt", "media.mbt", "events.mbt", "pump.mbt", "dhcp.mbt", "mdns.mbt",
+  ])
+  copy(rescue + "/upload", server, ["upload.mbt"])
+  copy(efi, server, [
+    "disk.mbt", "factory.mbt", "compact.mbt", "compact_init.mbt",
+  ])
+  @fs.write_binary(server + "/pages.mbt", @fs.read_binary(pages))
+  @fs.write_text(server + "/port.mbt", "///|\nconst LISTEN_PORT = 443\n")
+  let deps =
+    #|import {
+    #|  "openlepus/model/service/dhcp",
+    #|  "openlepus/model/service/dns",
+    #|  "openlepus/installer",
+  @fs.write_text(
+    server + "/moon.pkg",
+    imports(
+      @fs.read_text(rescue + "/server/moon.pkg").replace(
+        old="import {",
+        new=deps,
+      ),
+    ) +
+    "\nsupported_targets = \"native\"\n",
+  )
+  copy(src + "/platform/rtos/esp32/main", plug, [
+    "device.mbt", "web.mbt", "ap.mbt", "lan.mbt", "wifi.mbt", "upstream.mbt", "maintenance.mbt",
+    "http.mbt",
+  ])
+  @fs.write_text(
+    plug + "/moon.pkg",
+    (
+      #|import {
+      #|  "moonbitlang/core/buffer",
+      #|  "moonbitstack/moonhttp/header",
+      #|  "moonbitstack/moonhttp/http1",
+      #|  "openlepus/openlepus/model/plug",
+      #|  "openlepus/openlepus/model/service/http" @encoding,
+      #|  "openlepus/openlepus/model/packet",
+      #|  "openlepus/openlepus/model/service/dhcp",
+      #|  "openlepus/openlepus/model/service/dns",
+      #|}
+      #|pkgtype(kind: "foreign_library")
+      #|supported_targets = "native"
+      #|
+    ),
+  )
+}
