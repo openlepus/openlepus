@@ -46,7 +46,7 @@ case "$1" in
     cp "$build/verification/compact-1.olup" "$linux"
     gzip -n -c "$build/verification/bpi-r3-sd.img" >"$rescue"
     efi="$build/recovery-dhcp-mdns-tls-mt7986-compact-factory"
-    board=$(node "$here/inspect.mjs" "$rescue" "$linux" "$efi.efi")
+    board=$(moon run "$here/../../tools/check/installation.mbtx" -- board "$rescue" "$linux" "$efi.efi")
     read -r pin _ <"$here/../../platform/boards/bpi-r3/compact-release.sha256"
     archive="$build/bpi-r3/firmware/compact-$pin.tar.gz"
     [[ $(digest "$archive") == "$pin" ]]
@@ -79,25 +79,8 @@ case "$1" in
     [[ $(sha256sum SHA256SUMS | cut -d' ' -f1) == "${5:?approved SHA256SUMS digest}" ]]
     # Compute the expected list ourselves. Never follow paths from a checksum file.
     sha256sum "${files[@]}" | cmp - SHA256SUMS
-    board=$(node "$here/inspect.mjs" "$rescue" "$linux")
-    mode=$(node --input-type=module - "$app" <<'JS'
-import { readFileSync } from 'node:fs'
-import { createHash } from 'node:crypto'
-import assert from 'node:assert/strict'
-const app = readFileSync(process.argv[2])
-assert(app.length <= 0x2d0000 && app[0] === 0xe9 && app.readUInt16LE(12) === 12)
-assert(app[23] === 1 && app.readUInt32LE(32) === 0xabcd5432)
-assert(app.subarray(80, 85).equals(Buffer.from('plug\0')))
-assert(createHash('sha256').update(app.subarray(0, -32)).digest().equals(app.subarray(-32)))
-assert(app.includes('X-OpenLepus-Recovery'))
-if (app.includes('30-minute recovery test') && app.includes('TRIAL expired')) {
-  console.log('recovery rehearsal')
-} else {
-  assert(app.includes('OpenLepus persistent app0') && !app.includes('TRIAL expired'))
-  console.log('persistent')
-}
-JS
-)
+    board=$(moon run "$here/../../tools/check/installation.mbtx" -- board "$rescue" "$linux")
+    mode=$(moon run "$here/../../tools/check/installation.mbtx" -- plug "$app")
     jq -e --arg mode "$mode" --argjson board "$board" --arg app "$app" --arg rescue "$rescue" --arg linux "$linux" '
       .artifacts[$rescue].layout == $board and .artifacts[$linux].requires == $rescue and
       .artifacts[$app].app0.mode == $mode and

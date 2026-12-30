@@ -1,0 +1,140 @@
+----
+import {
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/process",
+  "moonbitlang/core/crypto/sha256",
+  "moonbitlang/core/encoding/hex",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/env",
+}
+----
+
+///|
+/// Check the exact board pair again after compression and download.
+async fn board(image : String, upload : String, efi : String?) -> Unit {
+  let dir = @fs.tmpdir(prefix="release-check-")
+  defer @fs.remove(dir, recursive=true)
+  let path = dir + "/sd.img"
+  // Limit decompression to the fixed image size before reading it into memory.
+  ignore(
+    @process.run(
+      "bash",
+      ["-ec", "ulimit -f 245760; gzip -dc -- \"$1\"", "gzip", image],
+      stdout=ToFile(path),
+    ),
+  )
+  guard @fs.file_size(path) == 251658240L else {
+    fail("unexpected Rescue image size")
+  }
+  let disk = @fs.read_binary(path)
+  fn sectors(a : Int32, b : Int32) -> BytesView {
+    disk[a * 512:b * 512]
+  }
+  guard @hex.encode(@sha256.sum256(sectors(0, 34))) ==
+    "3938cbc79f0bc43afa0f6074e61b7b959a1c7fea97e0bfb45501ff2c62523d21" &&
+    @hex.encode(@sha256.sum256(sectors(491487, 491520))) ==
+    "36e77672079f028cb0506f54374ddc37bcc129ae6883086e8070578ea031e40a" else {
+    fail("unexpected Compact GPT")
+  }
+  guard sectors(90112, 90116) == Bytes::make(2048, 0)[:] &&
+    sectors(90116, 131072) ==
+    (b"OLR3INIT" + Bytes::make((131072 - 90116) * 512 - 8, 0))[:] &&
+    sectors(163840, 229376).find(b"OpenLepus TF fresh v1\n") is Some(_) &&
+    disk.find(b"OL-TFID1") is None &&
+    disk.find(b"PRIVATE KEY-----") is None &&
+    sectors(131072, 163840) == Bytes::make(16 << 20, 0)[:] &&
+    sectors(229376, 327680) == Bytes::make(48 << 20, 0)[:] else {
+    fail("expected fresh unenrolled media and empty slots")
+  }
+  if efi is Some(file) {
+    let app = @fs.read_binary(file)
+    guard app.has_prefix(b"MZ") && disk[12582912:].has_prefix(app) else {
+      fail("wrong board EFI")
+    }
+  }
+  let label = inspect_upload(@fs.read_binary(upload))
+  let digest = @process.run("sha256sum", [path], stdout=Collect).stdout_text()[:64].to_owned()
+  let result : Json = {
+    "image_sha256": digest,
+    "image_bytes": 251658240,
+    "package_version": label,
+  }
+  println(result.stringify())
+}
+
+///|
+/// The manifest covers each block of the complete slot, including FIT padding.
+fn inspect_upload(upload : Bytes) -> String raise {
+  guard upload.length() >= 1792 && upload[:256] == Bytes::make(256, 0)[:] else {
+    fail("expected unsigned Compact upload")
+  }
+  let table = upload[256:]
+  guard table[:4] == b"OLUP"[:] &&
+    table[12:24] == b"bpi-r3sdOLIM"[:] &&
+    table[4:12] is [i32le(fit), i32le(root)] &&
+    fit > 0 &&
+    root > 0 &&
+    fit <= 16777216 &&
+    root <= 16777216 else {
+    fail("invalid target or lengths")
+  }
+  let offset = 512 + (fit + 511) / 512 * 512
+  let length = offset + root
+  let header = 512 + 32 * ((length + 131071) / 131072)
+  guard table.length() == header + length else {
+    fail("invalid package length")
+  }
+  let data = table[header:]
+  guard data[:4] == b"OLST"[:] &&
+    data[4:512] == table[4:512] &&
+    data[512:516] == b"\xd0\x0d\xfe\xed"[:] &&
+    data[offset:offset + 4] == b"hsqs"[:] &&
+    @sha256.sum256(data[512:512 + fit])[:] == table[32:64] &&
+    @sha256.sum256(data[offset:])[:] == table[64:96] else {
+    fail("invalid Linux payload")
+  }
+  for i in 0..<((length + 131071) / 131072) {
+    let end = (i + 1) * 131072
+    guard @sha256.sum256(data[i * 131072:end.min(length)])[:] ==
+      table[512 + i * 32:544 + i * 32] else {
+      fail("invalid block digest")
+    }
+  }
+  let end = table[96:136].find(b"\x00").unwrap_or(40)
+  let label = @utf8.decode(table[96:96 + end])
+  guard end > 0 &&
+    label
+    .iter()
+    .all(c => c is ('0'..<='9' | 'a'..<='z' | 'A'..<='Z' | '.' | '_' | '-')) else {
+    fail("invalid package version")
+  }
+  label
+}
+
+///|
+async fn main {
+  match @env.args()[1:] {
+    ["board", image, upload, efi] => board(image, upload, Some(efi))
+    ["board", image, upload] => board(image, upload, None)
+    ["plug", path] => {
+      let app = @fs.read_binary(path)
+      guard app.length() > 128 &&
+        app.length() <= 0x2d0000 &&
+        app[0] == 0xe9 &&
+        app[12:14] == b"\x0c\x00"[:] &&
+        app[23] == 1 &&
+        app[32:36] == b"\x32\x54\xcd\xab"[:] &&
+        app[80:85] == b"plug\x00"[:] &&
+        @sha256.sum256(app[:app.length() - 32])[:] == app[app.length() - 32:] &&
+        app.find(b"X-OpenLepus-Recovery") is Some(_) else {
+        fail("invalid C2 application")
+      }
+      guard app.find(b"30-minute recovery test") is Some(_) &&
+        app.find(b"TRIAL expired") is Some(_) else {
+        fail("unreviewed recovery profile")
+      }
+      println("recovery rehearsal")
+    }
+    _ => fail("expected board IMAGE UPLOAD [EFI] or plug APP")
+  }
+}

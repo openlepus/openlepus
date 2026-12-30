@@ -274,7 +274,7 @@ jobs:
           mv "$OPENLEPUS_BUILD_DIR/verification" "$RUNNER_TEMP/board"
           mv "$OPENLEPUS_BUILD_DIR/compact-install" "$RUNNER_TEMP/board-inputs"
           gzip -n "$RUNNER_TEMP/board/bpi-r3-sd.img"
-          node .github/release/inspect.mjs "$RUNNER_TEMP/board/bpi-r3-sd.img.gz" \
+          moon run tools/check/installation.mbtx -- board "$RUNNER_TEMP/board/bpi-r3-sd.img.gz" \
             "$RUNNER_TEMP/board/compact-1.olup" \
             "$OPENLEPUS_BUILD_DIR/recovery-dhcp-mdns-tls-mt7986-compact-factory.efi"
       - name: Install from the browser on an isolated MT7986 LAN
