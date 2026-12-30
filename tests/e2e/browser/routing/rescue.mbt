@@ -200,7 +200,9 @@ async fn rescue(
   page.get_by_text("请确认写入磁盘并重启设备").wait_for()
   approve(page)
   submit.click()
-  page.get_by_text("安装包校验失败，请核对机型和文件").wait_for()
+  page
+  .get_by_text("安装包校验失败，请核对机型和文件")
+  .wait_for()
   page.locator("#language").click()
   page.wait_for_url(origin + "/en")
   page.set_viewport_size(width=1024, height=768)
