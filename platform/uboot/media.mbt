@@ -31,3 +31,9 @@ fn announce_listener(port : Int32) -> Unit {
     ),
   )
 }
+
+///|
+fn announce_boot() -> Unit {
+  let text = @serial.banner("Web Rescue  /  U-Boot")
+  rescue_log(@ascii.encode("\{text}\n\u0000"))
+}

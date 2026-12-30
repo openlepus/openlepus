@@ -264,6 +264,7 @@ fn Session::respond(self : Session) -> Unit {
 ///|
 #export_name("openlepus_main")
 pub fn run() -> Int32 {
+  announce_boot()
   if prepare_identity.val is Some(prepare) && !prepare() {
     return 1
   }
