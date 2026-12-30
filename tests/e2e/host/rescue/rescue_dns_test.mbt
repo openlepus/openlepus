@@ -137,7 +137,9 @@ async test "two TCP clients release their slots after a partial frame and idle c
     rescue_guest(group, dir, "rescue-dhcp-dns-metrics", "damaged", guest => {
       let peer = guest.peer("dns", probe=true)
       defer @async.protect_from_cancel(() => peer.machine.stop())
-      ignore(peer.until("^wr dns transport ready$"))
+      let lease = peer.until("^wr ")
+      guard lease.has_prefix("wr bound ") else { fail(lease) }
+      assert_eq(peer.until("^wr "), "wr dns transport ready")
       // Keep the peer running until firmware observes both final FINs.
       // Stopping it at the console marker can turn clean closes into idle expiry.
       let end = guest.runtime()
