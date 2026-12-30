@@ -35,3 +35,49 @@ test "Compact never retries an unconfirmed boot or bypasses explicit Rescue" {
     assert_eq(selection.boot(true, false), Rescue)
   }
 }
+
+///|
+test "Compact updates write only the inactive system and cannot repeat a trial" {
+  let fresh : @rescue.CompactBaseline = Fresh
+  let invalid : @rescue.CompactBaseline = Invalid
+  assert_eq(fresh.target(Install, true), Some(A))
+  assert_eq(fresh.target(Repair, true), None)
+  assert_eq(fresh.handoff(false, Pending, true), Consume(A))
+  assert_eq(fresh.handoff(false, Attempted, true), Rescue)
+  assert_eq(invalid.handoff(false, Pending, true), Rescue)
+  for action in [@rescue.Operation::Install, Repair] {
+    assert_eq(invalid.target(action, true), None)
+  }
+  for
+    (active, other) in [
+      (@rescue.CompactSlot::A, @rescue.CompactSlot::B),
+      (B, A),
+    ] {
+    let current : @rescue.CompactBaseline = Active(active)
+    assert_eq(current.target(Install, true), None)
+    assert_eq(current.target(Repair, false), None)
+    assert_eq(current.target(Repair, true), Some(other))
+    assert_eq(current.handoff(true, Pending, true), Rescue)
+    assert_eq(current.handoff(false, Pending, false), Boot(active))
+    assert_eq(current.handoff(false, Pending, true), Consume(other))
+    for state in [@rescue.CompactSelection::Unavailable, Attempted, Confirmed] {
+      assert_eq(current.handoff(false, state, true), Boot(active))
+    }
+    for
+      (region, a, b, size) in [
+        (@rescue.CompactRegion::Receipt, 90112, 90114, 1),
+        (Selection, 90113, 90115, 1),
+        (Fit, 131072, 262144, 32768),
+        (Root, 229376, 294912, 32768),
+      ] {
+      let start = if other == A { a } else { b }
+      assert_true(other.contains(region, start, size))
+      assert_false(active.contains(region, start, 1))
+      assert_false(other.contains(region, start - 1, 1))
+      assert_false(other.contains(region, start + size - 1, 2))
+      assert_false(other.contains(region, 163840, 1))
+      assert_false(other.contains(region, -2147483648, 1))
+      assert_false(other.contains(region, start, 2147483647))
+    }
+  }
+}

@@ -1,3 +1,11 @@
 ///|
 #proof_import("BuiltIn")
 fn same_selection(a : CompactSelection, b : CompactSelection) -> Bool = "infix ="
+
+///|
+#proof_import("BuiltIn")
+fn same_operation(a : Operation, b : Operation) -> Bool = "infix ="
+
+///|
+#proof_import("BuiltIn")
+fn same_baseline(a : CompactBaseline, b : CompactBaseline) -> Bool = "infix ="
