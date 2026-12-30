@@ -88,7 +88,7 @@ Sans-I/O 协议处理报文、事件和时间，平台适配器负责 I/O。运�
 
 ### 已有成熟的 DHCP、DNS、mDNS 和 HTTP 服务，为什么还要自己开发？
 
-Linux 启动前，Web Rescue 就要响应 HTTP 请求，而许多现成服务依赖的套接字、文件和进程接口在固件中并不齐全。OpenLepus 把协议逻辑与 I/O 分开，让 [UEFI 和 U-Boot](docs/architecture.md#web-rescue) 能运行同一套救援程序。传输层仍然复用 lwIP 等现有库。
+Linux 启动前，Web Rescue 就要响应 HTTP 请求，而许多现成服务依赖的套接字、文件和进程接口在固件中并不齐全。OpenLepus 把协议逻辑与 I/O 分开，让 [UEFI 和 U-Boot](docs/architecture.md#web-rescue) 能运行同一套救援程序，也让 Linux 路由器和 FreeRTOS 插座能共用 DHCP 和 DNS 规则。传输层仍然复用 lwIP 等现有库。
 
 ### Web Rescue 有了 mDNS，为什么还保留 DHCP？
 
@@ -96,13 +96,13 @@ mDNS 能告诉电脑 `rescue.local` 对应哪个地址，但电脑自己也需�
 
 ### 为什么多个 Linux 服务共用一个可执行文件？
 
-如果把每个服务单独静态链接成一个文件，每个文件都会包含一份 MoonBit 运行时和公共库。改用[多入口可执行文件](docs/architecture.md#linux-processes)后，各服务仍在独立进程中运行，Linux 可以让它们共享同一组只读代码页。
+如果把每个服务单独静态链接成一个文件，每个文件都会包含一份 MoonBit 运行时和公共库。OpenLepus 让多个命令名指向[同一个可执行文件](docs/architecture.md#linux-processes)，这就是“多入口”。各服务仍在独立进程中运行，Linux 可以让它们共享同一组只读代码页。
 
-在[早期 ARM64 QEMU 实验](https://github.com/openlepus/openlepus/pull/511)中，四个服务（其中两个是测试程序）共用一个可执行文件，PID 1 保持独立。两种布局各启动十次，五个进程的合计内存占用（PSS）中位数从 **3,804 KiB 降至 2,588 KiB，约降 32%**。
+在[早期 ARM64 QEMU 实验](https://github.com/openlepus/openlepus/pull/511)中，四个服务（其中两个是测试程序）共用一个可执行文件，系统的第一个进程（PID 1）单独运行。两种布局各启动十次，五个进程的合计内存占用（PSS）中位数从 **3,804 KiB 降至 2,588 KiB，约降 32%**。PSS 会把共享页的内存占用分摊给使用它的进程，避免重复计数。
 
 ### 为什么要调整多入口可执行文件中的函数布局？
 
-Linux 按页加载代码。如果启动时调用的函数分散在文件各处，即使只调用几个函数，也可能需要读取很多页。[构建发布镜像](docs/development.md#choosing-a-build-tool)时，工具会在 QEMU 中记录启动过程，把启动时用到的函数集中排列，减少 Linux 需要读取的代码页。Linux 启动前，[BPI-R3 的 U-Boot](docs/bpi-r3-hardware.md#compact-sd) 仍会完整读取压缩后的根文件系统进行校验。
+Linux 以固定大小的“页”为单位加载代码。例如，启动时要调用的三个小函数本来可以放进一页。如果它们分散在三页上，Linux 就可能要加载三页。[构建发布镜像](docs/development.md#choosing-a-build-tool)时，工具会在 QEMU 中记录启动过程，把启动时用到的函数集中排列，让 Linux 少读几页。Linux 启动前，[BPI-R3 的 U-Boot](docs/bpi-r3-hardware.md#compact-sd) 仍会完整读取压缩后的根文件系统进行校验。
 
 ## 参与开发
 

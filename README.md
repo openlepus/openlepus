@@ -91,7 +91,7 @@ Sans-I/O protocols process packets, events and time. Platform adapters handle I/
 
 ### Why build DHCP, DNS, mDNS and HTTP services?
 
-Web Rescue must answer HTTP requests before Linux starts, when the sockets, files and processes that many daemons expect are unavailable. OpenLepus separates protocol logic from I/O so [UEFI and U-Boot](docs/architecture.md#web-rescue) can run the same recovery application. It still uses existing libraries such as lwIP for transport.
+Web Rescue must answer HTTP requests before Linux starts, but many existing servers depend on operating system features that firmware lacks. OpenLepus separates protocol logic from I/O. This lets [UEFI and U-Boot](docs/architecture.md#web-rescue) share a recovery application and lets the Linux router and FreeRTOS plug share DHCP and DNS rules. OpenLepus still uses existing libraries such as lwIP for transport.
 
 ### Why keep DHCP in Web Rescue when mDNS is available?
 
@@ -99,13 +99,13 @@ mDNS tells the computer which address belongs to `rescue.local`. The computer al
 
 ### Why do Linux services share a multi-call binary?
 
-Statically linking each service separately puts a copy of the MoonBit runtime and common libraries in every executable. With a [multi-call binary](docs/architecture.md#linux-processes), each service still runs in its own process, but Linux can share the same read-only code pages across them.
+Statically linking each service separately puts a copy of the MoonBit runtime and common libraries in every executable. A [multi-call binary](docs/architecture.md#linux-processes) lets several command names point to one executable. Each service runs in its own process, and Linux can share the read-only code pages.
 
-In an [early ARM64 QEMU experiment](https://github.com/openlepus/openlepus/pull/511), four services (including two test workers) shared one executable and PID 1 ran separately. Across ten boots per layout, median total proportional set size (PSS) for the five processes fell from **3,804 to 2,588 KiB (32%)**.
+In an [early ARM64 QEMU experiment](https://github.com/openlepus/openlepus/pull/511), four services (including two test workers) shared one executable and the system’s first process (PID 1) ran separately. Across ten boots per layout, median total proportional set size (PSS) for the five processes fell from **3,804 to 2,588 KiB (32%)**. PSS divides the cost of each shared page among the processes using it.
 
 ### Why group functions in the multi-call binary?
 
-Linux loads code a page at a time. If the functions a service calls at startup are scattered across the binary, even a short startup sequence can touch many pages. [Release builds](docs/development.md#choosing-a-build-tool) trace a QEMU boot and place those functions together to reduce reads. [BPI-R3 U-Boot](docs/bpi-r3-hardware.md#compact-sd) still reads the entire compressed root filesystem for verification before Linux starts.
+Linux loads code in fixed-size blocks called pages. If three small functions needed at startup sit on three different pages, Linux may need to load all three pages even if the functions would fit on one. [Release builds](docs/development.md#choosing-a-build-tool) trace a QEMU boot and place those functions together to reduce reads. [BPI-R3 U-Boot](docs/bpi-r3-hardware.md#compact-sd) still reads the entire compressed root filesystem for verification before Linux starts.
 
 ## Development
 
