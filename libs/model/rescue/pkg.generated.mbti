@@ -48,6 +48,8 @@ pub const UPDATE_RESTARTING : String = "restarting"
 
 pub fn block_size(Int32, Int32) -> Int32
 
+pub fn compact_baseline(CompactRecord, CompactRecord) -> (CompactBaseline, Int32)
+
 pub fn dns_poll(UInt32, UInt32, partial~ : Bool, complete~ : Bool, pending~ : Bool, ended~ : Bool) -> Poll
 
 pub fn event_poll(UInt32, pending~ : Bool) -> Poll
@@ -95,6 +97,11 @@ pub(all) enum CompactHandoff {
   Boot(CompactSlot)
 }
 
+pub struct CompactRecord {
+  generation : Int32
+  state : CompactSelection
+}
+
 #derive(Eq, @debug.Debug)
 pub(all) enum CompactRegion {
   Receipt
@@ -119,6 +126,11 @@ pub(all) enum CompactSlot {
   B
 }
 pub fn CompactSlot::contains(Self, CompactRegion, Int32, Int32) -> Bool
+pub fn CompactSlot::decode(Self, Bytes, Bytes, Bytes) -> CompactRecord?
+pub fn CompactSlot::fit_sector(Self) -> Int32
+pub fn CompactSlot::receipt(Self, Int32, Bytes, Bytes) -> Bytes
+pub fn CompactSlot::receipt_sector(Self) -> Int32
+pub fn CompactSlot::root_sector(Self) -> Int32
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Completion {

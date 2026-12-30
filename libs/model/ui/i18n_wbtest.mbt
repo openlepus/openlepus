@@ -115,6 +115,15 @@ test "recovery diagnostics and transfer stages have distinct translations" {
     ] {
     assert_false(Locale::En.media_text(media) == Locale::ZhCN.media_text(media))
   }
+  for lang in [Locale::En, ZhCN] {
+    assert_false(
+      lang.transfer_text(Repaired) == lang.transfer_text(Repaired, compact=true),
+    )
+    assert_eq(
+      lang.transfer_text(Failed),
+      lang.transfer_text(Failed, compact=true),
+    )
+  }
   for
     stage in [
       @rescue.Transfer::Sending,

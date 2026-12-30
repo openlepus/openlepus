@@ -360,3 +360,22 @@ test "Compact trials can confirm only the mounted root's own selection" {
   assert_eq(trial_offset(b, "294912", "32767", true), None)
   assert_eq(trial_offset(b, "294912", "32768", false), None)
 }
+
+///|
+test "Factory confirmation binds generation, slot and payload to the attempted boot" {
+  let header = b"OLUP\x01\x00\x00\x00\x00\x02\x00\x00" + Bytes::make(500, 1)
+  let slot : @rescue.CompactSlot = B
+  let receipt = slot.receipt(2, header, Bytes::make(32, 2))
+  let digest = @sha2.hash(receipt, kind=Sha256)
+  let id = @hex.encode(digest)
+  let tail = digest + Bytes::make(472, 0)
+  let trial = b"OLR3TRIE" + tail
+  assert_eq(confirmation(receipt + trial, id, slot~), Some(b"OLR3GOOD" + tail))
+  assert_eq(confirmation(receipt + trial, id, slot=A), None)
+  assert_eq(confirmation(receipt + trial, "stale", slot~), None)
+  assert_eq(confirmation(receipt + b"OLR3PEND" + tail, id, slot~), None)
+  assert_eq(
+    confirmation(slot.receipt(4, header, Bytes::make(32, 2)) + trial, id, slot~),
+    None,
+  )
+}

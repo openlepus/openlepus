@@ -1,4 +1,29 @@
 ///|
+priv struct Destination {
+  mut slot : Int32
+}
+
+///|
+fn Destination::new() -> Destination {
+  { slot: 0, }
+}
+
+///|
+fn Stream::component_sector(
+  self : Stream,
+  sector : Int32,
+  size : Int32,
+) -> Int32? {
+  guard self.cursor is Some(cursor) &&
+    sector >= 0 &&
+    sector <= cursor.plan.payload / @rescue.SECTOR_BYTES &&
+    size <= cursor.plan.payload - sector * @rescue.SECTOR_BYTES else {
+    return None
+  }
+  Some(self.dest.slot + sector)
+}
+
+///|
 extern "C" fn write_block(sector : Int32, size : Int32) -> Int32 = "stream_store"
 
 ///|
@@ -9,7 +34,7 @@ fn Stream::prepare_target(
   self : Stream,
   cursor : @rescue.StreamCursor,
 ) -> Int32 {
-  self.slot = if self.action == Install {
+  self.dest.slot = if self.action == Install {
     @rescue.SLOT_A_SECTOR
   } else {
     repair_target()
@@ -18,8 +43,8 @@ fn Stream::prepare_target(
   // dimensions. Check the staged extent before opening the native write gate.
   let plan = cursor.plan
   guard (
-      self.slot == @rescue.SLOT_A_SECTOR ||
-      (self.action == Repair && self.slot == @rescue.SLOT_B_SECTOR)
+      self.dest.slot == @rescue.SLOT_A_SECTOR ||
+      (self.action == Repair && self.dest.slot == @rescue.SLOT_B_SECTOR)
     ) &&
     self.used == plan.prefix &&
     plan.payload > 0 &&
@@ -27,7 +52,12 @@ fn Stream::prepare_target(
     plan.payload % @rescue.SECTOR_BYTES == 0 else {
     return 4
   }
-  let status = begin_prepare(self.action, self.slot, plan.prefix, plan.payload)
+  let status = begin_prepare(
+    self.action,
+    self.dest.slot,
+    plan.prefix,
+    plan.payload,
+  )
   guard finish_scan(status, plan.payload, true, self.pump) == 0 else {
     return 4
   }
@@ -40,16 +70,16 @@ fn Stream::store_chunk(self : Stream, offset : Int32) -> Int32 {
   if offset == 0 && self.action == Install {
     // A failed flush or readback can still leave a receipt on disk.
     self.receipt_attempted = true
-    guard store(Receipt, self.slot, 0) else { return 5 }
+    guard store(Receipt, self.dest.slot, 0) else { return 5 }
   }
-  let sector = self.slot + offset / @rescue.SECTOR_BYTES
+  let sector = self.dest.slot + offset / @rescue.SECTOR_BYTES
   guard write_block(sector, self.used) == 0 else { return 5 }
   0
 }
 
 ///|
 fn Stream::activate(self : Stream) -> Bool {
-  commit(self.action, self.slot, None)
+  commit(self.action, self.dest.slot, None)
 }
 
 ///|

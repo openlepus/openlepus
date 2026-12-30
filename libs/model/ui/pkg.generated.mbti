@@ -346,7 +346,7 @@ pub fn Locale::service_notices(Self, Array[@model.ServiceStatus]?, sampled_at~ :
 pub fn Locale::stage_text(Self, @rescue.Stage?) -> String
 pub fn Locale::tag(Self) -> String
 pub fn Locale::text(Self, Message) -> String
-pub fn Locale::transfer_text(Self, @rescue.Transfer) -> String
+pub fn Locale::transfer_text(Self, @rescue.Transfer, compact? : Bool) -> String
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Message {

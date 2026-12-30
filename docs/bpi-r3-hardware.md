@@ -166,8 +166,26 @@ The factory image reserves p10 (sectors 262144–294911) for a second FIT
 and p11 (294912–327679) for a second root. The first nine partitions
 retain their locations. This profile checks both GPTs before enrollment
 and installation. It rejects the single-system lab layout. Keep the
-previous card intact and start with fresh media. The reserved partitions
-do not yet enable upgrades or rollback.
+previous card intact and start with fresh media. The single-slot installation
+rules above still apply to private lab kits.
+
+On a factory card, install into A first. To upgrade or repair a confirmed
+system, select **Web Rescue** in the boot menu. On an isolated LAN, open
+`https://rescue.local`, select a trusted BPI-R3 SD `.olup` file, check its
+version and confirm **Repair and restart**. The package is unsigned.
+Any client on that LAN can authorize a write. If interrupted, retry the
+same file. Never upload an older single-slot system as an A/B update.
+
+Rescue overwrites only the inactive FIT and root and their two records in
+p6 (90112–90113 for A, 90114–90115 for B). It preserves p8 and the last
+confirmed system. A trial starts once, after U-Boot verifies the package
+components and reads back the consumed request. Linux confirms automatically
+after mounting the intended read-only root and starting wired management.
+Check the running version after restart. If Linux reaches PID 1 but cannot
+confirm within 90 seconds, it requests a reboot. On the next boot an
+unconfirmed trial falls back to the last confirmed system, or to Rescue
+after a failed first installation. A hang before PID 1 may require a power
+cycle. Rollback does not restore an older copy of shared settings.
 
 Use a clean TF-local Rescue template from the build above. For a private
 hardware candidate run `moon run tools/showcase.mbtx -- factory board`.

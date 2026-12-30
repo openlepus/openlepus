@@ -3027,8 +3027,40 @@ async test "release stages training before the final image and replay skips samp
 }
 
 ///|
-/// Produce a new regular file only. The matching manifest fixes both boot
-/// components and the three possible selection records for this kit.
+/// U-Boot reads only numeric fields from media. Partition addresses, the
+/// kernel command line and every executable command stay in the environment.
+/// Scratch at 0x51000000 holds receipt, selection and a comparison sector.
+fn factory_boot() -> Array[String] {
+  [
+    "slot_a=setenv base 16000 && setenv sel 16001 && setenv fit 20000 && setenv root 38000 && setenv part 9 && setenv index 1 && setenv prefix a-",
+    "slot_b=setenv base 16002 && setenv sel 16003 && setenv fit 40000 && setenv root 48000 && setenv part 11 && setenv index 2 && setenv prefix b-",
+    "layout=mmc read 50000000 0 22 && hash sha256 50000000 4400 g && test \"${g}\" = 3938cbc79f0bc43afa0f6074e61b7b959a1c7fea97e0bfb45501ff2c62523d21 && mmc read 50000000 77fdf 21 && hash sha256 50000000 4200 g && test \"${g}\" = 36e77672079f028cb0506f54374ddc37bcc129ae6883086e8070578ea031e40a",
+    "read_slot=mmc read 51000000 ${base} 2 && run decode_slot", "decode_slot=itest.l *51000000 == 33524c4f && itest.l *51000004 == 32304453 && itest.l *5100000c == ${index} && itest.l *51000200 == 33524c4f && run binding && run dimensions",
+    "binding=mw.b 51000400 0 200 && hash sha256 51000000 200 *51000408 && cmp.b 51000208 51000408 1f8 && cmp.b 51000078 51000478 188 && hash sha256 51000000 200 rid",
+    "dimensions=setexpr.l seq *51000008 && itest.l ${seq} -gt 0 && itest.l ${seq} -le 3fffffff && setexpr parity ${seq} % 2 && setexpr expected ${index} % 2 && itest.l ${parity} == ${expected} && setexpr.l fsize *51000010 && setexpr.l rsize *51000014 && itest.l ${fsize} -gt 0 && itest.l ${rsize} -gt 0 && itest.l ${fsize} -le 1000000 && itest.l ${rsize} -le 1000000 && setexpr rem ${rsize} % 200 && itest.l ${rem} == 0",
+    "inspect=mmc read 51000000 ${base} 2 && setenv good 0 && setenv pending 0 && run classify",
+    "classify=if run decode_slot; then if itest.l *51000204 == 444f4f47; then setenv good ${seq}; fi; if itest.l *51000204 == 444e4550; then setenv pending ${seq}; fi; fi; true",
+    "scan=run slot_a && run inspect && setenv ga ${good} && setenv pa ${pending} && run slot_b && run inspect && setenv gb ${good} && setenv pb ${pending}",
+    // A raw I/O error leaves the request untouched. An actual hash
+    // mismatch retires only that pending request, never a confirmed one.
+     "bad_payload=if itest.l *51000204 == 444e4550; then mw.b 51000200 0 200 && mmc write 51000200 ${sel} 1; fi; false",
+    "check_fit=if cmp.b 51000400 51000018 20; then true; else run bad_payload; fi",
+    "check_root=if cmp.b 51000400 51000038 20; then true; else run bad_payload; fi",
+    "load_fit=setexpr n ${fsize} + 1ff && setexpr n ${n} / 200 && mmc read 58000000 ${fit} ${n} && hash sha256 58000000 ${fsize} *51000400 && run check_fit",
+    "load_root=setexpr n ${rsize} / 200 && mmc read 50000000 ${root} ${n} && hash sha256 50000000 ${rsize} *51000400 && run check_root",
+    "consume=mw.l 51000204 45495254 1 && mmc write 51000200 ${sel} 1 && mw.l 51000204 0 1 && run read_slot && itest.l *51000204 == 45495254 && test \"${rid}\" = \"${before}\" && setenv trial OPENLEPUS_COMPACT_TRIAL=${prefix}${rid}",
+    "start_router=setenv bootargs console=ttyS0,115200 root=/dev/mmcblk0p${part} rootwait=30 panic=10 rootfstype=squashfs ro init=/init OPENLEPUS_ROLE=router OPENLEPUS_WAN=wan OPENLEPUS_LAN=lan0 OPENLEPUS_MDNS=router ${trial} && bootm 58000000",
+    "try_next=run read_slot && itest.l ${seq} == ${next} && itest.l *51000204 == 444e4550 && setenv before ${rid} && run load_fit && run load_root && run consume && run start_router",
+    "confirmed=setenv trial && run read_slot && itest.l *51000204 == 444f4f47 && itest.l ${seq} == ${active} && run load_fit && run load_root && run start_router",
+    "from_a=setenv active ${ga} && setexpr next ${active} + 1; if itest.l ${pb} == ${next}; then run slot_b && run try_next; fi; run slot_a && run confirmed",
+    "from_b=setenv active ${gb} && setexpr next ${active} + 1; if itest.l ${pa} == ${next}; then run slot_a && run try_next; fi; run slot_b && run confirmed",
+    "select_system=if itest.l ${ga} -gt ${gb}; then run from_a; else if itest.l ${gb} -gt 0; then run from_b; else if itest.l ${pa} == 1; then setenv next 1 && run slot_a && run try_next; fi; fi; fi",
+  ]
+}
+
+///|
+/// Produce a new regular file only. The private single-slot kit pins its
+/// package in the environment. Factory media keep the binding in each slot.
 async fn compact_card(
   template : String,
   efi : String,
@@ -3060,33 +3092,37 @@ async fn compact_card(
   let pending = record(b"OLR3PEND")
   let attempted = record(b"OLR3TRIE")
   let confirmed = record(b"OLR3GOOD")
-  let scripts = [
-    "check_receipt=mmc read 0x50000000 0x16000 1 && hash sha256 0x50000000 0x200 d && test \"${d}\" = " +
-    receipt,
-    "check_selection=mmc read 0x51000000 0x16001 1 && hash sha256 0x51000000 0x200 s",
-    "check_fit=" +
-    r3_read("0x58000000", 64, fit.to_int64(), 16) +
-    " && hash sha256 0x58000000 0x" +
-    fit.to_string(radix=16) +
-    " d && test \"${d}\" = " +
-    @hex.encode(table[32:64]),
-    "check_root=" +
-    r3_read("0x50000000", 112, root.to_int64(), 16) +
-    " && hash sha256 0x50000000 0x" +
-    root.to_string(radix=16) +
-    " d && test \"${d}\" = " +
-    @hex.encode(table[64:96]),
-    "consume=mw.l 0x51000004 0x45495254 1 && mmc write 0x51000000 0x16001 1 && mw.l 0x51000004 0 1 && run check_selection && test \"${s}\" = " +
-    attempted +
-    " && setenv trial OPENLEPUS_COMPACT_TRIAL=" +
-    @hex.encode(id),
-    "choose=if test \"${s}\" = " +
-    pending +
-    "; then run consume; else test \"${s}\" = " +
-    confirmed +
-    "; fi",
-    "start_router=setenv bootargs console=ttyS0,115200 root=/dev/mmcblk0p9 rootwait rootfstype=squashfs ro init=/init OPENLEPUS_ROLE=router OPENLEPUS_WAN=wan OPENLEPUS_LAN=lan0 OPENLEPUS_MDNS=router ${trial} && bootm 0x58000000",
-  ]
+  let scripts = if factory {
+    factory_boot()
+  } else {
+    [
+      "check_receipt=mmc read 0x50000000 0x16000 1 && hash sha256 0x50000000 0x200 d && test \"${d}\" = " +
+      receipt,
+      "check_selection=mmc read 0x51000000 0x16001 1 && hash sha256 0x51000000 0x200 s",
+      "check_fit=" +
+      r3_read("0x58000000", 64, fit.to_int64(), 16) +
+      " && hash sha256 0x58000000 0x" +
+      fit.to_string(radix=16) +
+      " d && test \"${d}\" = " +
+      @hex.encode(table[32:64]),
+      "check_root=" +
+      r3_read("0x50000000", 112, root.to_int64(), 16) +
+      " && hash sha256 0x50000000 0x" +
+      root.to_string(radix=16) +
+      " d && test \"${d}\" = " +
+      @hex.encode(table[64:96]),
+      "consume=mw.l 0x51000004 0x45495254 1 && mmc write 0x51000000 0x16001 1 && mw.l 0x51000004 0 1 && run check_selection && test \"${s}\" = " +
+      attempted +
+      " && setenv trial OPENLEPUS_COMPACT_TRIAL=" +
+      @hex.encode(id),
+      "choose=if test \"${s}\" = " +
+      pending +
+      "; then run consume; else test \"${s}\" = " +
+      confirmed +
+      "; fi",
+      "start_router=setenv bootargs console=ttyS0,115200 root=/dev/mmcblk0p9 rootwait rootfstype=squashfs ro init=/init OPENLEPUS_ROLE=router OPENLEPUS_WAN=wan OPENLEPUS_LAN=lan0 OPENLEPUS_MDNS=router ${trial} && bootm 0x58000000",
+    ]
+  }
   let recovery = [
     if factory {
       "setenv bootargs ${ethaddr}"
@@ -3097,9 +3133,15 @@ async fn compact_card(
     "mmc read 0x4c000000 0xa000 0x1000",
     "bootefi 0x60000000:0x" + app.length().to_string(radix=16) + " 0x4c000000",
   ].join(" && ")
-  let boot = [
-    "if mmc dev 0 0 && run check_receipt && run check_selection && run check_fit && run check_root && run choose && run start_router; then true; else run sd_rescue; fi",
-  ]
+  let boot = if factory {
+    [
+      "if mmc dev 0 0 && run layout && run scan; then run select_system; fi; run sd_rescue",
+    ]
+  } else {
+    [
+      "if mmc dev 0 0 && run check_receipt && run check_selection && run check_fit && run check_root && run choose && run start_router; then true; else run sd_rescue; fi",
+    ]
+  }
   let disk = @fs.open(
     dest,
     mode=WriteOnly,
