@@ -23,6 +23,25 @@
 使用 2 GB DDR4 开发板，保留原卡和离线备份。以下步骤需要同一次构建的两个配套文件。
 
 1. **写入镜像会清除所选卡上的数据。** 解压 `openlepus-v0.0.1-bpi-r3-rescue.img.gz`，将原始镜像写入备用 TF 卡，至少需要 491520 个 512 字节扇区。写完后校验。即使使用 8GB 或 32GB 卡，也请拒绝格式化、扩容或移动备份 GPT 的提示。
+
+   视频中的 `bpi-r3-sd.img.gz` 是压缩的 Rescue 启动镜像。解压后写入整张卡。`compact-1.olup` 是 Linux 安装包，留在电脑上，稍后通过网页上传。`SHA256SUMS` 用于核对下载。以下 Linux 命令使用 RC2 的实际文件名。
+
+   ```sh
+   gzip -dk openlepus-v0.0.1-bpi-r3-rescue.img.gz
+   lsblk -o NAME,TRAN,RM,SIZE,MOUNTPOINTS
+   ```
+
+   对照插卡前后的输出，确认读卡器和容量，先卸载卡上所有已挂载的分区。将下方 `/dev/sdX` 换成实际的整盘设备路径，不能填分区或照抄视频中的盘符。无法确认时请停止。
+
+   ```sh
+   card=/dev/sdX
+   image=openlepus-v0.0.1-bpi-r3-rescue.img
+   sudo dd if="$image" of="$card" bs=4M oflag=direct conv=fsync status=progress &&
+     sudo cmp -n "$(stat -c%s "$image")" "$image" "$card" && echo OK
+   ```
+
+   看到 `OK` 后安全弹出卡。
+
 2. **从 TF 卡启动**
 
    **先断电**，记下原拨码位置。找到 DC 12V 电源接口旁的蓝色 **SW1**，按下图将 **A、B、C、D 全部拨到高位（↑ ↑ ↑ ↑）**，插入写好的 TF 卡。A 和 B 选择 SD 启动，D 将接口切到 SD 卡，C 保持图示位置。

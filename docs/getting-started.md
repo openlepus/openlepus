@@ -23,6 +23,25 @@ For a locally built Compact package, see [Verify a local build](showcase.md#veri
 Use the 2 GB DDR4 board. Keep the original card and an offline backup. The following steps require a matched pair from the same build.
 
 1. **Writing the image erases the selected card.** Decompress `openlepus-v0.0.1-bpi-r3-rescue.img.gz` and write the raw image to a spare TF card with at least 491520 sectors of 512 bytes. Verify the write. Decline formatting, resizing or moving the backup GPT, including on 8GB and 32GB cards.
+
+   In the video, `bpi-r3-sd.img.gz` contains the Rescue boot image. Decompress it and write the image to the whole card. Keep `compact-1.olup`, the Linux package, on the computer for the Web upload. Use `SHA256SUMS` to verify the downloads. The Linux commands below use the RC2 filenames.
+
+   ```sh
+   gzip -dk openlepus-v0.0.1-bpi-r3-rescue.img.gz
+   lsblk -o NAME,TRAN,RM,SIZE,MOUNTPOINTS
+   ```
+
+   Compare the output before and after inserting the card. Check the reader and capacity and unmount any mounted partitions on that card. Replace `/dev/sdX` with the whole device, never a partition. The name in the video is specific to that computer. Stop if unsure.
+
+   ```sh
+   card=/dev/sdX
+   image=openlepus-v0.0.1-bpi-r3-rescue.img
+   sudo dd if="$image" of="$card" bs=4M oflag=direct conv=fsync status=progress &&
+     sudo cmp -n "$(stat -c%s "$image")" "$image" "$card" && echo OK
+   ```
+
+   Safely eject the card only after you see `OK`.
+
 2. **Boot from the TF card**
 
    **Disconnect power** and note the original switch positions. Find the blue **SW1** beside the DC 12V connector. Set **A, B, C and D all high (↑ ↑ ↑ ↑)** as shown, then insert the prepared TF card. A and B select SD boot. D connects the SD card to the controller. Leave C as pictured.

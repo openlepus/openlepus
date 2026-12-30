@@ -36,9 +36,9 @@ OpenLepus 是用 MoonBit 编写的开源家用路由器操作系统。通过网�
 
 [用 QEMU 运行 RC2 下载包](docs/qemu_zh_CN.md) · [Compact SD 布局与恢复流程](docs/bpi-r3-hardware.md#compact-sd)
 
-[观看 BPI-R3 真机录屏（MP4，3 分 24 秒）](assets/demo/bpi-r3.mp4) · [Web Rescue 实机截图](assets/demo/bpi-r3-rescue.png)
+[观看 BPI-R3 真机录屏（MP4，3 分 21 秒）](assets/demo/bpi-r3.mp4) · [Web Rescue 实机截图](assets/demo/bpi-r3-rescue.png)
 
-实机使用 256MB 卡，从 U-Boot 启动，进入 UEFI Web Rescue 安装 Linux，再重启进入管理页。左侧是浏览器，右侧同步显示筛选后的串口日志、文件校验和地址解析命令。中英文提示说明如何处理两次证书警告、安装系统、切换语言和主题。录制使用 RC2 之后的本地构建，文件名以实际下载为准。
+视频从 Linux 下写入 256MB TF 卡开始，展示 BPI-R3 实机从 U-Boot 进入 UEFI Web Rescue、安装 Linux 和打开管理页的过程。浏览器和精选串口日志同步显示。写卡和回读等待已加速。录制使用 RC2 之后的本地构建，文件名和盘符请以实际环境为准。
 
 ## 路由器功能
 

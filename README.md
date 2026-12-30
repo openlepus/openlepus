@@ -36,9 +36,9 @@ Both `.local` names resolve via mDNS on the wired LAN. Rescue assigns the client
 
 [Run the RC2 downloads in QEMU](docs/qemu.md) · [Compact SD layout and recovery](docs/bpi-r3-hardware.md#compact-sd)
 
-[Watch the BPI-R3 recording (MP4, 3:24)](assets/demo/bpi-r3.mp4) · [Web Rescue screenshot](assets/demo/bpi-r3-rescue.png)
+[Watch the BPI-R3 recording (MP4, 3:21)](assets/demo/bpi-r3.mp4) · [Web Rescue screenshot](assets/demo/bpi-r3-rescue.png)
 
-Follow a physical BPI-R3 from U-Boot through UEFI Web Rescue to Linux on a 256MB card. The browser runs alongside selected live serial output, file checksums and address lookups. English and Chinese prompts cover both certificate warnings, installation, and language and theme changes. This build includes changes after RC2. Use the filenames from your download.
+Follow a physical BPI-R3 from writing a 256MB TF card on Linux through U-Boot and UEFI Web Rescue to the Linux dashboard. Watch the browser alongside selected live serial output. The write and readback waits are sped up. This local build includes changes after RC2. Use your own filenames and device path.
 
 ## What the router does
 
