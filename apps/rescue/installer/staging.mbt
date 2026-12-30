@@ -53,23 +53,10 @@ fn Stream::check_component(
   size : Int32,
   expected : Bytes,
 ) -> Int32 {
-  guard size > 0 && self.cursor is Some(cursor) else { return -1 }
-  let physical = if COMPACT {
-    guard size <= 16 * 1024 * 1024 else { return -1 }
-    if sector == 1 {
-      self.target.fit_sector()
-    } else if sector == self.slot {
-      self.target.root_sector()
-    } else {
-      return -1
-    }
-  } else {
-    guard sector >= 0 &&
-      sector <= cursor.plan.payload / @rescue.SECTOR_BYTES &&
-      size <= cursor.plan.payload - sector * @rescue.SECTOR_BYTES else {
-      return -1
-    }
-    self.slot + sector
+  guard size > 0 &&
+    self.cursor is Some(_) &&
+    self.component_sector(sector, size) is Some(physical) else {
+    return -1
   }
   let result = begin_check()
   defer free_check()

@@ -1,4 +1,32 @@
 ///|
+priv struct Destination {
+  mut slot : @rescue.CompactSlot
+  mut receipt : Bytes
+  mut root_offset : Int32
+}
+
+///|
+fn Destination::new() -> Destination {
+  { slot: A, receipt: b"", root_offset: 0, }
+}
+
+///|
+fn Stream::component_sector(
+  self : Stream,
+  sector : Int32,
+  size : Int32,
+) -> Int32? {
+  guard size <= 16 * 1024 * 1024 else { return None }
+  if sector == 1 {
+    Some(self.dest.slot.fit_sector())
+  } else if sector == self.dest.root_offset {
+    Some(self.dest.slot.root_sector())
+  } else {
+    None
+  }
+}
+
+///|
 const COMPACT = true
 
 ///|
@@ -52,9 +80,9 @@ fn Stream::destination(
   }
   let next = generation + 1
   let old = if target == A { a } else { b }
-  if self.receipt.length() != 0 {
-    guard self.target == target &&
-      self.receipt[8:12] is [i32le(seq)] &&
+  if self.dest.receipt.length() != 0 {
+    guard self.dest.slot == target &&
+      self.dest.receipt[8:12] is [i32le(seq)] &&
       seq == next else {
       return None
     }
@@ -74,17 +102,17 @@ fn Stream::prepare_target(
       self.destination() is Some((target, next, old)) else {
       return 4
     }
-    self.target = target
+    self.dest.slot = target
     let start = @rescue.SIGNATURE_BYTES
     let manifest = digest(start, self.used - start)
     let header = staged(start, 512)
     guard header.length() == 512 && manifest.length() == 32 else { return 2 }
-    self.receipt = target.receipt(next, header, manifest)
+    self.dest.receipt = target.receipt(next, header, manifest)
     // Only an interrupted request is pinned. An attempted trial may be
     // replaced after fallback, even if the failed package cannot boot.
     if old.generation == next &&
       old.state == Unavailable &&
-      read_record(target.receipt_sector()) != self.receipt {
+      read_record(target.receipt_sector()) != self.dest.receipt {
       return 4
     }
   } else {
@@ -93,16 +121,16 @@ fn Stream::prepare_target(
       read_record(90113) == blank else {
       return 4
     }
-    self.receipt = compact_receipt()
+    self.dest.receipt = compact_receipt()
   }
-  let receipt = read_record(self.target.receipt_sector())
+  let receipt = read_record(self.dest.slot.receipt_sector())
   guard receipt.length() == 512 &&
-    (DUAL || receipt == blank || receipt == self.receipt) else {
+    (DUAL || receipt == blank || receipt == self.dest.receipt) else {
     return 4
   }
-  self.slot = cursor.plan.root_offset() / 512
+  self.dest.root_offset = cursor.plan.root_offset() / 512
   if receipt == blank {
-    for base in [self.target.fit_sector(), self.target.root_sector()] {
+    for base in [self.dest.slot.fit_sector(), self.dest.slot.root_sector()] {
       for pos = 0; pos < 32768; pos = pos + 256 {
         (self.pump)()
         let out = FixedArray::make(32, b'\x00')
@@ -125,7 +153,7 @@ fn compact_receipt() -> Bytes {
 fn Stream::store_chunk(self : Stream, offset : Int32) -> Int32 {
   if offset == 0 {
     self.receipt_attempted = true
-    let base = self.target.receipt_sector()
+    let base = self.dest.slot.receipt_sector()
     let blank = Bytes::make(512, 0)
     if DUAL {
       guard self.destination() is Some((_, _, old)) else { return 5 }
@@ -133,26 +161,26 @@ fn Stream::store_chunk(self : Stream, offset : Int32) -> Int32 {
         return 5
       }
     }
-    if read_record(base) != self.receipt &&
-      write_record(base, self.receipt) != 0 {
+    if read_record(base) != self.dest.receipt &&
+      write_record(base, self.dest.receipt) != 0 {
       return 5
     }
   }
   let first = offset / 512
   let end = first + self.used / 512
   let fit = first.max(1)
-  if fit < self.slot && fit < end {
-    let count = end.min(self.slot) - fit
-    let lba = self.target.fit_sector() + fit - 1
-    guard self.target.contains(Fit, lba, count) &&
+  if fit < self.dest.root_offset && fit < end {
+    let count = end.min(self.dest.root_offset) - fit
+    let lba = self.dest.slot.fit_sector() + fit - 1
+    guard self.dest.slot.contains(Fit, lba, count) &&
       write_chunk(lba, fit - first, count) == 0 else {
       return 5
     }
   }
-  let root = first.max(self.slot)
+  let root = first.max(self.dest.root_offset)
   if root < end {
-    let lba = self.target.root_sector() + root - self.slot
-    guard self.target.contains(Root, lba, end - root) &&
+    let lba = self.dest.slot.root_sector() + root - self.dest.root_offset
+    guard self.dest.slot.contains(Root, lba, end - root) &&
       write_chunk(lba, root - first, end - root) == 0 else {
       return 5
     }
@@ -162,8 +190,8 @@ fn Stream::store_chunk(self : Stream, offset : Int32) -> Int32 {
 
 ///|
 fn Stream::activate(self : Stream) -> Bool {
-  let base = self.target.receipt_sector()
-  guard read_record(base) == self.receipt &&
+  let base = self.dest.slot.receipt_sector()
+  guard read_record(base) == self.dest.receipt &&
     read_record(base + 1) == Bytes::make(512, 0) else {
     return false
   }
