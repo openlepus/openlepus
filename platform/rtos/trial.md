@@ -54,12 +54,12 @@ risks of a second network. Do not show credentials in a recording.
    The trial reads the active profile from LittleFS without changing it.
    Use an 8–63 character printable ASCII passphrase. A raw 64-digit PSK
    cannot be reused with a different SSID. The saved SSID must differ
-   from `OpenLepus-Trial`.
+   from `OpenLepus-Plug`.
 2. Startup validates the flash layout and images and reads the saved
    profile without writing to it. Unusable settings trigger recovery with
    the relay off. A valid profile allows local AP access even when the
    uplink is offline.
-3. Join `OpenLepus-Trial` with the upstream Wi-Fi passphrase. Use one
+3. Join `OpenLepus-Plug` with the upstream Wi-Fi passphrase. Use one
    trial device at a time. Open `http://openlepus.plug/` on the AP.
    The [power dialog](#guarded-power-trial) prevents accidental clicks.
    Anyone with management access on either interface can control the relay

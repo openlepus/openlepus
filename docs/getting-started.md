@@ -70,13 +70,14 @@ Use the 2 GiB board with the known-good SD boot configuration and U-Boot version
 
 The [hardware recording](../assets/demo/hy-zgcz008.mp4) shows the dashboard beside a Linux terminal. In the commands, `$PLUG` is the plug’s management URL on the upstream network, including `http://` with no trailing slash. The `settings.dmp` backup contains settings only. Keep the original application for recovery.
 
-Use the vendor browser upload for the app0 file.
+On the vendor upgrade page, upload `openlepus-v0.0.1-esp32c2-app0.bin`. Preserve Safeboot and the filesystem. After reboot, the [hotspot build](../platform/rtos/trial.md) runs two Wi-Fi roles together without a time limit.
 
-RC2 runs two Wi-Fi roles together. The station (STA) uses saved credentials to join the upstream Wi-Fi network. The access point (SoftAP) lets a computer reach the dashboard and the Internet through the plug. Setup AP is a separate build. RC2 has no mode selector.
+- The station (STA) uses saved credentials to join the upstream Wi-Fi network.
+- The access point (SoftAP) provides the `OpenLepus-Plug` hotspot for dashboard and Internet access. Setup AP requires a separate build.
 
-Join `OpenLepus-Trial` with the saved uplink password and open `http://openlepus.plug/`. Sharing the password grants access to both networks. The first switch action on each page asks for confirmation. Anyone with management access can switch the outlet.
+Join the hotspot with the upstream Wi-Fi password. Leave IPv4 and DNS on automatic. DHCP supplies the address, gateway and DNS server. The recording uses an `auto-dhcp` script for the isolated test client. Ordinary computers and phones do not need it.
 
-The new [saved hotspot build](../platform/rtos/trial.md) runs without a time limit and starts again after a normal reboot. Published RC1 still enters Safeboot after five minutes.
+Open `http://openlepus.plug/`. Expand **DHCP server** and **DNS service** to see leases and response counts. Choose **Voltage** in the power panel to view the last 60 seconds. Sharing the password grants access to both networks. The first switch action on each page asks for confirmation. Anyone with management access can switch the outlet.
 
 To switch back, disconnect the load, open `http://openlepus.plug/recovery` and confirm **Restart into Safeboot**. Any client with management access can do this. In Safeboot, upload the saved original application without formatting storage. Check the version, settings, recovery access and output off before reconnecting a load.
 

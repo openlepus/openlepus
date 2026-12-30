@@ -70,13 +70,14 @@
 
 [真机录屏](../assets/demo/hy-zgcz008.mp4)左侧是管理页面，右侧是 Linux 终端。命令中的 `$PLUG` 是插座在上游网络中的管理地址（含 `http://`，末尾不加斜杠）。`settings.dmp` 只备份配置，恢复固件还需要原应用。
 
-通过厂商浏览器界面上传 app0 文件。
+在厂商升级页面上传 `openlepus-v0.0.1-esp32c2-app0.bin`，保留 Safeboot 和文件系统。重启后，[热点版](../platform/rtos/trial.md)会同时启用两种 Wi-Fi 角色，没有使用时限。
 
-RC2 同时启用两种 Wi-Fi 角色。无线客户端（STA）使用已保存的配置连接上游 Wi-Fi。无线接入点（SoftAP）提供热点，电脑可通过它访问管理页和公网。配网热点（Setup AP）属于单独的构建，RC2 页面没有模式切换开关。
+- 无线客户端（STA）沿用已保存的配置连接上游 Wi-Fi。
+- 无线接入点（SoftAP）提供 `OpenLepus-Plug` 热点，供电脑访问管理页和公网。配网热点（Setup AP）需要单独构建。
 
-用已保存的上游密码连接 `OpenLepus-Trial`，打开 `http://openlepus.plug/`。分享密码会同时开放两个网络。每次加载页面后首次开关需确认，任何能访问管理界面的人都能控制插座。
+用上游 Wi-Fi 密码连接热点，IPv4 和 DNS 均保持自动获取。插座通过 DHCP 下发地址、网关和 DNS 服务器。录屏中的 `auto-dhcp` 是隔离测试环境的脚本，普通电脑和手机无需安装。
 
-新的[热点版](../platform/rtos/trial.md)没有使用时限，正常重启后仍会运行 OpenLepus。已发布的 RC1 仍会在五分钟后进入 Safeboot。
+打开 `http://openlepus.plug/`，展开 **DHCP 服务器** 和 **DNS 服务** 查看租约与应答计数。在电源面板选择 **电压** 查看最近 60 秒的曲线。分享密码会同时开放两个网络。每次加载页面后首次开关需确认，任何能访问管理界面的人都能控制插座。
 
 如需恢复，请先移除负载，打开 `http://openlepus.plug/recovery`，确认 **Restart into Safeboot**。任何能访问管理页面的人都能发起恢复。进入 Safeboot 后，上传备份的原应用，不要格式化文件系统。接回负载前请核对版本、配置和恢复入口，并确认输出已关闭。
 

@@ -15,7 +15,7 @@
 
 OpenLepus 是一个开源项目。我们用 MoonBit 开发了家用路由器操作系统 **OpenLepus Router**。通过网线连接设备，就能在本地 Web 界面管理路由器。首次访问无需联网或同步时钟。
 
-[下载 RC2](https://github.com/openlepus/openlepus/releases/tag/v0.0.1-rc.2)，获取 BPI-R3 的 Web Rescue 镜像、配套 Linux 安装包和独立的 ESP32-C2 插座应用。[RC1](https://github.com/openlepus/openlepus/releases/tag/v0.0.1-rc.1) 仍提供内存运行的路由系统和旧版限时插座固件。
+在 [GitHub Releases](https://github.com/openlepus/openlepus/releases) 查看可下载的文件。BPI-R3 需要 Web Rescue 镜像和配套 Linux 安装包。ESP32-C2 插座使用单独的 app0 固件。
 
 [首次使用与恢复](docs/getting-started_zh_CN.md) · [平台与限制](docs/platforms.md) · [发布验收](docs/first-release.md)
 
@@ -74,7 +74,7 @@ Linux 路由器用独立进程运行网络服务。Web Rescue 和 [ESP32-C2 智�
 
 HYDIZI 链接指向[设备资料页](https://templates.blakadder.com/HYDIZI_HY-ZGCZ008.html)列出的宏盈电子淘宝店。请以实物为准，核对批次和计量硬件。
 
-[观看插座真机刷写与上网测试（MP4，2 分 20 秒）](assets/demo/hy-zgcz008.mp4) · [刷写前检查与恢复](docs/getting-started_zh_CN.md#实验性-esp32-c2-插座)
+[观看 v0.0.1 插座真机刷写、联网与电压监测（MP4，2 分 13 秒）](assets/demo/hy-zgcz008.mp4) · [刷写前检查与恢复](docs/getting-started_zh_CN.md#实验性-esp32-c2-插座)
 
 这只插座出厂预装 Tasmota 15.5.0 中文定制版，后来刷入了修复 Flash 快速读取问题的 Tasmota 16.1.0 定制版。[OpenLepus 真机试验](platform/rtos/trial.md)保留了 832 KiB 的 Safeboot 恢复分区，在 2,880 KiB 的应用分区中运行，另有 320 KiB 的文件系统。试验结束后已恢复并核对备份。
 

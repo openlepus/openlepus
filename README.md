@@ -15,7 +15,7 @@
 
 OpenLepus is the open-source project behind **OpenLepus Router**, a home router operating system written in MoonBit. Connect over Ethernet to manage the router from a local Web dashboard, even without Internet access or a synchronized clock.
 
-[Download RC2](https://github.com/openlepus/openlepus/releases/tag/v0.0.1-rc.2) for the BPI-R3 Web Rescue image, its Linux installation package and the separate ESP32-C2 plug application. [RC1](https://github.com/openlepus/openlepus/releases/tag/v0.0.1-rc.1) contains the older RAM-only router and timed plug trial.
+See [GitHub Releases](https://github.com/openlepus/openlepus/releases) for available downloads. The BPI-R3 uses a Web Rescue image and a matching Linux installation package. The ESP32-C2 plug uses a separate app0 file.
 
 [First use and recovery](docs/getting-started.md) · [Platforms and limits](docs/platforms.md) · [Release checks](docs/first-release.md)
 
@@ -74,7 +74,7 @@ The hardware specifications include onboard Wi-Fi and SFP, which the [wired BPI-
 
 The HYDIZI link opens the manufacturer’s Taobao shop listed in the [device directory](https://templates.blakadder.com/HYDIZI_HY-ZGCZ008.html). Check the batch and metering hardware on the unit.
 
-[Watch the plug installation and Internet test (MP4, 2:20)](assets/demo/hy-zgcz008.mp4) · [Preflight and recovery](docs/getting-started.md#experimental-esp32-c2-plug)
+[Watch the v0.0.1 plug installation, network test and voltage chart (MP4, 2:13)](assets/demo/hy-zgcz008.mp4) · [Preflight and recovery](docs/getting-started.md#experimental-esp32-c2-plug)
 
 The plug shipped with a custom Chinese build of Tasmota 15.5.0. We later flashed a custom Tasmota 16.1.0 build with a flash fast-read fix. The [OpenLepus trials](platform/rtos/trial.md) kept the 832 KiB Safeboot recovery partition and ran in the 2,880 KiB application slot. The filesystem occupies another 320 KiB. We restored the saved firmware after testing and verified it against the backups.
 
