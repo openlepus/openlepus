@@ -480,6 +480,7 @@ fn Payload::installer(
   build : String,
   media : Bool,
   compact~ : Bool = false,
+  factory~ : Bool = false,
 ) -> Plan raise {
   let out = self.out
   for option in ["-DOPENLEPUS_INSTALL", "-I" + out, "-Iplatform/efi/port"] {
@@ -498,6 +499,10 @@ fn Payload::installer(
       sh["Select Compact writer"] <+
         "rm \{out}/installer/install.mbt \{out}/installer/direct.mbt",
       task("Select Compact imports", () => {
+        @fs.write_text(
+          out + "/installer/layout.mbt",
+          "///|\nconst DUAL = \{factory}\n",
+        )
         @fs.write_text(
           out + "/installer/moon.pkg",
           "import {\n  \"openlepus/model/rescue\",\n}\n",
@@ -765,6 +770,12 @@ fn Payload::server(
     )
   }
   if profile.flags.contains("COMPACT") {
+    let dual = profile.flags.contains("FACTORY")
+    steps.push(
+      task("Select Compact layout", () => {
+        @fs.write_text(server + "/layout.mbt", "///|\nconst DUAL = \{dual}\n")
+      }),
+    )
     steps.push(
       sh["Stage Compact probe"] <+
         "cp platform/efi/rescue/compact.mbt platform/efi/rescue/compact_init.mbt \{server}/",
@@ -948,7 +959,14 @@ fn payload(
     steps.push(p.tls(build, factory))
   }
   if media || target == "recovery" {
-    steps.push(p.installer(build, media, compact~))
+    steps.push(
+      p.installer(
+        build,
+        media,
+        compact~,
+        factory=profile.flags.contains("FACTORY"),
+      ),
+    )
   } else if boot {
     p.cc.push("-DOPENLEPUS_INSTALL")
     steps.push(p.hash())
