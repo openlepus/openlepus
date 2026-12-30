@@ -1,0 +1,118 @@
+name: Mooncakes
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/mooncakes.yml
+      - .github/mooncakes/**
+      - tools/mooncakes.mbtx
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish openlepus/openlepus 0.0.1 after verification
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mooncakes-${{ github.event.pull_request.number || 'release' }}
+  cancel-in-progress: false
+
+jobs:
+  package:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    env:
+      RELEASE: 64dd50fc4ba0e3002d5de7a1c994cec219517875
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-moonbit
+      - name: Prepare the tagged sources and public Linux package
+        run: |
+          DIST="$RUNNER_TEMP/distribution"
+          echo "DIST=$DIST" >> "$GITHUB_ENV"
+          mkdir -p "$DIST/source"
+          git fetch --depth=1 https://github.com/openlepus/openlepus.git refs/tags/v0.0.1
+          test "$(git rev-parse FETCH_HEAD^{commit})" = "$RELEASE"
+          git archive "$RELEASE" | tar -xf - -C "$DIST/source"
+          curl -fsSL --retry 3 -o "$DIST/linux.olup" \
+            https://github.com/openlepus/openlepus/releases/download/v0.0.1/openlepus-v0.0.1-bpi-r3-linux.olup
+      - name: Generate the EFI pages with the release toolchain
+        working-directory: ${{ env.DIST }}/source
+        env:
+          OPENLEPUS_BUILD_DIR: ${{ env.DIST }}/assets
+          OPENLEPUS_RECOVERY_UI: '1'
+          OPENLEPUS_RESCUE_PLATFORM: uefi
+        run: |
+          moon build apps/dashboard/diagnostics apps/dashboard/recovery --target-dir "$OPENLEPUS_BUILD_DIR" --release --deny-warn
+          moon run apps/manager/rescue_pages --target-dir "$OPENLEPUS_BUILD_DIR" > "$DIST/pages.mbt"
+      - name: Assemble the production packages
+        run: |
+          moon run tools/mooncakes.mbtx --deny-warn -- "$DIST/source" "$DIST/module" "$DIST/pages.mbt" "$DIST/linux.olup"
+      - name: Audit and build the unpacked module
+        working-directory: ${{ env.DIST }}/module
+        env:
+          MOON_WORK: 'off'
+        run: |
+          moon check --target native,js --deny-warn
+          moon info --target native,js > "$DIST/interfaces"
+          moon package --list
+          archive=_build/publish/openlepus-openlepus-0.0.1.zip
+          unzip -Z1 "$archive" > "$DIST/files"
+          test "$(grep -c '/moon.pkg$' "$DIST/files")" = 90
+          test "$(grep -c 'moon.mod' "$DIST/files")" = 1
+          if grep -E 'demo|fixture|_test|_wbtest|(^|/)(tools|tests|lab|\.local)/|\.(pem|key|bin|olup)$' "$DIST/files"; then
+            exit 1
+          fi
+          sha256sum "$archive" > "$DIST/checksum"
+          unzip -q "$archive" -d "$DIST/unpacked"
+          cd "$DIST/unpacked"
+          moon build --target native,js --deny-warn
+      - name: Exercise a separate consumer on both targets
+        run: |
+          mkdir "$DIST/client"
+          cp .github/mooncakes/consumer.txt "$DIST/client/consumer_test.mbt"
+          cp .github/mooncakes/imports.txt "$DIST/client/moon.pkg"
+          cd "$DIST/client"
+          printf 'name = "example/client"\nversion = "0.1.0"\nimport { "openlepus/openlepus@0.0.1" }\n' > moon.mod
+          echo 'members = ["./unpacked", "./client"]' > ../moon.work
+          moon test . --target native,js --deny-warn
+      - name: Publish the checked module
+        id: publish
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish
+        working-directory: ${{ env.DIST }}/module
+        env:
+          MOON_WORK: 'off'
+          MOONCAKES_CREDENTIALS_JSON: ${{ secrets.MOONCAKES_CREDENTIALS_JSON }}
+        run: |
+          umask 077
+          test -n "$MOONCAKES_CREDENTIALS_JSON"
+          trap 'unlink "$MOON_HOME/credentials.json"' EXIT
+          printf '%s' "$MOONCAKES_CREDENTIALS_JSON" > "$MOON_HOME/credentials.json"
+          unset MOONCAKES_CREDENTIALS_JSON
+          test "$(moon whoami)" = "Logged in as openlepus"
+          moon publish --dry-run
+          sha256sum -c "$DIST/checksum"
+          moon publish
+      - name: Install from the public registry and repeat the consumer checks
+        if: steps.publish.outcome == 'success'
+        working-directory: ${{ env.DIST }}
+        env:
+          MOON_WORK: 'off'
+        run: |
+          mkdir registry-client
+          cp client/{moon.pkg,consumer_test.mbt} registry-client/
+          cd registry-client
+          printf 'name = "example/registry"\nversion = "0.1.0"\n' > moon.mod
+          for attempt in {1..10}; do
+            if moon update && moon add openlepus/openlepus@0.0.1; then
+              moon test . --target native,js --deny-warn
+              exit 0
+            fi
+            sleep 15
+          done
+          exit 1
