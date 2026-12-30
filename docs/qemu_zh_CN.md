@@ -7,7 +7,7 @@
 请配套使用以下三个发布包。
 
 - [OpenLepus RC2](https://github.com/openlepus/openlepus/releases/tag/v0.0.1-rc.2) — Rescue 磁盘镜像和未签名的 Linux 安装包。
-- [QEMU Rescue EFI](https://github.com/openlepus/openlepus/releases/tag/qemu-v0.0.1-rc.2) — 虚拟机首次创建设备身份时使用不同的随机源。直接使用实板 EFI 会提示 board entropy unavailable。
+- [QEMU Rescue EFI](https://github.com/openlepus/emulator/releases/tag/qemu-v0.0.1-rc.2) — 虚拟机首次创建设备身份时使用不同的随机源。直接使用实板 EFI 会提示 board entropy unavailable。
 - [OpenLepus Emulator v0.3.0](https://github.com/openlepus/emulator/releases/tag/v0.3.0) — 包含常规 QEMU 缺少的 mt7986-router 机型。
 
 > 严禁将虚拟机 EFI 或虚拟磁盘写入真实硬件。请使用全新的私有目录，启动后的磁盘包含设备私钥，不要分享。管理页没有登录保护，请仅在可信电脑上使用以下受限回环端口转发。
@@ -21,14 +21,15 @@ set -eu
 umask 077
 mkdir rc2-lab
 cd rc2-lab
-base=https://github.com/openlepus/openlepus/releases/download
+router=https://github.com/openlepus/openlepus/releases/download
+emulator=https://github.com/openlepus/emulator/releases/download
 emu=openlepus-emulator-v0.3.0-linux-x86_64.tar.gz
 efi=openlepus-qemu-rescue-v0.0.1-rc.2.tar.gz
-curl -qfsSLO "https://github.com/openlepus/emulator/releases/download/v0.3.0/$emu"
-curl -qfsSLO "$base/qemu-v0.0.1-rc.2/$efi"
+curl -qfsSLO "$emulator/v0.3.0/$emu"
+curl -qfsSLO "$emulator/qemu-v0.0.1-rc.2/$efi"
 for file in SHA256SUMS openlepus-v0.0.1-bpi-r3-rescue.img.gz openlepus-v0.0.1-bpi-r3-linux.olup
 do
-  curl -qfsSLO "$base/v0.0.1-rc.2/$file"
+  curl -qfsSLO "$router/v0.0.1-rc.2/$file"
 done
 sha256sum -c <<EOF
 99bc74379fb1c5fa90ee0d28018ae277bc5b729347fd157ae364e9aecf2076ff  $emu

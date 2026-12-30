@@ -7,7 +7,7 @@ Use Linux x86-64, two terminals, Bash, curl, OpenSSL, GNU coreutils, gzip and ta
 Use these three releases together.
 
 - [OpenLepus RC2](https://github.com/openlepus/openlepus/releases/tag/v0.0.1-rc.2) — Rescue disk and unsigned Linux package.
-- [QEMU Rescue EFI](https://github.com/openlepus/openlepus/releases/tag/qemu-v0.0.1-rc.2) — the virtual board uses a different source of randomness for first-boot identity. The physical EFI reports board entropy unavailable in QEMU.
+- [QEMU Rescue EFI](https://github.com/openlepus/emulator/releases/tag/qemu-v0.0.1-rc.2) — the virtual board uses a different source of randomness for first-boot identity. The physical EFI reports board entropy unavailable in QEMU.
 - [OpenLepus Emulator v0.3.0](https://github.com/openlepus/emulator/releases/tag/v0.3.0) — includes the mt7986-router machine missing from standard QEMU.
 
 > Never write the virtual EFI or disk to hardware. Use a fresh private directory. Keep the disk private after boot. The dashboard has no login. Use the restricted loopback forwards below only on a trusted computer.
@@ -21,14 +21,15 @@ set -eu
 umask 077
 mkdir rc2-lab
 cd rc2-lab
-base=https://github.com/openlepus/openlepus/releases/download
+router=https://github.com/openlepus/openlepus/releases/download
+emulator=https://github.com/openlepus/emulator/releases/download
 emu=openlepus-emulator-v0.3.0-linux-x86_64.tar.gz
 efi=openlepus-qemu-rescue-v0.0.1-rc.2.tar.gz
-curl -qfsSLO "https://github.com/openlepus/emulator/releases/download/v0.3.0/$emu"
-curl -qfsSLO "$base/qemu-v0.0.1-rc.2/$efi"
+curl -qfsSLO "$emulator/v0.3.0/$emu"
+curl -qfsSLO "$emulator/qemu-v0.0.1-rc.2/$efi"
 for file in SHA256SUMS openlepus-v0.0.1-bpi-r3-rescue.img.gz openlepus-v0.0.1-bpi-r3-linux.olup
 do
-  curl -qfsSLO "$base/v0.0.1-rc.2/$file"
+  curl -qfsSLO "$router/v0.0.1-rc.2/$file"
 done
 sha256sum -c <<EOF
 99bc74379fb1c5fa90ee0d28018ae277bc5b729347fd157ae364e9aecf2076ff  $emu
