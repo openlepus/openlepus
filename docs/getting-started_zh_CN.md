@@ -68,7 +68,7 @@
 
 **上传应用会覆盖唯一的主应用。** 刷写 HYDIZI HY-ZGCZ008 第 27 批插座时，请保持空载并在现场看护。管理界面仅应在可信的隔离网络中使用。逐项核对发布说明中的硬件、分区、Safeboot 和 Wi-Fi 要求。离线保存私有配置备份和兼容的原应用，并用可信摘要核验原应用。上传前确认浏览器能访问恢复界面。任何一项不确定都应停止。
 
-[真机录屏](../assets/demo/hy-zgcz008.mp4)左侧是管理页面，右侧是 Linux 终端。命令中的 `$PLUG` 是插座在上游网络中的管理地址（含 `http://`，末尾不加斜杠）。`settings.dmp` 只备份配置，恢复固件还需要原应用。
+[真机录屏](../assets/demo/hy-zgcz008.mp4)左侧是管理页面，右侧是 Linux 终端。命令中的 `$PLUG` 是插座在上游网络中的管理地址（含 `http://`，末尾不加斜杠）。`settings.dmp` 只备份配置，恢复固件还需要原应用。参见[本次实机测试结果](../platform/rtos/trial.md#recorded-v001-hardware-run)。
 
 在厂商升级页面上传 `openlepus-v0.0.1-esp32c2-app0.bin`，保留 Safeboot 和文件系统。重启后，[热点版](../platform/rtos/trial.md)会同时启用两种 Wi-Fi 角色，没有使用时限。
 

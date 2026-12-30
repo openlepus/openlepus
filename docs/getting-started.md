@@ -68,7 +68,7 @@ Use the 2 GiB board with the known-good SD boot configuration and U-Boot version
 
 **Uploading the application overwrites the only main application.** For installation, keep the HYDIZI HY-ZGCZ008 batch 27 plug attended and unloaded. Keep management access on a trusted private network. Check every hardware, partition, Safeboot and Wi-Fi requirement in the release. Keep a private settings backup and a compatible original application verified against a trusted digest offline. Verify browser recovery access before uploading. Stop if any check is uncertain.
 
-The [hardware recording](../assets/demo/hy-zgcz008.mp4) shows the dashboard beside a Linux terminal. In the commands, `$PLUG` is the plug’s management URL on the upstream network, including `http://` with no trailing slash. The `settings.dmp` backup contains settings only. Keep the original application for recovery.
+The [hardware recording](../assets/demo/hy-zgcz008.mp4) shows the dashboard beside a Linux terminal. In the commands, `$PLUG` is the plug’s management URL on the upstream network, including `http://` with no trailing slash. The `settings.dmp` backup contains settings only. Keep the original application for recovery. See the [recorded hardware results](../platform/rtos/trial.md#recorded-v001-hardware-run).
 
 On the vendor upgrade page, upload `openlepus-v0.0.1-esp32c2-app0.bin`. Preserve Safeboot and the filesystem. After reboot, the [hotspot build](../platform/rtos/trial.md) runs two Wi-Fi roles together without a time limit.
 

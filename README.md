@@ -36,28 +36,29 @@ Both `.local` names resolve via mDNS on the wired LAN. Rescue assigns the client
 
 [Run the RC2 downloads in QEMU](docs/qemu.md) · [Compact SD layout and recovery](docs/bpi-r3-hardware.md#compact-sd)
 
-[Watch the BPI-R3 recording (MP4, 3:21)](assets/demo/bpi-r3.mp4) · [Web Rescue screenshot](assets/demo/bpi-r3-rescue.png)
+## Hardware demos
 
-Follow a physical BPI-R3 from writing a 256MB TF card on Linux through U-Boot and UEFI Web Rescue to the Linux dashboard. Watch the browser alongside selected live serial output. The write and readback waits are sped up. This local build includes changes after RC2. Use your own filenames and device path.
+### BPI-R3 router
 
-## What the router does
+Write a 256MB TF card on Linux, follow U-Boot into UEFI Web Rescue on the serial console, then install Linux in the browser and switch languages and themes. The recording shortens the write and readback waits. Use your own filenames and device path.
 
-- Assign LAN addresses with DHCPv4 and resolve local lease names even when the WAN is down.
-- Obtain WAN settings via DHCP or use a static address. Forward DNS queries upstream and route IPv4 traffic with NAT.
-- Try a LAN change and reconnect to confirm it. The router restores the previous settings if the trial expires, even with the dashboard closed.
-- Restart with confirmed settings and eligible leases, or reset the network while keeping the device identity.
+[![BPI-R3 dashboard switching languages and themes beside the Linux serial console](assets/demo/bpi-r3.gif)](assets/demo/bpi-r3.mp4)
 
-<p align="center">
-  <img src="assets/demo/bpi-r3-en.png" width="320" alt="BPI-R3 dashboard in a 390 px browser viewport. The OpenLepus Router logo and status remain visible while scrolling to system information.">
-</p>
+[▶ Watch the full video (3:21, MP4)](assets/demo/bpi-r3.mp4) · [Web Rescue screenshot](assets/demo/bpi-r3-rescue.png) · [Mobile dashboard](assets/demo/bpi-r3-en.png)
+
+### HYDIZI smart plug
+
+Back up settings on a batch 27 HY-ZGCZ008, install v0.0.1 and connect a computer to `OpenLepus-Plug`. The plug supplies the address and DNS settings automatically. Watch the client download from the Tsinghua mirror and see the line voltage chart with the outlet unloaded.
+
+[![Live plug voltage chart beside a Linux terminal showing DNS queries and download rates](assets/demo/hy-zgcz008.gif)](assets/demo/hy-zgcz008.mp4)
+
+[▶ Watch the full video (2:13, MP4)](assets/demo/hy-zgcz008.mp4) · [Preflight and recovery](docs/getting-started.md#experimental-esp32-c2-plug) · [Measured results](platform/rtos/trial.md#recorded-v001-hardware-run)
 
 ## Architecture
 
 The Linux router runs network services in separate processes. Web Rescue and the [ESP32-C2 smart plug](platform/rtos/) each run their services in an event loop. Web Rescue runs only in UEFI or U-Boot recovery mode.
 
 ![The router, Web Rescue and IoT smart plug run their own network services and share a portable MoonBit core.](docs/diagrams/architecture-en.svg)
-
-> **Just for fun, we turned the smart plug into a Wi-Fi router.** It performed surprisingly well. In [hardware tests](platform/rtos/trial.md#comparing-intermediate-queue-limits), a computer connected through the plug reached median HTTPS rates of 3.73 Mbit/s down and 3.01 Mbit/s up, including connection setup.
 
 ## Tested hardware
 
@@ -73,8 +74,6 @@ The Linux router runs network services in separate processes. Web Rescue and the
 The hardware specifications include onboard Wi-Fi and SFP, which the [wired BPI-R3 tests](docs/bpi-r3-hardware.md) did not exercise.
 
 The HYDIZI link opens the manufacturer’s Taobao shop listed in the [device directory](https://templates.blakadder.com/HYDIZI_HY-ZGCZ008.html). Check the batch and metering hardware on the unit.
-
-[Watch the v0.0.1 plug installation, network test and voltage chart (MP4, 2:13)](assets/demo/hy-zgcz008.mp4) · [Preflight and recovery](docs/getting-started.md#experimental-esp32-c2-plug)
 
 The plug shipped with a custom Chinese build of Tasmota 15.5.0. We later flashed a custom Tasmota 16.1.0 build with a flash fast-read fix. The [OpenLepus trials](platform/rtos/trial.md) kept the 832 KiB Safeboot recovery partition and ran in the 2,880 KiB application slot. The filesystem occupies another 320 KiB. We restored the saved firmware after testing and verified it against the backups.
 
