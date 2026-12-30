@@ -8,18 +8,51 @@ Check which files you have. The [RC2](https://github.com/openlepus/openlepus/rel
 
 Run `sha256sum SHA256SUMS` in the download directory and compare the complete digest with the trusted release record. Only then run `sha256sum -c SHA256SUMS` and check for five `OK` results (four for RC1). The second check alone cannot detect someone replacing both the firmware and checksum file.
 
-Rescue and Linux each have their own certificate. In the browser, compare its SHA-256 fingerprint with the corresponding trusted UART output (3.3 V, 115200 8N1). Ignore case and colon separators. Stop if the fingerprint is missing or differs. A download digest cannot identify the device serving the page.
+### First visit
+
+You do not need a PEM file. Web Rescue and Linux create separate certificates, so Chrome may warn you twice, first at `https://rescue.local/` and then at `https://router.local/`.
+
+For a fresh installation, disconnect WAN and all other clients. Connect one trusted computer directly to the board by Ethernet. Check the address. If Chrome reports an unknown issuer (`NET::ERR_CERT_AUTHORITY_INVALID`), choose **Advanced** and then **Proceed** for that address. This accepts the warning without authenticating the board. Stop if the address or error differs, the link is shared, or Chrome offers no way to continue.
+
+For stronger verification, compare the SHA-256 fingerprint in the browser’s certificate details with the corresponding trusted serial output (3.3 V, 115200 8N1). Ignore case and colons. Stop on a mismatch.
 
 For a locally built Compact package, see [Verify a local build](showcase.md#verify-a-local-build).
 
 ## BPI-R3 installation and repair
 
-Use the 2 GB DDR4 board set to boot from SD. Keep the original card and an offline backup. The following steps require a matched pair from the same build.
+Use the 2 GB DDR4 board. Keep the original card and an offline backup. The following steps require a matched pair from the same build.
 
 1. **Writing the image erases the selected card.** Decompress `openlepus-v0.0.1-bpi-r3-rescue.img.gz` and write the raw image to a spare TF card with at least 491520 sectors of 512 bytes. Verify the write. Decline formatting, resizing or moving the backup GPT, including on 8GB and 32GB cards.
-2. With power off, insert the card. Leave WAN disconnected and isolate the LAN. Connect one trusted computer using automatic IPv4 and DNS. Power on and open `https://rescue.local`. Anyone on this LAN can authorize writes.
-3. Select `openlepus-v0.0.1-bpi-r3-linux.olup` from a trusted source. The package is unsigned. Check the BPI-R3 SD target and the version in the manifest, confirm the write and select **Install and restart**. Renew the wired lease if needed. Verify the separate certificate at `https://router.local`.
-4. For upgrade or repair, select **Web Rescue** in the boot menu and confirm **Repair and restart** with the matching package. Resume an interrupted write with the identical file. If a trial boot hangs, power cycle to return to the last confirmed system. First installation has no previous system. Shared settings do not roll back. To return to the original system, power off and reinstall the original card.
+
+   In the video, `bpi-r3-sd.img.gz` contains the Rescue boot image. Decompress it and write the image to the whole card. Keep `compact-1.olup`, the Linux package, on the computer for the Web upload. Use `SHA256SUMS` to verify the downloads. The Linux commands below use the RC2 filenames.
+
+   ```sh
+   gzip -dk openlepus-v0.0.1-bpi-r3-rescue.img.gz
+   lsblk -o NAME,TRAN,RM,SIZE,MOUNTPOINTS
+   ```
+
+   Compare the output before and after inserting the card. Check the reader and capacity and unmount any mounted partitions on that card. Replace `/dev/sdX` with the whole device, never a partition. The name in the video is specific to that computer. Stop if unsure.
+
+   ```sh
+   card=/dev/sdX
+   image=openlepus-v0.0.1-bpi-r3-rescue.img
+   sudo dd if="$image" of="$card" bs=4M oflag=direct conv=fsync status=progress &&
+     sudo cmp -n "$(stat -c%s "$image")" "$image" "$card" && echo OK
+   ```
+
+   Safely eject the card only after you see `OK`.
+
+2. **Boot from the TF card**
+
+   **Disconnect power** and note the original switch positions. Find the blue **SW1** beside the DC 12V connector. Set **A, B, C and D all high (↑ ↑ ↑ ↑)** as shown, then insert the prepared TF card. A and B select SD boot. D connects the SD card to the controller. Leave C as pictured.
+
+   ![BPI-R3 blue SW1 with all four white levers high](https://docs.banana-pi.org/picture/bpi-r3-jumper-all-high.png)
+
+   Photo from the [Banana Pi getting started guide](https://docs.banana-pi.org/en/BPI-R3/GettingStarted_BPI-R3).
+
+3. Leave WAN disconnected and isolate the LAN. Connect one trusted computer using automatic IPv4 and DNS. Power on and open `https://rescue.local`. Anyone on this LAN can authorize writes.
+4. Select `openlepus-v0.0.1-bpi-r3-linux.olup` from a trusted source. The package is unsigned. Check the BPI-R3 SD target and the version in the manifest, confirm the write and select **Install and restart**. Renew the wired lease if needed. Open `https://router.local` and follow the [first visit](#first-visit) steps again.
+5. For upgrade or repair, select **Web Rescue** in the boot menu and confirm **Repair and restart** with the matching package. Resume an interrupted write with the identical file. If a trial boot hangs, power cycle to return to the last confirmed system. First installation has no previous system. Shared settings do not roll back. To return to the original system, power off and reinstall the original card.
 
 ## BPI-R3 wired Live
 
