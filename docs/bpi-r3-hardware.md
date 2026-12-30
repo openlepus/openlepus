@@ -69,7 +69,7 @@ See the [operations test](../tests/e2e/host/bpi_r3/operations_test.mbt) for rest
 
 ### Compact SD
 
-All BPI-R3 SD images use this layout. The commands below build the two optional local-address variants.
+For a release installation, use the [factory A/B layout](#factory-identity-on-fresh-compact-media). It adds a second FIT and root to the nine partitions described below. The following commands build two single-system development variants. The Rescue variant also serves as the input to factory packaging.
 Install the Ubuntu packages `libarchive-tools`, `squashfs-tools` and
 `u-boot-tools`. The builder downloads the [pinned SD archive](../platform/boards/bpi-r3/compact-release.sha256)
 from the [firmware prerelease](https://github.com/openlepus/openlepus-firmware/releases/tag/firmware-v0.0.1-rc.2)
@@ -103,9 +103,10 @@ against the boot environment before starting Linux. On failure the Rescue
 variant opens Web Rescue. This detects corruption without authenticating
 the publisher. Verify the complete image before writing a fresh card.
 
-These commands create Compact images for 256MB TF cards. Before writing,
-verify that the card has exactly 491,520 sectors of 512 bytes each.
-The backup GPT uses the last sector. Never truncate the image. The tests
+The raw image occupies 491,520 sectors of 512 bytes. Check that the card
+has at least that many sectors. The backup GPT belongs at the last sector
+of the image, even on larger cards. Never truncate or expand the image
+for physical media. The tests
 inspect both images and boot a disposable copy of the Rescue variant
 in the BPI-R3 emulator. Only disposable emulator copies are expanded to 256 MiB.
 
@@ -146,7 +147,7 @@ Keep the GPTs, p1–p5, remaining p6, p8 and all other storage outside
 installer writes. Linux owns state in p8. Preserve identity, calibration
 and the independent Rescue image. Require explicit write
 confirmation and the expected manifest binding the target, lengths and
-digests. Verify each block before writing. Only a fresh installation or
+digests. Verify each block before writing. For a single-slot lab kit, only a fresh installation or
 a retry matching the durable receipt is eligible. Flush and read back
 each record and verify both stored payloads before publishing Pending.
 
@@ -229,7 +230,7 @@ Local [factory installation](https://github.com/openlepus/openlepus/issues/329#i
 
 ## Before physical use
 
-Verify the manifest, actual sector count, GPT copies and whole-card readback. Preserve a known-good boot path. Never use the watchdog fault-injection image on hardware. A successful [emulated boot](testing.md#boot-from-a-virtual-microsd-card) cannot establish physical port mapping or cold-start reliability. Track those checks in [H1](https://github.com/openlepus/openlepus/issues/13).
+Verify the manifest and card capacity. Read back the entire image range, including both GPTs. Skip unallocated space beyond the image. Preserve a known-good boot path. Never use the watchdog fault-injection image on hardware. A successful [emulated boot](testing.md#boot-from-a-virtual-microsd-card) cannot establish physical port mapping or cold-start reliability. Track those checks in [H1](https://github.com/openlepus/openlepus/issues/13).
 
 ### Read-only HTTPS on the emulated Compact card
 
@@ -284,7 +285,7 @@ uses the MT7986 hardware entropy adapter. The emulator exposes a different
 register layout. Never flash `qemu-only.img`. Keep the entire build private.
 The card contains TLS keys and a temporary lab MAC. Use a single isolated
 device. Distribute the EFI notices with the private kit. Exclude the
-signing key, working directories and emulator image.
+private build directories and emulator image. The Compact package is unsigned.
 
 Verify the kit digest over a trusted channel before importing `rescue.pem`
 and `router.pem` as trusted sites in a disposable browser profile. Use an

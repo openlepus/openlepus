@@ -16,8 +16,6 @@ For a fresh installation, disconnect WAN and all other clients. Connect one trus
 
 For stronger verification, compare the SHA-256 fingerprint in the browser’s certificate details with the corresponding trusted serial output (3.3 V, 115200 8N1). Ignore case and colons. Stop on a mismatch.
 
-For a locally built Compact package, see [Verify a local build](showcase.md#verify-a-local-build).
-
 ## BPI-R3 installation and repair
 
 Use the 2 GB DDR4 board. Keep the original card and an offline backup. The following steps require a matched pair from the same build.
@@ -68,12 +66,12 @@ Use the 2 GiB board with the known-good SD boot configuration and U-Boot version
 
 **Uploading the application overwrites the only main application.** For installation, keep the HYDIZI HY-ZGCZ008 batch 27 plug attended and unloaded. Keep management access on a trusted private network. Check every hardware, partition, Safeboot and Wi-Fi requirement in the release. Keep a private settings backup and a compatible original application verified against a trusted digest offline. Verify browser recovery access before uploading. Stop if any check is uncertain.
 
-The [hardware recording](../assets/demo/hy-zgcz008.mp4) shows the dashboard beside a Linux terminal. In the commands, `$PLUG` is the plug’s management URL on the upstream network, including `http://` with no trailing slash. The `settings.dmp` backup contains settings only. Keep the original application for recovery. See the [recorded hardware results](../platform/rtos/trial.md#recorded-v001-hardware-run).
+The [hardware recording](../assets/demo/hy-zgcz008.mp4) shows the dashboard beside a Linux terminal. In the commands, `$PLUG` is the plug’s management URL on the upstream network, including `http://` with no trailing slash. The `settings.dmp` backup contains settings only. Keep the original application for recovery.
 
-On the vendor upgrade page, upload `openlepus-v0.0.1-esp32c2-app0.bin`. Preserve Safeboot and the filesystem. After reboot, the [hotspot build](../platform/rtos/trial.md) runs two Wi-Fi roles together without a time limit.
+Enter Safeboot from the vendor upgrade page and upload `openlepus-v0.0.1-esp32c2-app0.bin`. Preserve Safeboot and the filesystem. After reboot, the released application runs two Wi-Fi roles together without a time limit.
 
 - The station (STA) uses saved credentials to join the upstream Wi-Fi network.
-- The access point (SoftAP) provides the `OpenLepus-Plug` hotspot for dashboard and Internet access. Setup AP requires a separate build.
+- The access point (SoftAP) shares the upstream connection and serves the dashboard. Check the hotspot name for your release. The recording shows `OpenLepus-Plug`, while RC2 uses `OpenLepus-Trial`.
 
 Join the hotspot with the upstream Wi-Fi password. Leave IPv4 and DNS on automatic. DHCP supplies the address, gateway and DNS server. The recording uses an `auto-dhcp` script for the isolated test client. Ordinary computers and phones do not need it.
 
@@ -81,4 +79,4 @@ Open `http://openlepus.plug/`. Expand **DHCP server** and **DNS service** to see
 
 To switch back, disconnect the load, open `http://openlepus.plug/recovery` and confirm **Restart into Safeboot**. Any client with management access can do this. In Safeboot, upload the saved original application without formatting storage. Check the version, settings, recovery access and output off before reconnecting a load.
 
-For a virtual installation, follow the separate [QEMU walkthrough](showcase.md).
+For a virtual installation, follow the separate [QEMU walkthrough](qemu.md).

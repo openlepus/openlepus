@@ -1,12 +1,14 @@
 # Firmware and recovery
 
-The hardware pilot starts with new boards and fresh media. These experiments exercise installation, signed A/B updates and recovery on disposable QEMU ARM64 `virt` disks with 512-byte sectors. Keep every guest isolated. Pre-boot HTTP runs on a restricted recovery network. Virtual-machine results do not qualify physical hardware or recovery after loss of an entire boot medium.
+For a BPI-R3, follow [installation and recovery](getting-started.md) or [run the release in QEMU](qemu.md). The [Compact A/B installer](bpi-r3-hardware.md#factory-identity-on-fresh-compact-media) uses unsigned packages. It checks the target and payload integrity. Verify the download against a trusted release record before use.
+
+The separate ARM64 `virt` experiments below exercise installation, signed A/B updates and recovery on disposable QEMU disks with 512-byte sectors. Keep every guest isolated. Pre-boot HTTP runs on a restricted recovery network. Virtual-machine results do not qualify physical hardware or recovery after loss of an entire boot medium.
 
 On writable Web Rescue builds, check the target and version before confirming a disk write and restart. The browser sends `X-OpenLepus-Confirm: write-and-restart` on `/install` and `/repair`. This signals intent only. Any client on the recovery link can send it, so keep the link isolated. These virtual profiles verify the signed manifest and check each block before writing it. Read-only builds reject both operations.
 
 ## Choose a boot path
 
-The [internal wired TF profile](tf-qualification.md) boots a fixed payload. Its recovery path uses a spare TF card. The following profiles apply to virtual disks only.
+On [factory TF media](tf-qualification.md), Web Rescue writes an upgrade or repair to the inactive slot. If the trial fails, the next boot selects the last confirmed system or returns to Rescue when none exists. A spare card covers loss of the boot medium. The following profiles apply to virtual disks only.
 
 | Path | System disk | Recovery |
 | --- | --- | --- |

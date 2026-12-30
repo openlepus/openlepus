@@ -4,7 +4,7 @@
 
 **内部实机验收。** 使用同一候选版本的 Web Rescue 镜像和 Linux 安装包。按[首次使用指南](getting-started_zh_CN.md)核对来源并安装，按[发布检查表](first-release.md)记录结果。RC1 的 Live FIT 只在内存中运行，切勿写入 TF 卡。
 
-先在虚拟机里体验安装，请使用[QEMU 操作手册](showcase_zh_CN.md)。演示使用单独配对的镜像和证书，通过 mDNS 从 `rescue.local` 切换至 `router.local`。
+体验发布包请按 [QEMU 指南](qemu_zh_CN.md)使用本机回环端口转发。[源码实验](showcase_zh_CN.md)使用单独配置的虚拟磁盘和隔离网络上的 mDNS。两种方式都无法替代真机验收。
 
 > [!WARNING]
 > 管理页面无需登录，任何能访问页面的人都能管理路由器。Linux 启动后，四个 RJ45 LAN 口都能访问管理页面。请使用隔离的可信局域网。初始化后的卡内含设备私钥，请妥善保管。

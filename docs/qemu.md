@@ -9,7 +9,7 @@ Choose either guest on Linux x86-64. They run independently. Use only loopback p
 
 ## BPI-R3
 
-Use two terminals, Bash, curl, OpenSSL, GNU coreutils, gzip and tar. Browser installation also needs Chromium and a third terminal. The VM needs 2 GiB of RAM and free loopback ports 19443 and 20443.
+Use two terminals, Bash, curl, OpenSSL, GNU coreutils, gzip and tar. Check the [emulator runtime dependencies](testing.md#install-the-bpi-r3-emulator) for your distribution. Browser installation also needs Chromium and a third terminal. The VM needs 2 GiB of RAM and free loopback ports 19443 and 20443.
 
 Use these three releases together.
 
@@ -17,7 +17,7 @@ Use these three releases together.
 - [QEMU Rescue EFI](https://github.com/openlepus/emulator/releases/tag/qemu-v0.0.1-rc.2) — the virtual board uses a different source of randomness for first-boot identity. The physical EFI reports board entropy unavailable in QEMU.
 - [OpenLepus Emulator v0.3.0](https://github.com/openlepus/emulator/releases/tag/v0.3.0) — includes the mt7986-router machine missing from standard QEMU.
 
-> Never write the virtual EFI or disk to hardware. Use a fresh private directory. Keep the disk private after boot. The dashboard has no login. Use the restricted loopback forwards below only on a trusted computer.
+> Use the [original Rescue image](getting-started.md#bpi-r3-installation-and-repair) for a physical BPI-R3. The commands below replace the boot component with `rescue-qemu.efi`, making the resulting `sd.img` specific to QEMU. Use a fresh private directory. Keep the disk private after boot. The dashboard has no login. Use the restricted loopback forwards below only on a trusted computer.
 
 ### 1. Prepare the virtual disk
 
@@ -120,13 +120,13 @@ Open the [Linux dashboard](https://router.local/) in the same Chromium window. C
 curl -qfsS --noproxy '*' --cacert router.pem --connect-to router.local:443:127.0.0.1:20443 -o /dev/null -w '%{http_code}\n' https://router.local/
 ```
 
-Stop QEMU in A with Ctrl+C. For DHCP and mDNS, use the [isolated source-build lab](showcase.md).
+Stop QEMU in A with Ctrl+C.
 
 ## ESP32-C3
 
 Use [Espressif QEMU 9.2.2](https://github.com/espressif/qemu/releases/tag/esp-develop-9.2.2-20261109) and the [plug guest](https://github.com/openlepus/emulator/releases/tag/plug-qemu-v0.0.1). You need Bash, curl, GNU coreutils, tar, xz, gzip and a free local port 18184. Run these commands in a fresh terminal to download, verify and boot the guest. Stop on any error.
 
-**For emulation only.** This ESP32-C3 image uses OpenETH for the SETUP dashboard. Never flash it to hardware. The relay is simulated. The guest cannot test ESP32-C2 Wi-Fi, Internet forwarding or line voltage.
+**For emulation only.** This ESP32-C3 image uses OpenETH for the SETUP dashboard. Use the [ESP32-C2 application](getting-started.md#experimental-esp32-c2-plug) for the physical plug. The relay is simulated. The guest cannot test ESP32-C2 Wi-Fi, Internet forwarding or line voltage.
 
 ```sh
 set -eu

@@ -98,7 +98,7 @@ build_dir=$(moon run tools/build.mbtx -- root)
 
 ### Boot from a virtual microSD card
 
-For a browser installation from UEFI to the router dashboard using DHCPv4, mDNS and HTTPS, follow the [QEMU walkthrough](showcase.md).
+For an installation using release assets, follow the [QEMU guide](qemu.md). To test UEFI, DHCPv4, mDNS and HTTPS on an isolated link, use the [source-based lab](showcase.md).
 
 Install the Linux and browser prerequisites above, `gdisk`, `gzip`, `u-boot-tools` and the device tree compiler with `fdtoverlay`, `fdtget` and `fdtput`. Use a private build directory. Keep `OPENLEPUS_SERVICES`, `OPENLEPUS_EFI` and `OPENLEPUS_DIRECT_EFI` unset.
 

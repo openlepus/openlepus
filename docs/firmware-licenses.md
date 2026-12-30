@@ -14,7 +14,7 @@ The EFI linker uses `/nodefaultlib` and links selected ARM64 COFF objects, the f
 | lwIP | `77dcd25a72509eb83f72b033d219b1d40cd8eb95` | Ethernet, IPv4, ARP, TCP and timers; optional UDP services; absent from the offline fixture | BSD-3-Clause; `lwIP.COPYING`, compiled C files and public header notices in `lwIP-source-notices` |
 | justjavac/http_parser | `0.1.0` | Web profiles only | MIT for original changes and Apache-2.0 for adapted uWebSockets work; `HTTP-Parser.LICENSE`, `HTTP-Parser.LICENSE-APACHE` and unmodified `HTTP-Parser.NOTICE` |
 | Mbed TLS | Official `3.6.6` release archive | Unmodified SHA-256 for direct boot and writable profiles, plus the [server subset](../tools/firmware.mbtx) for optional HTTPS Rescue | Select Apache-2.0 from `Apache-2.0 OR GPL-2.0-or-later`; retain full upstream `Mbed-TLS.LICENSE` |
-| proton_rsa and proton_pki | Publisher archives `0.11.5` | Signature verification and public-key decoding in writable profiles only | Apache-2.0; retain the pinned `Proton-RSA.moon.mod`, `Proton-PKI.moon.mod` declarations and `Apache-2.0.txt` |
+| proton_rsa and proton_pki | Publisher archives `0.11.5` | Signature verification and public-key decoding for signed virtual profiles. Compact packages are unsigned. | Apache-2.0; retain the pinned `Proton-RSA.moon.mod`, `Proton-PKI.moon.mod` declarations and `Apache-2.0.txt` |
 
 Archive digests and URLs are fixed in [the build tool](../tools/firmware.mbtx); SDK digests are fixed in [the setup action](../.github/actions/setup-moonbit/action.yml). Downloads and cache hits are verified before extraction. The Mbed TLS release archive has SHA-256 `8fb65fae8dcae5840f793c0a334860a411f884cc537ea290ce1c52bb64ca007a`, matching the [publisher checksum](https://github.com/Mbed-TLS/mbedtls/releases/download/mbedtls-3.6.6/mbedtls-3.6.6-sha256sum.txt). The upstream [license](https://github.com/Mbed-TLS/mbedtls/blob/mbedtls-3.6.6/LICENSE) explicitly allows the Apache-2.0 choice. Retaining an upstream alternative-license text does not select its GPL option.
 
@@ -54,7 +54,7 @@ sources and changes separately for any other layout or boot-stage build.
 
 For [Compact SD](bpi-r3-hardware.md#compact-sd), match both
 [stage digests](../platform/boards/bpi-r3/compact.sha256) and retain the
-[firmware notices and object inventory](https://github.com/openlepus/openlepus-firmware/blob/f1c39444f6e0e026765fed5db2fd65436752f282/boards/bpi-r3/NOTICE.md).
+[firmware notices and object inventory](https://github.com/openlepus/openlepus-firmware/blob/cc05c447fa2e99c880e3dd4d8c5713569c5cae03/boards/bpi-r3/NOTICE.md).
 Follow OpenWrt's BSD-3-Clause package declaration for the pinned MediaTek
 TF-A tree, including the four identified precompiled inputs. No separate
 object-specific statement was located. Revisit this determination if

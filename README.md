@@ -13,116 +13,137 @@
 
 # OpenLepus
 
-OpenLepus is the open-source project behind **OpenLepus Router**, a home router operating system written in MoonBit. Connect over Ethernet to manage the router from a local Web dashboard, even without Internet access or a synchronized clock.
+**One networking core. From firmware to the Web.**
 
-See [GitHub Releases](https://github.com/openlepus/openlepus/releases) for available downloads. The BPI-R3 uses a Web Rescue image and a matching Linux installation package. The ESP32-C2 plug uses a separate app0 file.
+OpenLepus is an open-source project that uses MoonBit from network services to the browser interface. Its home router operating system, **OpenLepus Router**, supports installation and repair before Linux boots. Connect directly to a BPI-R3 over Ethernet to use Web Rescue in your browser, even without Internet access.
 
-[First use and recovery](docs/getting-started.md) · [Platforms and limits](docs/platforms.md) · [Release checks](docs/first-release.md)
+⚡ **Just because we can · Turning a smart plug into a router**
+
+We ran the router’s DHCP and DNS logic on an ESP32-C2 smart plug with just 272 KB of SRAM. The plug joined an upstream Wi-Fi network while hosting its own hotspot. A computer connected to the hotspot received its network settings automatically and accessed the Internet through the plug.
+
+The experiment demonstrates how portable the networking core is. **We don’t recommend using a smart plug as an everyday router.** [Watch the hardware demo (2:13)](#turning-a-smart-plug-into-a-router)
+
+> [!NOTE]
+> **v0.0.1 is a proof of concept.** We’ve tested basic installation, connectivity and management on the hardware below. Long-term production use remains untested. Try it on spare hardware or in an emulator.
+
+[↓ Download releases](https://github.com/openlepus/openlepus/releases) · [▶ Watch the demos](#how-to-use-openlepus) · [→ First use and recovery](docs/getting-started.md)
+
+## OpenLepus architecture
+
+The Linux router, pre-boot Web Rescue and the FreeRTOS application share networking code written in MoonBit. Protocols process packets and timer events. Platform adapters handle I/O. The MoonBit JS dashboard shares data models and validation rules with the device.
+
+![The router, Web Rescue and IoT smart plug run their own network services and share a portable MoonBit core.](docs/diagrams/architecture-en.svg)
+
+Linux runs each network service in its own process. Web Rescue runs only in UEFI or U-Boot recovery mode. Like the FreeRTOS application, it schedules work in an event loop. [Explore the architecture](docs/architecture.md)
+
+## Tested hardware
+
+The last row lists the features tested on each device. Other models, batches and hardware revisions remain untested.
+
+| Component | [Banana Pi BPI-R3](https://docs.banana-pi.org/en/BPI-R3/BananaPi_BPI-R3) router board | [HYDIZI HY-ZGCZ008](https://item.taobao.com/item.htm?id=788172919569) metering smart plug (batch 27) |
+| --- | --- | --- |
+| Photo | ![Banana Pi BPI-R3 router board](assets/hardware/bpi-r3.webp) | ![HYDIZI HY-ZGCZ008 smart plug](assets/hardware/hy-zgcz008.webp) |
+| SoC | MediaTek MT7986 (Filogic 830), four Arm Cortex-A53 cores up to 2 GHz | Espressif [ESP32-C2](https://documentation.espressif.com/esp8684_datasheet_en.pdf) rev. 2.0, single 32-bit RISC-V core at 120 MHz, 26 MHz crystal |
+| Memory | 2 GB DDR4 | 272 KB SRAM including 16 KB for cache |
+| Storage | 8GB eMMC, 128 MB SPI NAND, microSD slot | 4 MiB flash, reported flash ID `1640C8` |
+| Networking and peripherals | MT7531A switch, five Gigabit Ethernet ports, two 2.5 GbE SFP ports, dual-band Wi-Fi 6 | 2.4 GHz Wi-Fi, relay on GPIO6, BL0942 power meter on UART1 |
+| Tested features | Linux booted from microSD with one wired WAN port and four bridged LAN ports | Wi-Fi station, Internet sharing over Wi-Fi, power control and metering |
+
+## How to use OpenLepus
+
+[🔌 Hardware demos](#hardware-demos) · [💻 QEMU demos](#qemu-demos) · [Installing on hardware](#installing-on-hardware)
+
+### Hardware demos
+
+Download the [OpenLepus release assets](https://github.com/openlepus/openlepus/releases) and [verify the files](docs/getting-started.md). Filenames and the hotspot name may differ from the recordings. Check the card’s device path before writing.
+
+#### Boot the BPI-R3 from microSD and install Linux
+
+3:21 · [Install and recover](docs/getting-started.md#bpi-r3-installation-and-repair) · [MP4](assets/demo/bpi-r3.mp4)
+
+<table><tr><td width="640">
+
+https://github.com/user-attachments/assets/67e74099-fc1c-42b1-b03d-717cdad0fb93
+
+</td></tr></table>
+
+The recording shortens the write and readback waits. [Web Rescue screenshot](assets/demo/bpi-r3-rescue.png) · [Mobile dashboard](assets/demo/bpi-r3-en.png)
+
+#### Turning a smart plug into a router
+
+2:13 · ESP32-C2 hardware · Wi-Fi sharing and voltage chart · [Flash and recover](docs/getting-started.md#experimental-esp32-c2-plug) · [MP4](assets/demo/hy-zgcz008.mp4)
+
+<table><tr><td width="640">
+
+https://github.com/user-attachments/assets/61373853-1943-4a81-abc4-431b810fc1fc
+
+</td></tr></table>
+
+### QEMU demos
+
+No hardware required. Follow the [QEMU guide](docs/qemu.md) to download the matching [emulator releases](https://github.com/openlepus/emulator/releases) on x86-64 Linux. Start either guest and open its dashboard in a local browser.
+
+#### Install Linux on a virtual router with Web Rescue
+
+2:19 · [Download and run](docs/qemu.md#bpi-r3) · [MP4](assets/demo/qemu-router.mp4)
+
+<table><tr><td width="640">
+
+https://github.com/user-attachments/assets/3ead4527-2b4b-47cd-99e6-a455da617c34
+
+</td></tr></table>
+
+#### Control the virtual plug’s relay in a browser
+
+0:45 · [Run the ESP32-C3 guest](docs/qemu.md#esp32-c3) · [MP4](assets/demo/qemu-plug.mp4)
+
+<table><tr><td width="640">
+
+https://github.com/user-attachments/assets/2265beca-054b-4bdc-98f2-6d82d74a0fce
+
+</td></tr></table>
+
+### Installing on hardware
 
 > [!WARNING]
-> Physical tests cover only the BPI-R3 (2 GB DDR4) and HYDIZI HY-ZGCZ008 smart plug (batch 27) described below. We have not tested other hardware. Check the model, revision and storage layout before writing. Back up the original firmware and settings offline and verify the [recovery procedure](docs/getting-started.md). Keep the original TF card intact and use a spare. Installing the plug application overwrites the previous firmware. The new build has no time limit. Keep the original application for optional recovery. Published RC1 still enters Safeboot after five minutes.
+> Check the model, revision and storage layout before writing. Back up the original firmware and settings offline and verify the [recovery procedure](docs/getting-started.md). Writing the image erases the selected card. Keep the original TF card intact and use a spare. Installing the ESP32-C2 application replaces the original application. Keep the outlet unloaded and attended during installation.
 >
-> The wired target has no Web login. Anyone who can reach the dashboard can administer the router. Connect one trusted computer directly and unplug the WAN during setup.
+> The wired dashboard has no login. Disconnect the WAN and other network cables, then connect one trusted computer directly over Ethernet.
 
-## Try QEMU without hardware
-
-Download either guest on an x86-64 Linux computer, start it with the linked commands and open the dashboard in a local browser. No build or SD card is required.
-
-| BPI-R3 router emulator | ESP32-C3 plug emulator |
-| --- | --- |
-| [![Virtual router in Chromium beside the QEMU console](assets/demo/qemu-router.gif)](assets/demo/qemu-router.mp4) | [![Simulated plug switch and GPIO changes in QEMU](assets/demo/qemu-plug.gif)](assets/demo/qemu-plug.mp4) |
-| [Download and run](docs/qemu.md#bpi-r3) · [▶ Watch (2:19)](assets/demo/qemu-router.mp4) | [Download and run](docs/qemu.md#esp32-c3) · [▶ Watch (0:45)](assets/demo/qemu-plug.mp4) |
-| Use the guide’s Chromium command to visit Web Rescue, install Linux and open the dashboard. | Visit `http://127.0.0.1:18184/` to operate the mock relay. Wi-Fi, Internet sharing and voltage readings require hardware. |
-
-## Install on a BPI-R3
-
-Local builds passed installation on 256MB, 8GB and 32GB cards. We tested interrupted upgrades and rollback on 256MB and 32GB.
+The BPI-R3 and QEMU use the same release image and matching Linux package. Write the unmodified, decompressed Rescue image to the physical card. Only QEMU uses the modified `sd.img` with the replacement boot component.
 
 1. [Verify the downloads](docs/getting-started.md), write the decompressed Rescue image to a spare TF card and [set SW1 for TF boot](docs/getting-started.md#bpi-r3-installation-and-repair) before powering on. See the [first-visit warning](docs/getting-started.md#first-visit) before continuing.
 2. Open [Web Rescue](https://rescue.local). Select the matching unsigned package from a trusted source and check the BPI-R3 SD target and version. Check the box to confirm the disk write, then select **Install and restart**.
 3. Follow the write and verification progress. Keep the cable connected while the computer renews its lease. Open the [router dashboard](https://router.local) and expect a separate certificate warning.
 
-Both `.local` names resolve via mDNS on the wired LAN. Rescue assigns the client an address over DHCPv4 and serves the installer over HTTPS. Linux advertises `router.local` and also provides ordinary DNS.
+## Known issues and limitations
 
-[Compact SD layout and recovery](docs/bpi-r3-hardware.md#compact-sd)
+**BPI-R3 interfaces and storage.** We tested wired Ethernet only. Onboard Wi-Fi and SFP remain untested. Installation tests used 256MB, 8GB and 32GB cards. Tests on the 256MB and 32GB cards also covered interrupted upgrades and rollback. [Compare platform capabilities](docs/platforms.md)
 
-## Hardware demos
-
-### BPI-R3 router
-
-Write a 256MB TF card on Linux, follow U-Boot into UEFI Web Rescue on the serial console, then install Linux in the browser and switch languages and themes. The recording shortens the write and readback waits. Use your own filenames and device path.
-
-[![BPI-R3 dashboard switching languages and themes beside the Linux serial console](assets/demo/bpi-r3.gif)](assets/demo/bpi-r3.mp4)
-
-[▶ Watch the full video (3:21, MP4)](assets/demo/bpi-r3.mp4) · [Web Rescue screenshot](assets/demo/bpi-r3-rescue.png) · [Mobile dashboard](assets/demo/bpi-r3-en.png)
-
-### HYDIZI smart plug
-
-Back up settings on a batch 27 HY-ZGCZ008, install v0.0.1 and connect a computer to `OpenLepus-Plug`. The plug supplies the address and DNS settings automatically. Watch the client download from the Tsinghua mirror and see the line voltage chart with the outlet unloaded.
-
-[![Live plug voltage chart beside a Linux terminal showing DNS queries and download rates](assets/demo/hy-zgcz008.gif)](assets/demo/hy-zgcz008.mp4)
-
-[▶ Watch the full video (2:13, MP4)](assets/demo/hy-zgcz008.mp4) · [Preflight and recovery](docs/getting-started.md#experimental-esp32-c2-plug) · [Measured results](platform/rtos/trial.md#recorded-v001-hardware-run)
-
-## Architecture
-
-The Linux router runs network services in separate processes. Web Rescue and the [ESP32-C2 smart plug](platform/rtos/) each run their services in an event loop. Web Rescue runs only in UEFI or U-Boot recovery mode.
-
-![The router, Web Rescue and IoT smart plug run their own network services and share a portable MoonBit core.](docs/diagrams/architecture-en.svg)
-
-## Tested hardware
-
-| Component | [Banana Pi BPI-R3](https://docs.banana-pi.org/en/BPI-R3/BananaPi_BPI-R3) router board | [HYDIZI HY-ZGCZ008](https://shop584181904.taobao.com/) metering smart plug (batch 27) |
-| --- | --- | --- |
-| Photo | ![Banana Pi BPI-R3 router board](assets/hardware/bpi-r3.webp) | ![HYDIZI HY-ZGCZ008 smart plug](assets/hardware/hy-zgcz008.webp) |
-| SoC | MediaTek MT7986 (Filogic 830), four Arm Cortex-A53 cores up to 2 GHz | Espressif [ESP32-C2](https://documentation.espressif.com/esp8684_datasheet_en.pdf) rev. 2.0, single 32-bit RISC-V core at 120 MHz, 26 MHz crystal |
-| Memory | 2 GB DDR4 | 272 KB SRAM including 16 KB for cache |
-| Storage | 8 GB eMMC, 128 MB SPI NAND, microSD slot | 4 MiB flash, reported flash ID `1640C8` |
-| Networking and peripherals | MT7531A switch, five Gigabit Ethernet ports, two 2.5 GbE SFP ports, dual-band Wi-Fi 6 | 2.4 GHz Wi-Fi, relay on GPIO6, BL0942 power meter on UART1 |
-| OpenLepus hardware tests | Linux booted from microSD with one wired WAN port and four bridged LAN ports | ESP-IDF v5.5.5 / FreeRTOS with Wi-Fi station, setup AP, simultaneous AP and station, power control and metering |
-
-The hardware specifications include onboard Wi-Fi and SFP, which the [wired BPI-R3 tests](docs/bpi-r3-hardware.md) did not exercise.
-
-The HYDIZI link opens the manufacturer’s Taobao shop listed in the [device directory](https://templates.blakadder.com/HYDIZI_HY-ZGCZ008.html). Check the batch and metering hardware on the unit.
-
-The plug shipped with a custom Chinese build of Tasmota 15.5.0. We later flashed a custom Tasmota 16.1.0 build with a flash fast-read fix. The [OpenLepus trials](platform/rtos/trial.md) kept the 832 KiB Safeboot recovery partition and ran in the 2,880 KiB application slot. The filesystem occupies another 320 KiB. We restored the saved firmware after testing and verified it against the backups.
-
-Sans-I/O protocols process packets, events and time. Platform adapters handle I/O. In setup mode, the FreeRTOS plug uses the same DHCPv4 and DNS rules as the router.
-
-[Explore the architecture](docs/architecture.md) · [Compare platform capabilities](docs/platforms.md)
-
-## Known issues
+**Emulation limits.** The ESP32-C3 plug emulator lets you switch a simulated relay. It cannot verify Wi-Fi, Internet sharing or voltage readings on physical ESP32-C2 hardware.
 
 **Large TF cards.** Linux may warn about the backup GPT position. Leave it in place. Moving it to the end of the card prevents Rescue from recognizing the layout. Extra space stays unallocated.
 
-**BPI-R3 TF boot.** On one new 32 GB card, U-Boot intermittently failed to read the environment or FIT before Linux started. Compact firmware RC2 limits U-Boot SD reads to 25 MHz. The same card [passed repeated boot tests](https://github.com/openlepus/openlepus/issues/328#issuecomment-8212200311). The cause remains unconfirmed. Power off before switching to a known-good spare.
+**BPI-R3 TF boot.** On one new 32GB card, U-Boot intermittently failed to read the environment or FIT before Linux started. The updated Compact firmware limits U-Boot SD reads to 25 MHz. The same card [passed repeated boot tests](https://github.com/openlepus/openlepus/issues/328#issuecomment-8212200311). The cause remains unconfirmed. Power off before switching to a known-good spare.
 
 ## Q & A
 
-### Why build DHCP, DNS, mDNS and HTTP services?
+### How do services save memory while running in separate processes?
 
-Web Rescue must answer HTTP requests before Linux starts, but many existing servers depend on operating system features that firmware lacks. OpenLepus separates protocol logic from I/O. This lets [UEFI and U-Boot](docs/architecture.md#web-rescue) share a recovery application and lets the Linux router and FreeRTOS plug share DHCP and DNS rules. OpenLepus still uses existing libraries such as lwIP for transport.
+DHCP, DNS and HTTP each run in their own process but share [one multi-call binary](docs/architecture.md#linux-processes). The image stores one copy of the MoonBit runtime and common libraries, and Linux can share read-only code pages across processes.
 
-### Why keep DHCP in Web Rescue when mDNS is available?
+### How can a router and a smart plug share networking code?
 
-mDNS tells the computer which address belongs to `rescue.local`. The computer also needs an address of its own. [UEFI Web Rescue](docs/architecture.md#web-rescue) offers a short DHCP lease so a directly connected computer can use IPv4 even if it never configures a link-local address.
+The [protocol core](docs/architecture.md#portable-core) decides how to assign addresses and answer queries. Platform adapters send and receive packets. A fix to a shared DHCP or DNS rule benefits both Linux and FreeRTOS.
 
-### Why do Linux services share a multi-call binary?
+### How can I open the recovery page before Linux boots?
 
-Statically linking each service separately puts a copy of the MoonBit runtime and common libraries in every executable. A [multi-call binary](docs/architecture.md#linux-processes) lets several command names point to one executable. Each service runs in its own process, and Linux can share the read-only code pages.
+When the BPI-R3 boots into [Web Rescue](docs/architecture.md#web-rescue) from microSD, the firmware assigns your computer an address via DHCP and advertises `rescue.local` over mDNS. A direct Ethernet connection is enough, even without Internet access or a manually configured IP address.
 
-In an [early ARM64 QEMU experiment](https://github.com/openlepus/openlepus/pull/511), four services (including two test workers) shared one executable and the system’s first process (PID 1) ran separately. Across ten boots per layout, median total proportional set size (PSS) for the five processes fell from **3,804 to 2,588 KiB (32%)**. PSS divides the cost of each shared page among the processes using it.
+### Does closing the browser stop network settings from rolling back?
 
-### Why group functions in the multi-call binary?
+No. The [router](docs/architecture.md#application-services) controls the timer and rollback. If the trial expires without confirmation, the router restores the last confirmed settings even if the dashboard has disconnected.
 
-Linux loads code in fixed-size blocks called pages. If three small functions needed at startup sit on three different pages, Linux may need to load all three pages even if the functions would fit on one. [Release builds](docs/development.md#choosing-a-build-tool) trace a QEMU boot and place those functions together to reduce reads. [BPI-R3 U-Boot](docs/bpi-r3-hardware.md#compact-sd) still reads the entire compressed root filesystem for verification before Linux starts.
-
-## Development
-
-Try the [read-only dashboard](docs/development.md#read-only-demo) on Linux or [test the router in QEMU](docs/testing.md). The dashboard needs JavaScript modules.
-
-[Contributing](CONTRIBUTING.md) · [Open issues](https://github.com/openlepus/openlepus/issues)
-
-## License
+---
 
 Code and documentation use [Apache 2.0](LICENSE) unless otherwise noted. See the [third-party firmware notices](docs/firmware-licenses.md) for image components.

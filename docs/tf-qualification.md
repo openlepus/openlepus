@@ -4,7 +4,7 @@ English · [简体中文](tf-qualification_zh_CN.md)
 
 **Internal hardware qualification.** Use the Web Rescue image and Linux package from one candidate. Follow [first use](getting-started.md) to verify and install them and record results against the [release checklist](first-release.md). RC1 Live runs in RAM. Never write its FIT to a card.
 
-To try the installation in a VM, follow the [QEMU walkthrough](showcase.md). It uses a separate personalized image and certificates. Both `rescue.local` and `router.local` resolve over mDNS.
+To try the published files, use the [QEMU release guide](qemu.md) with loopback forwarding. The [source-based lab](showcase.md) uses a personalized disk and mDNS on an isolated link. Neither replaces hardware qualification.
 
 > [!WARNING]
 > Anyone who can reach the dashboard can administer the router without signing in. All four RJ45 LAN ports share this access under Linux. Use an isolated, trusted LAN. Keep initialized cards private. They contain the device key.
