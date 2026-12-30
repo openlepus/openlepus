@@ -13,116 +13,137 @@
 
 # OpenLepus
 
-OpenLepus 是一个开源项目。我们用 MoonBit 开发了家用路由器操作系统 **OpenLepus Router**。通过网线连接设备，就能在本地 Web 界面管理路由器。首次访问无需联网或同步时钟。
+**一套网络核心，从固件到 Web。**
 
-在 [GitHub Releases](https://github.com/openlepus/openlepus/releases) 查看可下载的文件。BPI-R3 需要 Web Rescue 镜像和配套 Linux 安装包。ESP32-C2 插座使用单独的 app0 固件。
+OpenLepus 是一个使用 MoonBit 全栈开发的开源项目。它的家用路由器操作系统 **OpenLepus Router** 支持在 Linux 启动前通过浏览器安装和修复系统。用网线直连 BPI-R3 即可访问 Web Rescue，无需连接互联网。
 
-[首次使用与恢复](docs/getting-started_zh_CN.md) · [平台与限制](docs/platforms.md) · [发布验收](docs/first-release.md)
+⚡ **无用之用 · 把智能插座刷成路由器**
 
-> [!WARNING]
-> 仅在下文列出的 BPI-R3（2 GB DDR4）和 HYDIZI HY-ZGCZ008 智能插座（第 27 批）上做过真机测试，其他硬件尚未实测。写入前请核对型号、硬件版本和存储布局，离线备份原固件和配置，并确认能按[恢复指南](docs/getting-started_zh_CN.md)恢复。请保留原 TF 卡，用备用卡测试。安装插座应用会覆盖原主应用。新构建无使用时限，请保留原应用以便按需恢复。已发布的 RC1 仍会在五分钟后进入 Safeboot。
->
-> 有线版管理界面无需登录，任何能访问页面的人都能管理路由器。安装时请拔掉 WAN，只用网线直连一台可信电脑。
+我们让一只仅有 272 KB SRAM 的 ESP32-C2 智能插座运行了与路由器相同的 DHCP 和 DNS 核心逻辑。插座一边连接上游 Wi-Fi，一边提供热点。电脑连上热点后，就能自动获取网络配置并通过插座访问互联网。
 
-## 没有设备？用 QEMU 体验
+这项实验展示了网络核心的可移植性。**仅作技术演示，不建议用插座替代日常路由器。** [观看真机录屏（2:13）](#把智能插座刷成路由器)
 
-在 Linux x86-64 电脑上下载虚拟机文件，按下方指南启动，再用本机浏览器访问。两台虚拟机可以单独运行，无需编译或写卡。
+> [!NOTE]
+> **v0.0.1 处于可行性验证阶段。** 目前只在下列硬件上验证了安装、联网和管理等基本流程，尚未经过长期生产环境验证。建议使用备用设备或模拟器体验。
 
-| BPI-R3 路由器模拟器 | ESP32-C3 插座模拟器 |
-| --- | --- |
-| [![浏览器中的虚拟路由器与 QEMU 串口](assets/demo/qemu-router.gif)](assets/demo/qemu-router.mp4) | [![插座模拟开关与 QEMU 输出的 GPIO 状态](assets/demo/qemu-plug.gif)](assets/demo/qemu-plug.mp4) |
-| [下载与启动命令](docs/qemu_zh_CN.md#bpi-r3) · [▶ 录屏（2 分 19 秒）](assets/demo/qemu-router.mp4) | [下载与启动命令](docs/qemu_zh_CN.md#esp32-c3) · [▶ 录屏（45 秒）](assets/demo/qemu-plug.mp4) |
-| 用指南中的 Chromium 命令打开 Web Rescue，安装 Linux，再访问管理页。 | 打开 `http://127.0.0.1:18184/` 操作模拟继电器。无法测试真机 Wi-Fi、上网转发或电压。 |
+[↓ 下载发布文件](https://github.com/openlepus/openlepus/releases) · [▶ 观看录屏](#如何使用) · [→ 首次使用与恢复](docs/getting-started_zh_CN.md)
 
-## 在 BPI-R3 上安装
+## OpenLepus 系统架构
 
-本地构建已在 256MB、8GB 和 32GB 卡上通过安装测试，其中 256MB 和 32GB 卡还通过了升级中断和回滚测试。
-
-1. [核对下载文件](docs/getting-started_zh_CN.md)，把解压后的 Rescue 镜像写入备用 TF 卡，断电后[设置 SW1 从 TF 卡启动](docs/getting-started_zh_CN.md#bpi-r3-安装与修复)。继续前请阅读[首次访问提示](docs/getting-started_zh_CN.md#首次访问)。
-2. 打开 [Web Rescue](https://rescue.local)，选择来源可信、与镜像配套的无签名安装包，核对 BPI-R3 SD 目标和版本。勾选写盘确认框，点击「安装并重启」。
-3. 在浏览器中查看写入和校验进度。保持网线连接，等待电脑更新租约。正式系统就绪后，打开[路由管理页面](https://router.local)，此时可能再次出现证书警告。
-
-两个 `.local` 名称都通过有线局域网内的 mDNS 解析。Rescue 用 DHCPv4 为电脑分配地址，通过 HTTPS 提供安装页面。正式系统接管后发布 `router.local`，并提供常规 DNS 服务。
-
-[Compact SD 布局与恢复流程](docs/bpi-r3-hardware.md#compact-sd)
-
-## 真机演示
-
-### BPI-R3 路由器
-
-从 Linux 写入 256MB TF 卡开始，跟随串口日志查看 U-Boot 如何启动 UEFI Web Rescue，再通过浏览器安装 Linux，切换界面语言和明暗主题。视频缩短了写卡和回读的等待时间。请按实际情况替换文件名和设备路径。
-
-[![BPI-R3 真机预览，左侧切换语言和主题，右侧串口显示 Linux 启动日志](assets/demo/bpi-r3.gif)](assets/demo/bpi-r3.mp4)
-
-[▶ 观看完整视频（3 分 21 秒，MP4）](assets/demo/bpi-r3.mp4) · [Web Rescue 截图](assets/demo/bpi-r3-rescue.png) · [手机界面](assets/demo/bpi-r3-zh-CN.png)
-
-### HYDIZI 智能插座
-
-在第 27 批 HY-ZGCZ008 上备份配置、刷入 v0.0.1，再用电脑连接 `OpenLepus-Plug`。插座自动分配地址和 DNS。视频展示了清华镜像站下载测速和空载时的电压曲线。
-
-[![插座真机预览，左侧显示电压曲线，右侧 Linux 终端显示 DNS 查询和下载速度](assets/demo/hy-zgcz008.gif)](assets/demo/hy-zgcz008.mp4)
-
-[▶ 观看完整视频（2 分 13 秒，MP4）](assets/demo/hy-zgcz008.mp4) · [刷写前检查与恢复](docs/getting-started_zh_CN.md#实验性-esp32-c2-插座) · [实测结果](platform/rtos/trial.md#recorded-v001-hardware-run)
-
-## 分层架构
-
-Linux 路由器用独立进程运行网络服务。Web Rescue 和 [ESP32-C2 智能插座](platform/rtos/)则各自在事件循环中运行网络服务。Web Rescue 仅在 UEFI 或 U-Boot 救援模式下运行。
+Linux 路由器、启动前的 Web Rescue 和 FreeRTOS 应用共用 MoonBit 网络协议代码。协议层处理报文和定时事件，平台适配层负责收发数据。浏览器界面使用 MoonBit JS，与设备端共用数据模型和校验规则。
 
 ![路由器、Web Rescue 和 IoT 智能插座各自运行网络服务，共用可移植的 MoonBit 核心。](docs/diagrams/architecture-zh-CN.svg)
 
-## 实测硬件
+Linux 为各项网络服务运行独立进程。Web Rescue 只在 UEFI 或 U-Boot 救援模式下运行，与 FreeRTOS 应用一样，使用事件循环调度服务。[架构详解](docs/architecture.md)
 
-| 项目 | [Banana Pi BPI-R3](https://docs.banana-pi.org/en/BPI-R3/BananaPi_BPI-R3) 路由器开发板 | [HYDIZI HY-ZGCZ008](https://shop584181904.taobao.com/) 计量智能插座（第 27 批） |
+## 已验证硬件
+
+下表区分硬件规格和实测功能。其他型号、批次及硬件版本尚未验证。
+
+| 项目 | [Banana Pi BPI-R3](https://docs.banana-pi.org/en/BPI-R3/BananaPi_BPI-R3) 路由器开发板 | [HYDIZI HY-ZGCZ008](https://item.taobao.com/item.htm?id=788172919569) 计量智能插座（第 27 批） |
 | --- | --- | --- |
 | 实物照片 | ![Banana Pi BPI-R3 路由器开发板](assets/hardware/bpi-r3.webp) | ![HYDIZI HY-ZGCZ008 计量智能插座](assets/hardware/hy-zgcz008.webp) |
 | 主控 | 联发科 MT7986（Filogic 830），四核 Arm Cortex-A53，最高 2 GHz | 乐鑫 [ESP32-C2](https://documentation.espressif.com/esp8684_datasheet_en.pdf) v2.0，单核 32 位 RISC-V，120 MHz，26 MHz 晶振 |
 | 内存 | 2 GB DDR4 | 272 KB SRAM，其中 16 KB 用作缓存 |
-| 存储 | 8 GB eMMC、128 MB SPI NAND、microSD 卡槽 | 4 MiB Flash，实机读出的 Flash ID 为 `1640C8` |
+| 存储 | 8GB eMMC、128 MB SPI NAND、microSD 卡槽 | 4 MiB Flash，实机读出的 Flash ID 为 `1640C8` |
 | 网络与外设 | MT7531A 交换芯片、5 个千兆网口、2 个 2.5 GbE SFP 接口、双频 Wi-Fi 6 | 2.4 GHz Wi-Fi、继电器（GPIO6）、BL0942 电量计量芯片（UART1） |
-| OpenLepus 真机测试 | 从 TF 卡启动 Linux，使用 1 个有线 WAN 口和 4 个桥接 LAN 口 | ESP-IDF v5.5.5 / FreeRTOS，测试了接入 Wi-Fi、配网热点、热点与上行并用、电源控制和用电计量 |
+| 实测功能 | 从 TF 卡启动 Linux，使用 1 个有线 WAN 口和 4 个桥接 LAN 口 | 接入 Wi-Fi、热点共享上网、电源控制和用电计量 |
 
-表中列出的是硬件规格。[BPI-R3 有线测试](docs/bpi-r3-hardware.md)未覆盖板载 Wi-Fi 和 SFP。
+## 如何使用
 
-HYDIZI 链接指向[设备资料页](https://templates.blakadder.com/HYDIZI_HY-ZGCZ008.html)列出的宏盈电子淘宝店。请以实物为准，核对批次和计量硬件。
+[🔌 真机演示](#真机演示) · [💻 QEMU 模拟器演示](#qemu-模拟器演示) · [真机安装注意事项](#真机安装注意事项)
 
-这只插座出厂预装 Tasmota 15.5.0 中文定制版，后来刷入了修复 Flash 快速读取问题的 Tasmota 16.1.0 定制版。[OpenLepus 真机试验](platform/rtos/trial.md)保留了 832 KiB 的 Safeboot 恢复分区，在 2,880 KiB 的应用分区中运行，另有 320 KiB 的文件系统。试验结束后已恢复并核对备份。
+### 真机演示
 
-Sans-I/O 协议处理报文、事件和时间，平台适配器负责 I/O。运行 FreeRTOS 的智能插座在配网模式下与路由器复用 DHCPv4 和 DNS 规则。
+从 [OpenLepus Releases](https://github.com/openlepus/openlepus/releases) 下载固件并[核对文件](docs/getting-started_zh_CN.md)。文件名和热点名可能与录屏不同。写卡前请核对本机设备路径。
 
-[了解架构](docs/architecture.md) · [比较平台能力](docs/platforms.md)
+#### 从 TF 卡启动 BPI-R3 并安装 Linux
 
-## 已知问题
+3:21 · [安装与修复](docs/getting-started_zh_CN.md#bpi-r3-安装与修复) · [MP4](assets/demo/bpi-r3.mp4)
+
+<table><tr><td width="640">
+
+https://github.com/user-attachments/assets/67e74099-fc1c-42b1-b03d-717cdad0fb93
+
+</td></tr></table>
+
+录屏缩短了写卡和回读的等待时间。[Web Rescue](assets/demo/bpi-r3-rescue.png) · [手机管理界面](assets/demo/bpi-r3-zh-CN.png)
+
+#### 把智能插座刷成路由器
+
+2:13 · ESP32-C2 真机 · 热点共享与电压曲线 · [刷写与恢复](docs/getting-started_zh_CN.md#实验性-esp32-c2-插座) · [MP4](assets/demo/hy-zgcz008.mp4)
+
+<table><tr><td width="640">
+
+https://github.com/user-attachments/assets/61373853-1943-4a81-abc4-431b810fc1fc
+
+</td></tr></table>
+
+### QEMU 模拟器演示
+
+没有设备也可以体验。在 x86-64 Linux 上按 [QEMU 指南](docs/qemu_zh_CN.md)下载配套的[模拟器发布包](https://github.com/openlepus/emulator/releases)，启动后用本机浏览器访问。
+
+#### 在虚拟路由器上通过 Web Rescue 安装 Linux
+
+2:19 · [下载与启动](docs/qemu_zh_CN.md#bpi-r3) · [MP4](assets/demo/qemu-router.mp4)
+
+<table><tr><td width="640">
+
+https://github.com/user-attachments/assets/3ead4527-2b4b-47cd-99e6-a455da617c34
+
+</td></tr></table>
+
+#### 在浏览器中控制虚拟插座的继电器
+
+0:45 · [运行 ESP32-C3 模拟器](docs/qemu_zh_CN.md#esp32-c3) · [MP4](assets/demo/qemu-plug.mp4)
+
+<table><tr><td width="640">
+
+https://github.com/user-attachments/assets/2265beca-054b-4bdc-98f2-6d82d74a0fce
+
+</td></tr></table>
+
+### 真机安装注意事项
+
+> [!WARNING]
+> 写入前先核对型号、硬件版本和存储布局，离线备份原固件和配置，确认能够[恢复设备](docs/getting-started_zh_CN.md)。写卡会清除所选卡上的数据。请保留原卡，使用备用 TF 卡。刷写 ESP32-C2 应用会覆盖原应用，请保持空载并在现场看护。
+>
+> 有线管理页面无需登录。安装时拔掉 WAN 和其他网线，只用网线直连一台可信电脑。
+
+BPI-R3 真机和 QEMU 共用同一版本的 Rescue 原始镜像和 Linux 安装包。真机写卡使用解压后的原始镜像。替换过启动组件的 `sd.img` 仅供 QEMU 使用。
+
+1. [核对下载文件](docs/getting-started_zh_CN.md)，把解压后的 Rescue 镜像写入备用 TF 卡，断电后[设置 SW1 从 TF 卡启动](docs/getting-started_zh_CN.md#bpi-r3-安装与修复)。继续前请阅读[首次访问提示](docs/getting-started_zh_CN.md#首次访问)。
+2. 打开 [Web Rescue](https://rescue.local)，选择来源可信、与镜像配套的无签名安装包，核对 BPI-R3 SD 目标和版本。勾选写盘确认框，点击「安装并重启」。
+3. 在浏览器中查看写入和校验进度。保持网线连接，等待电脑更新租约。Linux 启动后，打开[路由管理页面](https://router.local)，此时可能再次出现证书警告。
+
+## 已知问题与限制
+
+**BPI-R3 网络接口与存储。** 仅验证了有线以太网，板载 Wi-Fi 和 SFP 尚未测试。安装测试使用了 256MB、8GB 和 32GB 的 TF 卡，其中 256MB 和 32GB 卡还做过升级中断和回滚测试。[查看各平台支持范围](docs/platforms.md)
+
+**插座模拟器。** ESP32-C3 虚拟机支持管理页面和模拟继电器。Wi-Fi、网络转发和电压计量仍需在 ESP32-C2 真机上验证。
 
 **大容量 TF 卡。** Linux 可能提示备份 GPT 的位置异常。请保留原位置，移到卡尾会导致 Rescue 无法识别分区布局。剩余空间暂不分配。
 
-**BPI-R3 从 TF 卡启动。** 在一张新买的 32GB 卡上，U-Boot 偶尔会在 Linux 启动前读不到环境变量或 FIT 镜像。Compact 启动固件 RC2 将 U-Boot 读卡频率限制在 25 MHz 以内，同一张卡随后[通过了多次启动测试](https://github.com/openlepus/openlepus/issues/328#issuecomment-8212200311)。根因仍未确认。如需换用已验证的备用卡，请先断电。
+**BPI-R3 从 TF 卡启动。** 在一张新买的 32GB 卡上，U-Boot 偶尔会在 Linux 启动前读不到环境变量或 FIT 镜像。更新后的 Compact 启动固件将 U-Boot 读卡频率限制在 25 MHz 以内，同一张卡随后[通过了多次启动测试](https://github.com/openlepus/openlepus/issues/328#issuecomment-8212200311)。根因仍未确认。如需换用已验证的备用卡，请先断电。
 
 ## Q & A
 
-### 已有成熟的 DHCP、DNS、mDNS 和 HTTP 服务，为什么还要自己开发？
+### 如何减少内存占用，又让服务独立运行？
 
-Linux 启动前，Web Rescue 就要响应 HTTP 请求，而许多现成服务依赖的套接字、文件和进程接口在固件中并不齐全。OpenLepus 把协议逻辑与 I/O 分开，让 [UEFI 和 U-Boot](docs/architecture.md#web-rescue) 能运行同一套救援程序，也让 Linux 路由器和 FreeRTOS 插座能共用 DHCP 和 DNS 规则。传输层仍然复用 lwIP 等现有库。
+DHCP、DNS 和 HTTP 服务各自运行在独立进程中，却共用[一个多入口可执行文件（multi-call binary）](docs/architecture.md#linux-processes)。镜像只需保存一份 MoonBit 运行时和公共库，Linux 还能让这些进程共享只读代码页。
 
-### Web Rescue 有了 mDNS，为什么还保留 DHCP？
+### 为什么路由器和智能插座能共用网络代码？
 
-mDNS 能告诉电脑 `rescue.local` 对应哪个地址，但电脑自己也需要一个地址。[UEFI 下的 Web Rescue](docs/architecture.md#web-rescue) 通过 DHCP 给直连电脑分配一个短期有效的 IPv4 地址。即使电脑没有自动配置链路本地地址，也能通过 IPv4 打开救援页面。
+[协议核心](docs/architecture.md#portable-core)负责决定如何分配地址、应答查询，平台适配层负责收发数据。这样，修正一条 DHCP 或 DNS 规则时，Linux 和 FreeRTOS 就能同时受益。
 
-### 为什么多个 Linux 服务共用一个可执行文件？
+### Linux 还没启动，为什么浏览器就能打开救援页面？
 
-如果把每个服务单独静态链接成一个文件，每个文件都会包含一份 MoonBit 运行时和公共库。OpenLepus 让多个命令名指向[同一个可执行文件](docs/architecture.md#linux-processes)，这就是“多入口”。各服务仍在独立进程中运行，Linux 可以让它们共享同一组只读代码页。
+BPI-R3 从 TF 卡进入 [Web Rescue](docs/architecture.md#web-rescue) 后，固件通过 DHCP 给直连电脑分配地址，再通过 mDNS 发布 `rescue.local`。即使没有互联网，也无需手动设置 IP 就能访问安装页面。
 
-在[早期 ARM64 QEMU 实验](https://github.com/openlepus/openlepus/pull/511)中，四个服务（其中两个是测试程序）共用一个可执行文件，系统的第一个进程（PID 1）单独运行。两种布局各启动十次，五个进程的合计内存占用（PSS）中位数从 **3,804 KiB 降至 2,588 KiB，约降 32%**。PSS 会把共享页的内存占用分摊给使用它的进程，避免重复计数。
+### 试用网络设置时关掉浏览器，会影响回退吗？
 
-### 为什么要调整多入口可执行文件中的函数布局？
+不会。[路由器](docs/architecture.md#application-services)负责计时和回退。即使管理页面断开连接，试用超时后，路由器也会恢复上一次确认的网络设置。
 
-Linux 以固定大小的“页”为单位加载代码。例如，启动时要调用的三个小函数本来可以放进一页。如果它们分散在三页上，Linux 就可能要加载三页。[构建发布镜像](docs/development.md#choosing-a-build-tool)时，工具会在 QEMU 中记录启动过程，把启动时用到的函数集中排列，让 Linux 少读几页。Linux 启动前，[BPI-R3 的 U-Boot](docs/bpi-r3-hardware.md#compact-sd) 仍会完整读取压缩后的根文件系统进行校验。
-
-## 参与开发
-
-可以在 Linux 上[体验只读管理界面](docs/development.md#read-only-demo)，或在 [QEMU 中测试路由器](docs/testing.md)。浏览器需要支持 JavaScript 模块。
-
-[贡献指南](CONTRIBUTING.md) · [开放议题](https://github.com/openlepus/openlepus/issues)
-
-## 许可证
+---
 
 除另有说明外，代码和文档采用 [Apache 2.0 许可证](LICENSE)。镜像内第三方组件的许可证见[固件声明](docs/firmware-licenses.md)。

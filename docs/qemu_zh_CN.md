@@ -9,7 +9,7 @@
 
 ## BPI-R3
 
-需要 Bash、curl、OpenSSL、GNU coreutils、gzip、tar 和两个终端。浏览器安装还需要 Chromium 和第三个终端。虚拟机使用 2 GiB 内存，本机回环端口 19443 和 20443 需要空闲。
+需要 Bash、curl、OpenSSL、GNU coreutils、gzip、tar 和两个终端。请核对[模拟器依赖库](testing.md#install-the-bpi-r3-emulator)。浏览器安装还需要 Chromium 和第三个终端。虚拟机使用 2 GiB 内存，本机回环端口 19443 和 20443 需要空闲。
 
 请配套使用以下三个发布包。
 
@@ -17,7 +17,7 @@
 - [QEMU Rescue EFI](https://github.com/openlepus/emulator/releases/tag/qemu-v0.0.1-rc.2) — 虚拟机首次创建设备身份时使用不同的随机源。直接使用实板 EFI 会提示 board entropy unavailable。
 - [OpenLepus Emulator v0.3.0](https://github.com/openlepus/emulator/releases/tag/v0.3.0) — 包含常规 QEMU 缺少的 mt7986-router 机型。
 
-> 严禁将虚拟机 EFI 或虚拟磁盘写入真实硬件。请使用全新的私有目录，启动后的磁盘包含设备私钥，不要分享。管理页没有登录保护，请仅在可信电脑上使用以下受限回环端口转发。
+> 给 BPI-R3 真机写卡时，使用[原始 Rescue 镜像](getting-started_zh_CN.md#bpi-r3-安装与修复)。下方命令用 `rescue-qemu.efi` 替换了启动组件，生成的 `sd.img` 仅适用于 QEMU。请使用全新的私有目录，启动后的磁盘包含设备私钥，不要分享。管理页没有登录保护，请仅在可信电脑上使用以下受限回环端口转发。
 
 ### 1. 准备虚拟磁盘
 
@@ -120,13 +120,13 @@ openssl x509 -in router.pem -noout -fingerprint -sha256
 curl -qfsS --noproxy '*' --cacert router.pem --connect-to router.local:443:127.0.0.1:20443 -o /dev/null -w '%{http_code}\n' https://router.local/
 ```
 
-在终端 A 按 Ctrl+C 停止 QEMU。若要演练 DHCP 和 mDNS，请使用[源码构建的隔离环境](showcase_zh_CN.md)。
+在终端 A 按 Ctrl+C 停止 QEMU。
 
 ## ESP32-C3
 
 使用 [Espressif QEMU 9.2.2](https://github.com/espressif/qemu/releases/tag/esp-develop-9.2.2-20261109) 和[插座虚拟机包](https://github.com/openlepus/emulator/releases/tag/plug-qemu-v0.0.1)。电脑需要 Bash、curl、GNU coreutils、tar、xz、gzip 和空闲的本机端口 18184。以下命令在新目录中下载、校验并启动虚拟机。出错就停止。
 
-**仅供模拟器使用。** 这份镜像在 ESP32-C3 上通过 OpenETH 运行 SETUP 管理页面。请勿写入真机。模拟继电器可操作，无法验证 ESP32-C2 的真实 Wi-Fi、上网转发或电压计量。
+**仅供模拟器使用。** 这份镜像在 ESP32-C3 上通过 OpenETH 运行 SETUP 管理页面。真机刷写请使用[ESP32-C2 应用包](getting-started_zh_CN.md#实验性-esp32-c2-插座)。模拟继电器可操作，无法验证 ESP32-C2 的真实 Wi-Fi、上网转发或电压计量。
 
 ```sh
 set -eu

@@ -16,8 +16,6 @@
 
 如需验证设备身份，请将浏览器证书详情中的 SHA-256 指纹与对应的可信串口输出（3.3 V，115200 8N1）逐字节比对。大小写和冒号不影响结果。指纹不匹配时请停止操作。
 
-如果自行编译 Compact 安装包，请参见[如何核对自编译安装包](showcase_zh_CN.md#核对自编译安装包)。
-
 ## BPI-R3 安装与修复
 
 使用 2 GB DDR4 开发板，保留原卡和离线备份。以下步骤需要同一次构建的两个配套文件。
@@ -68,12 +66,12 @@
 
 **上传应用会覆盖唯一的主应用。** 刷写 HYDIZI HY-ZGCZ008 第 27 批插座时，请保持空载并在现场看护。管理界面仅应在可信的隔离网络中使用。逐项核对发布说明中的硬件、分区、Safeboot 和 Wi-Fi 要求。离线保存私有配置备份和兼容的原应用，并用可信摘要核验原应用。上传前确认浏览器能访问恢复界面。任何一项不确定都应停止。
 
-[真机录屏](../assets/demo/hy-zgcz008.mp4)左侧是管理页面，右侧是 Linux 终端。命令中的 `$PLUG` 是插座在上游网络中的管理地址（含 `http://`，末尾不加斜杠）。`settings.dmp` 只备份配置，恢复固件还需要原应用。参见[本次实机测试结果](../platform/rtos/trial.md#recorded-v001-hardware-run)。
+[真机录屏](../assets/demo/hy-zgcz008.mp4)左侧是管理页面，右侧是 Linux 终端。命令中的 `$PLUG` 是插座在上游网络中的管理地址（含 `http://`，末尾不加斜杠）。`settings.dmp` 只备份配置，恢复固件还需要原应用。
 
-在厂商升级页面上传 `openlepus-v0.0.1-esp32c2-app0.bin`，保留 Safeboot 和文件系统。重启后，[热点版](../platform/rtos/trial.md)会同时启用两种 Wi-Fi 角色，没有使用时限。
+从厂商升级页面进入 Safeboot，上传 `openlepus-v0.0.1-esp32c2-app0.bin`，保留 Safeboot 和文件系统。重启后，发布版应用会同时启用两种 Wi-Fi 角色，没有使用时限。
 
 - 无线客户端（STA）沿用已保存的配置连接上游 Wi-Fi。
-- 无线接入点（SoftAP）提供 `OpenLepus-Plug` 热点，供电脑访问管理页和公网。配网热点（Setup AP）需要单独构建。
+- 无线接入点（SoftAP）提供管理页面并共享上游网络。请核对所下载版本的热点名。录屏中为 `OpenLepus-Plug`，RC2 为 `OpenLepus-Trial`。
 
 用上游 Wi-Fi 密码连接热点，IPv4 和 DNS 均保持自动获取。插座通过 DHCP 下发地址、网关和 DNS 服务器。录屏中的 `auto-dhcp` 是隔离测试环境的脚本，普通电脑和手机无需安装。
 
@@ -81,4 +79,4 @@
 
 如需恢复，请先移除负载，打开 `http://openlepus.plug/recovery`，确认 **Restart into Safeboot**。任何能访问管理页面的人都能发起恢复。进入 Safeboot 后，上传备份的原应用，不要格式化文件系统。接回负载前请核对版本、配置和恢复入口，并确认输出已关闭。
 
-虚拟机安装演示见单独的 [QEMU 操作手册](showcase_zh_CN.md)。
+虚拟机安装演示见单独的 [QEMU 操作手册](qemu_zh_CN.md)。
