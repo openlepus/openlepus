@@ -113,7 +113,7 @@ fn serial_event(t : Https, line : String) -> String {
     }
     "init: reboot" => "reboot"
     "init: poweroff" => "poweroff"
-    "OpenLepus OS  manager ready" => "http-listener"
+    "OpenLepus Router  manager ready" => "http-listener"
     "https ready" => "https-ready"
     "startup https" => "https"
     _ => {

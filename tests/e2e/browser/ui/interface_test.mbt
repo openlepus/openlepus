@@ -2722,6 +2722,13 @@ async test "phone layout, live inspection, trials and independent drafts" {
       ),
     )
     wait_page(page, "scrolled")
+    for width in [320, 390, 640, 800] {
+      page.set_viewport_size(width~, height=844)
+      let brand = page.locator(".brand img").bounding_box().unwrap()
+      let status = page.locator("#status").bounding_box().unwrap()
+      assert_true(status.x() == 12.0)
+      assert_true(brand.y() >= 0.0 && brand.y() + brand.height() <= status.y())
+    }
     different(
       page.locator("#traffic-pause").get_attribute("data-state").unwrap_or(""),
       "held",

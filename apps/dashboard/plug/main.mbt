@@ -273,7 +273,7 @@ fn display(h : Snapshot) -> Unit {
     } else {
       t("Virtual WAN traffic", "虚拟 WAN 流量")
     },
-    "OpenLepus OS" +
+    "OpenLepus Router" +
     (if h.guest() {
       t(" · C2 heap model", " · C2 堆内存模型")
     } else {

@@ -79,7 +79,7 @@ async fn run_demo(
     guest=guest && @env.get_env_var("OPENLEPUS_ROLE") is None,
   )
   defer server.close()
-  @stdio.stdout.text.write("OpenLepus OS  http://\{server.local_addr()}/\n")
+  @stdio.stdout.text.write("OpenLepus Router  http://\{server.local_addr()}/\n")
   serve(server, assets, sample)
 }
 

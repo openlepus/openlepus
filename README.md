@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/brand/logo.svg" width="360" alt="OpenLepus">
+  <img src="assets/brand/router.svg" width="360" alt="OpenLepus Router">
 </p>
 
 <p align="center">
@@ -11,11 +11,11 @@
 
 <p align="center">English · <a href="README_zh_CN.md">简体中文</a></p>
 
-# OpenLepus OS
+# OpenLepus Router
 
 OpenLepus is an open-source home router OS written in MoonBit. Connect over Ethernet to manage the router from a local Web dashboard, even without Internet access or a synchronized clock.
 
-The BPI-R3 installation build pairs a Web Rescue boot image with a Linux package. The ESP32-C2 plug uses a separate application. These downloads are in preparation. [RC1](https://github.com/openlepus/openlepus/releases/tag/v0.0.1-rc.1) still contains the RAM-only router and the older timed plug trial.
+[Download RC2](https://github.com/openlepus/openlepus/releases/tag/v0.0.1-rc.2) for the BPI-R3 Web Rescue image, its Linux installation package and the separate ESP32-C2 plug application. [RC1](https://github.com/openlepus/openlepus/releases/tag/v0.0.1-rc.1) contains the older RAM-only router and timed plug trial.
 
 [First use and recovery](docs/getting-started.md) · [Platforms and limits](docs/platforms.md) · [Release checks](docs/first-release.md)
 
@@ -24,19 +24,21 @@ The BPI-R3 installation build pairs a Web Rescue boot image with a Linux package
 >
 > The wired target has no Web login. Anyone who can reach the dashboard can administer the router. Use an isolated, trusted LAN and verify the certificate fingerprint over a trusted serial connection.
 
-## Browser installation showcase
+## Install on a BPI-R3
 
-On a BPI-R3, start with a spare TF card and follow [first use](docs/getting-started.md). Local builds passed installation on 256MB, 8GB and 32GB cards. We tested interrupted upgrades and rollback on 256MB and 32GB. To try the interface without hardware, use QEMU.
+Local builds passed installation on 256MB, 8GB and 32GB cards. We tested interrupted upgrades and rollback on 256MB and 32GB.
 
-1. Start the isolated QEMU lab using the walkthrough below. It starts Chrome with both device certificates trusted and the WAN disconnected.
+1. [Verify the downloads](docs/getting-started.md), write the decompressed Rescue image to a spare TF card and boot with only the trusted LAN connected. Check each HTTPS fingerprint against the serial console.
 2. Open [Web Rescue](https://rescue.local). Select the matching unsigned package from a trusted source and check the BPI-R3 SD target and version. Check the box to confirm the disk write, then select **Install and restart**.
 3. Follow the write and verification progress. Keep the cable connected while the computer renews its lease. The browser opens the [router dashboard](https://router.local) when it becomes reachable.
 
 Both `.local` names resolve via mDNS on the wired LAN. Rescue assigns the client an address over DHCPv4 and serves the installer over HTTPS. Linux advertises `router.local` and also provides ordinary DNS.
 
-[QEMU walkthrough for people and agents](docs/showcase.md) · [Compact SD layout and recovery](docs/bpi-r3-hardware.md#compact-sd)
+[Run the RC2 downloads in QEMU](docs/qemu.md) · [Compact SD layout and recovery](docs/bpi-r3-hardware.md#compact-sd)
 
-![QEMU recording with shorter waits showing package selection, write confirmation, restart and the router dashboard](assets/demo/rescue-en.gif)
+[Watch the BPI-R3 recording (MP4, 2:16)](assets/demo/bpi-r3.mp4) · [Web Rescue screenshot](assets/demo/bpi-r3-rescue.png)
+
+Follow a physical BPI-R3 from U-Boot through UEFI Web Rescue to Linux on a 256MB card. The browser runs alongside selected live serial output and verification commands. English and Chinese prompts guide you through installation, language and theme changes. This build includes changes after RC2. Use the filenames from your download.
 
 ## What the router does
 
@@ -45,12 +47,9 @@ Both `.local` names resolve via mDNS on the wired LAN. Rescue assigns the client
 - Try a LAN change and reconnect to confirm it. The router restores the previous settings if the trial expires, even with the dashboard closed.
 - Restart with confirmed settings and eligible leases, or reset the network while keeping the device identity.
 
-<details>
-<summary>Watch the dashboard during a WAN outage (14 seconds, simulated data)</summary>
-
-![LAN leases remain visible while the upstream fails and recovers.](assets/demo/dashboard-en.gif)
-
-</details>
+<p align="center">
+  <img src="assets/demo/bpi-r3-en.png" width="320" alt="BPI-R3 dashboard in a 390 px browser viewport. The OpenLepus Router logo and status remain visible while scrolling to system information.">
+</p>
 
 ## Architecture
 
@@ -60,10 +59,9 @@ The Linux router runs network services in separate processes. Web Rescue and the
 
 > **Just for fun, we turned the smart plug into a Wi-Fi router.** It performed surprisingly well. In [hardware tests](platform/rtos/trial.md#comparing-intermediate-queue-limits), a computer connected through the plug reached median HTTPS rates of 3.73 Mbit/s down and 3.01 Mbit/s up, including connection setup.
 
-<details>
-<summary>Chips, hardware and firmware on the two test devices</summary>
+## Tested hardware
 
-| Component | [Banana Pi BPI-R3](https://docs.banana-pi.org/en/BPI-R3/BananaPi_BPI-R3) router board | HYDIZI HY-ZGCZ008 metering smart plug (batch 27) |
+| Component | [Banana Pi BPI-R3](https://docs.banana-pi.org/en/BPI-R3/BananaPi_BPI-R3) router board | [HYDIZI HY-ZGCZ008](https://shop584181904.taobao.com/) metering smart plug (batch 27) |
 | --- | --- | --- |
 | Photo | ![Banana Pi BPI-R3 router board](assets/hardware/bpi-r3.webp) | ![HYDIZI HY-ZGCZ008 smart plug](assets/hardware/hy-zgcz008.webp) |
 | SoC | MediaTek MT7986 (Filogic 830), four Arm Cortex-A53 cores up to 2 GHz | Espressif [ESP32-C2](https://documentation.espressif.com/esp8684_datasheet_en.pdf) rev. 2.0, single 32-bit RISC-V core at 120 MHz, 26 MHz crystal |
@@ -74,9 +72,9 @@ The Linux router runs network services in separate processes. Web Rescue and the
 
 The hardware specifications include onboard Wi-Fi and SFP, which the [wired BPI-R3 tests](docs/bpi-r3-hardware.md) did not exercise.
 
-The plug shipped with a custom Chinese build of Tasmota 15.5.0. We later flashed a custom Tasmota 16.1.0 build with a flash fast-read fix. The [OpenLepus trials](platform/rtos/trial.md) kept the 832 KiB Safeboot recovery partition and ran in the 2,880 KiB application slot. The filesystem occupies another 320 KiB. We restored the saved firmware after testing and verified it against the backups.
+The HYDIZI link opens the manufacturer’s Taobao shop listed in the [device directory](https://templates.blakadder.com/HYDIZI_HY-ZGCZ008.html). Check the batch and metering hardware on the unit.
 
-</details>
+The plug shipped with a custom Chinese build of Tasmota 15.5.0. We later flashed a custom Tasmota 16.1.0 build with a flash fast-read fix. The [OpenLepus trials](platform/rtos/trial.md) kept the 832 KiB Safeboot recovery partition and ran in the 2,880 KiB application slot. The filesystem occupies another 320 KiB. We restored the saved firmware after testing and verified it against the backups.
 
 Sans-I/O protocols process packets, events and time. Platform adapters handle I/O. In setup mode, the FreeRTOS plug uses the same DHCPv4 and DNS rules as the router.
 

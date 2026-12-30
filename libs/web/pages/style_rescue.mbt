@@ -5,6 +5,7 @@ fn rescue_styles(writable : Bool) -> String {
     #|body{margin:auto;width:min(600px,(100% - 24px));background:var(--page);color:var(--text);accent-color:var(--accent);font:15px/1.55 system-ui,sans-serif;font-variant-numeric:tabular-nums;padding-bottom:max(24px,env(safe-area-inset-bottom))}
     #|header,.brand,.row{display:flex;align-items:center;justify-content:space-between;gap:8px}
     #|header{min-height:60px;border-bottom:1px solid var(--border)}
+    #|@media (max-width:800px){header{position:sticky;top:0px;background:var(--page);z-index:1}button,input,a{scroll-margin-top:72px}}
     #|.brand{font-weight:720;font-size:18px;letter-spacing:calc(-55px/100)}
     #|.brand-product{color:var(--accent)}
     #|.brand img{width:30px;height:30px}

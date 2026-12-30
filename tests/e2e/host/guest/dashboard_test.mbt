@@ -94,7 +94,7 @@ async fn Console::boot(self : Console) -> Unit {
 async fn Console::service(self : Console) -> Unit {
   let pid = self.expect("init: started pid=")
   assert_true(!pid.is_empty() && pid.iter().all(c => c is ('0'..<='9')))
-  let banner = self.expect("OpenLepus OS")
+  let banner = self.expect("OpenLepus Router")
   assert_true(banner.trim().has_prefix("http://10.0.2.15:\{self.port}/"))
   assert_eq(listeners(self.port), ["0100007F"])
   self.send("status")

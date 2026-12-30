@@ -1,6 +1,6 @@
 # Install OpenLepus in QEMU from Chrome
 
-English · [简体中文](showcase_zh_CN.md) · [Short recording](../assets/demo/rescue-en.gif)
+English · [简体中文](showcase_zh_CN.md) · [Run release downloads](qemu.md)
 
 Boot the emulated BPI-R3 from a disposable copy of a virtual SD card. UEFI serves [Web Rescue](https://rescue.local) before Linux starts. After installation the same tab opens the [router dashboard](https://router.local). The client uses DHCPv4 and mDNS on an isolated wire. Only the installed system also serves ordinary DNS. No WAN is needed once the inputs are ready.
 

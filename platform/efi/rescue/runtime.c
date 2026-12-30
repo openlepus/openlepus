@@ -118,6 +118,8 @@ EFI_STATUS efi_main(EFI_HANDLE h, EFI_SYSTEM_TABLE *t) {
 #ifdef OPENLEPUS_DIRECT_BOOT
   extern int openlepus_boot(void);
   openlepus_boot();
+#endif
+#ifdef OPENLEPUS_RESCUE
   t->ConOut->OutputString(t->ConOut, L"OpenLepus EFI: Web Rescue\r\n");
 #endif
   if (openlepus_main())

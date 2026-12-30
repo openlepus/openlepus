@@ -36,6 +36,8 @@ test "direct wired init accepts only the router role without firmware slots" {
     fail("expected wired profile")
   }
   guard boot.program is Router(launch) else { fail("expected network owner") }
+  assert_eq(boot.hostname(device=true), b"openlepus-router")
+  assert_eq(boot.hostname(device=false), b"openlepus-virt")
   assert_eq(launch.executable, "/network")
   assert_true(launch.role is None && launch.no_new_privs)
   assert_eq(boot.manager.executable, "/router")

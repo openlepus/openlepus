@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/brand/logo.svg" width="360" alt="OpenLepus">
+  <img src="assets/brand/router.svg" width="360" alt="OpenLepus Router">
 </p>
 
 <p align="center">
@@ -11,11 +11,11 @@
 
 <p align="center"><a href="README.md">English</a> · 简体中文</p>
 
-# OpenLepus OS
+# OpenLepus Router
 
 OpenLepus 是用 MoonBit 编写的开源家用路由器操作系统。通过网线连接设备，就能在本地 Web 界面管理路由器。首次访问无需联网或同步时钟。
 
-安装版 BPI-R3 使用 Web Rescue 启动镜像和配套的 Linux 安装包，ESP32-C2 插座使用独立的应用固件。这些下载文件仍在准备中。[RC1](https://github.com/openlepus/openlepus/releases/tag/v0.0.1-rc.1) 仍提供内存运行的路由系统和旧版限时插座固件。
+[下载 RC2](https://github.com/openlepus/openlepus/releases/tag/v0.0.1-rc.2)，获取 BPI-R3 的 Web Rescue 镜像、配套 Linux 安装包和独立的 ESP32-C2 插座应用。[RC1](https://github.com/openlepus/openlepus/releases/tag/v0.0.1-rc.1) 仍提供内存运行的路由系统和旧版限时插座固件。
 
 [首次使用与恢复](docs/getting-started_zh_CN.md) · [平台与限制](docs/platforms.md) · [发布验收](docs/first-release.md)
 
@@ -24,19 +24,21 @@ OpenLepus 是用 MoonBit 编写的开源家用路由器操作系统。通过网�
 >
 > 有线版管理界面无需登录，任何能访问页面的人都能管理路由器。请使用隔离的可信局域网，并通过可信串口核对证书指纹。
 
-## 浏览器安装演示
+## 在 BPI-R3 上安装
 
-在 BPI-R3 上，请使用备用 TF 卡，按[首次使用指南](docs/getting-started_zh_CN.md)操作。本地构建已在 256MB、8GB 和 32GB 卡上通过安装测试，其中 256MB 和 32GB 卡还通过了升级中断和回滚测试。没有实机也可以使用 QEMU 演示。
+本地构建已在 256MB、8GB 和 32GB 卡上通过安装测试，其中 256MB 和 32GB 卡还通过了升级中断和回滚测试。
 
-1. 按下方手册启动隔离的 QEMU 环境。工具自动启动 Chrome，在临时环境中信任两张设备证书，保持 WAN 断开。
+1. [核对下载文件](docs/getting-started_zh_CN.md)，把解压后的 Rescue 镜像写入备用 TF 卡，只接可信的 LAN 后启动。每次首次访问都要对照串口输出核对相应的 HTTPS 证书指纹。
 2. 打开 [Web Rescue](https://rescue.local)，选择来源可信、与镜像配套的无签名安装包，核对 BPI-R3 SD 目标和版本。勾选写盘确认框，点击「安装并重启」。
 3. 在浏览器中查看写入和校验进度。保持网线连接，等待电脑更新租约。正式系统就绪后，浏览器会自动打开[路由管理页面](https://router.local)。
 
 两个 `.local` 名称都通过有线局域网内的 mDNS 解析。Rescue 用 DHCPv4 为电脑分配地址，通过 HTTPS 提供安装页面。正式系统接管后发布 `router.local`，并提供常规 DNS 服务。
 
-[QEMU 操作手册（人工与 Agent）](docs/showcase_zh_CN.md) · [Compact SD 布局与恢复流程](docs/bpi-r3-hardware.md#compact-sd)
+[用 QEMU 运行 RC2 下载包](docs/qemu_zh_CN.md) · [Compact SD 布局与恢复流程](docs/bpi-r3-hardware.md#compact-sd)
 
-![QEMU 实录（已缩短等待时间）：选择安装包、确认写盘、重启并进入路由管理页面](assets/demo/rescue-zh-CN.gif)
+[观看 BPI-R3 真机录屏（MP4，2 分 16 秒）](assets/demo/bpi-r3.mp4) · [Web Rescue 实机截图](assets/demo/bpi-r3-rescue.png)
+
+实机使用 256MB 卡，从 U-Boot 启动，进入 UEFI Web Rescue 安装 Linux，再重启进入管理页。左侧是浏览器，右侧同步显示筛选后的串口日志和校验命令。中英文提示引导安装、切换语言和主题。录制使用 RC2 之后的本地构建，文件名以实际下载为准。
 
 ## 路由器功能
 
@@ -45,12 +47,9 @@ OpenLepus 是用 MoonBit 编写的开源家用路由器操作系统。通过网�
 - 试用新的 LAN 设置，重新连接后确认。即使关闭管理页面，试用到期后路由器也会自动恢复原配置。
 - 重启后保留已确认的设置和仍有效的租约。恢复出厂设置时保留设备身份。
 
-<details>
-<summary>查看外网中断与恢复时的管理界面（14 秒，模拟数据）</summary>
-
-![上游网络中断后恢复，局域网租约始终可见。](assets/demo/dashboard-zh-CN.gif)
-
-</details>
+<p align="center">
+  <img src="assets/demo/bpi-r3-zh-CN.png" width="320" alt="在 390 像素宽的浏览器中访问 BPI-R3，滚动到系统信息时，OpenLepus Router 标志和状态栏仍然可见。">
+</p>
 
 ## 分层架构
 
@@ -60,10 +59,9 @@ Linux 路由器用独立进程运行网络服务。Web Rescue 和 [ESP32-C2 智�
 
 > **纯粹为了好玩，我们把智能插座改成了 Wi-Fi 路由器。** [真机实测](platform/rtos/trial.md#comparing-intermediate-queue-limits)表现还不错。电脑连上插座的热点后，HTTPS 下载和上传速率的中位数分别达到 3.73 和 3.01 Mbit/s，计时包含建立连接的时间。
 
-<details>
-<summary>两台测试设备的芯片、硬件配置与固件</summary>
+## 实测硬件
 
-| 项目 | [Banana Pi BPI-R3](https://docs.banana-pi.org/en/BPI-R3/BananaPi_BPI-R3) 路由器开发板 | HYDIZI HY-ZGCZ008 计量智能插座（第 27 批） |
+| 项目 | [Banana Pi BPI-R3](https://docs.banana-pi.org/en/BPI-R3/BananaPi_BPI-R3) 路由器开发板 | [HYDIZI HY-ZGCZ008](https://shop584181904.taobao.com/) 计量智能插座（第 27 批） |
 | --- | --- | --- |
 | 实物照片 | ![Banana Pi BPI-R3 路由器开发板](assets/hardware/bpi-r3.webp) | ![HYDIZI HY-ZGCZ008 计量智能插座](assets/hardware/hy-zgcz008.webp) |
 | 主控 | 联发科 MT7986（Filogic 830），四核 Arm Cortex-A53，最高 2 GHz | 乐鑫 [ESP32-C2](https://documentation.espressif.com/esp8684_datasheet_en.pdf) v2.0，单核 32 位 RISC-V，120 MHz，26 MHz 晶振 |
@@ -74,9 +72,9 @@ Linux 路由器用独立进程运行网络服务。Web Rescue 和 [ESP32-C2 智�
 
 表中列出的是硬件规格。[BPI-R3 有线测试](docs/bpi-r3-hardware.md)未覆盖板载 Wi-Fi 和 SFP。
 
-这只插座出厂预装 Tasmota 15.5.0 中文定制版，后来刷入了修复 Flash 快速读取问题的 Tasmota 16.1.0 定制版。[OpenLepus 真机试验](platform/rtos/trial.md)保留了 832 KiB 的 Safeboot 恢复分区，在 2,880 KiB 的应用分区中运行，另有 320 KiB 的文件系统。试验结束后已恢复并核对备份。
+HYDIZI 链接指向[设备资料页](https://templates.blakadder.com/HYDIZI_HY-ZGCZ008.html)列出的宏盈电子淘宝店。请以实物为准，核对批次和计量硬件。
 
-</details>
+这只插座出厂预装 Tasmota 15.5.0 中文定制版，后来刷入了修复 Flash 快速读取问题的 Tasmota 16.1.0 定制版。[OpenLepus 真机试验](platform/rtos/trial.md)保留了 832 KiB 的 Safeboot 恢复分区，在 2,880 KiB 的应用分区中运行，另有 320 KiB 的文件系统。试验结束后已恢复并核对备份。
 
 Sans-I/O 协议处理报文、事件和时间，平台适配器负责 I/O。运行 FreeRTOS 的智能插座在配网模式下与路由器复用 DHCPv4 和 DNS 规则。
 

@@ -28,7 +28,7 @@ pub async fn Console::dispatch(
       ""
     }
     ("starts", []) => {
-      vm.milestones(["init: started", "OpenLepus OS  manager ready"])
+      vm.milestones(["init: started", "OpenLepus Router  manager ready"])
       ""
     }
     ("expect" | "live", [text, ms]) => {

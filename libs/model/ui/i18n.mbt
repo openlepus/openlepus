@@ -1023,8 +1023,8 @@ fn Message::entry(self : Message) -> (String, (String, String)) {
       (
         "host_info",
         (
-          "看板显示运行 OpenLepus OS 服务的 Linux 主机数据。设备插图仅作示意。",
-          "Readings come from the Linux host running OpenLepus OS. The device image is illustrative.",
+          "看板显示运行 OpenLepus Router 服务的 Linux 主机数据。设备插图仅作示意。",
+          "Readings come from the Linux host running OpenLepus Router. The device image is illustrative.",
         ),
       )
     Interruptions => ("interruptions", ("数据中断", "Connection loss"))

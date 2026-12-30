@@ -2,7 +2,7 @@
 
 [English](getting-started.md) · 简体中文
 
-先核对文件。准备中的安装版有六个附件，[RC1](https://github.com/openlepus/openlepus/releases/tag/v0.0.1-rc.1) 有五个附件，路由器使用下方的 Live 步骤。将同一版本的全部附件下载到空目录，核对 `manifest.json` 中的硬件和源码版本。任何一项不符都应停止。
+先核对文件。[RC2](https://github.com/openlepus/openlepus/releases/tag/v0.0.1-rc.2) 安装版有六个附件，[RC1](https://github.com/openlepus/openlepus/releases/tag/v0.0.1-rc.1) 有五个附件，路由器使用下方的 Live 步骤。将同一版本的全部附件下载到空目录，核对 `manifest.json` 中的硬件和源码版本。任何一项不符都应停止。
 
 ## 如何核对下载文件和设备身份
 

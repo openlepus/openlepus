@@ -121,7 +121,7 @@ test "the dashboard generates the correct scope, ranges and both palettes" {
   let guest = Profile::Guest.html()
   assert_true(guest.contains("Overview · OpenLepus Router"))
   assert_true(guest.contains("class=\"brand-product\">Router</span>"))
-  assert_true(guest.contains("OpenLepus OS"))
+  assert_true(guest.contains("OpenLepus Router"))
   assert_true(guest.contains("客体只读"))
   assert_false(guest.contains("本机只读"))
   for seconds in [60, 300, 900] {
