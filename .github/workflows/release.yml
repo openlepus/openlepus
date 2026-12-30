@@ -17,6 +17,9 @@ on:
       candidate:
         description: RC tag (for example v0.0.1-rc.1). Leave blank to preview main.
         type: string
+      revision:
+        description: Optional full main SHA for a reviewed draft or preview
+        type: string
       digest:
         description: Approved SHA-256 of the candidate SHA256SUMS file (required to publish)
         type: string
@@ -44,14 +47,19 @@ jobs:
       - name: Generate cumulative release notes
         env:
           MODE: ${{ inputs.mode || 'preview' }}
+          REVISION: ${{ inputs.revision }}
           CANDIDATE: ${{ inputs.candidate }}
         run: |
           target=$GITHUB_SHA
           if [[ $MODE == stable || ( $MODE == preview && -n $CANDIDATE ) ]]; then
+            [[ -z $REVISION ]]
             [[ $CANDIDATE =~ ^v[0-9]+\.[0-9]+\.[0-9]+-rc\.[1-9][0-9]*$ ]]
             target=$(git rev-parse "refs/tags/$CANDIDATE^{commit}")
-            git merge-base --is-ancestor "$target" "$GITHUB_SHA"
+          elif [[ -n $REVISION ]]; then
+            [[ $REVISION =~ ^[a-f0-9]{40}$ ]]
+            target=$REVISION
           fi
+          git merge-base --is-ancestor "$target" "$GITHUB_SHA"
           bash .github/release/plan.sh "$target" release-plan
           if [[ -e release-plan/plan.json ]]; then
             jq -r '"Stable: \(.stable) · Next RC: \(.rc) · Commit: \(.sha)"' release-plan/plan.json >> "$GITHUB_STEP_SUMMARY"
