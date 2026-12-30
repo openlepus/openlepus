@@ -1,0 +1,92 @@
+name: Semantic Release
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - .github/release/**
+      - .github/workflows/release.yml
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Preview only, publish a reviewed draft RC, or promote a published RC
+        type: choice
+        options: [preview, prerelease, stable]
+        default: preview
+        required: true
+      candidate:
+        description: RC tag (for example v0.0.1-rc.1). Leave blank to preview main.
+        type: string
+      digest:
+        description: Approved SHA-256 of the candidate SHA256SUMS file (required to publish)
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  preview:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: 26.15.1
+          package-manager-cache: false
+      - run: npm ci --prefix .github/release --ignore-scripts --no-fund --no-audit
+      - name: Exercise release boundaries without publishing
+        if: github.event_name == 'pull_request'
+        run: bash .github/release/test.sh
+      - name: Generate cumulative release notes
+        env:
+          MODE: ${{ inputs.mode || 'preview' }}
+          CANDIDATE: ${{ inputs.candidate }}
+        run: |
+          target=$GITHUB_SHA
+          if [[ $MODE == stable || ( $MODE == preview && -n $CANDIDATE ) ]]; then
+            [[ $CANDIDATE =~ ^v[0-9]+\.[0-9]+\.[0-9]+-rc\.[1-9][0-9]*$ ]]
+            target=$(git rev-parse "refs/tags/$CANDIDATE^{commit}")
+            git merge-base --is-ancestor "$target" "$GITHUB_SHA"
+          fi
+          bash .github/release/plan.sh "$target" release-plan
+          if [[ -e release-plan/plan.json ]]; then
+            jq -r '"Stable: \(.stable) · Next RC: \(.rc) · Commit: \(.sha)"' release-plan/plan.json >> "$GITHUB_STEP_SUMMARY"
+          else
+            [[ $MODE == preview ]]
+          fi
+          cat release-plan/CHANGELOG.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: release-plan
+          path: release-plan/
+          if-no-files-found: error
+
+  publish:
+    needs: preview
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.mode != 'preview'
+    concurrency: openlepus-release
+    permissions:
+      actions: read
+      contents: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: release-plan
+          path: release-plan
+      - name: Verify, publish and compare public downloads
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}
+          MODE: ${{ inputs.mode }}
+          CANDIDATE: ${{ inputs.candidate }}
+          DIGEST: ${{ inputs.digest }}
+        run: bash .github/release/publish.sh release-plan

@@ -41,3 +41,15 @@ Use one Conventional Commits title for each commit and pull request. Describe wh
 Link the issue in the PR body. Summarize the outcome, relevant design decisions and verification. For partial work, say which criteria remain open and avoid automatic issue closure. For interface changes, list the locales tested and any gaps. Distinguish host checks, virtual guests and physical devices. Include only reproducible observations and sanitized output.
 
 Use **Squash and merge** to land one commit per pull request. Check that the final title describes the whole change and leave the commit body empty.
+
+## Publishing firmware
+
+[Semantic Release](https://github.com/openlepus/openlepus/actions/workflows/release.yml) previews the next stable changelog on every push to main. Download the release-plan artifact for the full Markdown and version numbers. A manual **preview** can also target a published RC. Publication requires an explicit workflow dispatch on main.
+
+The [planner](.github/release/plan.sh) runs Semantic Release against a disposable local mirror. It starts at the last stable tag reachable from the selected commit. Before the first stable release it treats the historical v0 milestone as 0.0.0 and uses the planned patch version 0.0.1. Later releases use the Conventional Commits preset. RC numbers advance independently. Both channels include the full release range, even when stable and the last RC share a commit. The changelog lives in the release body and the workflow artifact.
+
+1. Stage the five [reviewed files](https://github.com/openlepus/openlepus/issues/668) in a GitHub prerelease draft for the proposed RC tag. Set the target to the full main commit SHA. Leave the tag uncreated. Include the bilingual operating instructions, recovery limits, direct source links and the SHA-256 of SHA256SUMS in the draft body. Keep the base version in firmware filenames. In manifest.json set `version` to the exact RC tag and `integrated_commit` to the target SHA. List the four other files in SHA256SUMS in bytewise filename order.
+2. Run **prerelease** with the draft tag and the approved digest of SHA256SUMS. The workflow checks the current main revision, both push workflows, the attachments and [versioned source downloads](https://github.com/openlepus/openlepus-sources). It appends the generated history, publishes the draft and verifies the public downloads.
+3. After hardware acceptance and stable release approval, run **stable** with the published RC tag and its original checksum digest. The workflow targets the RC commit, even if main has advanced. It preserves both firmware files and refreshes version metadata, checksums and release notes. Never reuse a published version.
+
+The default token needs contents write and Actions read access only in the publish job. If the target revision changes workflow files relative to main, GitHub may require an authorized [release token](https://docs.github.com/en/rest/releases/releases#create-a-release) with workflow access. In that case use the optional RELEASE_TOKEN secret. If a run fails after publication, inspect the existing release before retrying.
