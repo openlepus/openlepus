@@ -79,7 +79,8 @@ risks of a second network. Do not show credentials in a recording.
 
 Use the [C2 toolchain and LittleFS checkout](#physical-sta-trial) and
 [generated pages](README.md#build-from-the-repository-root). Start in
-a fresh directory without any private build inputs.
+a fresh directory without any private build inputs. Set the base version
+explicitly. Otherwise ESP-IDF may derive an older RC label from Git.
 
 ```sh
 b=.local/hotspot-c2
@@ -88,11 +89,13 @@ cmake -S platform/rtos/esp32 -B "$b" -G Ninja -DIDF_TARGET=esp32c2 \
   -DPYTHON="$(which python)" -DPYTHON_DEPS_CHECKED=1 \
   -DSDKCONFIG_DEFAULTS="sdkconfig.defaults;trial.defaults;xtal26.defaults;router.defaults;internet.defaults" \
   -Dpages="$OPENLEPUS_BUILD_DIR/pages" -DTRIAL_LITTLEFS="$PWD/.local/littlefs" \
-  -DSAVED_HOTSPOT=ON -DINTERNET_TRIAL=ON
+  -DSAVED_HOTSPOT=ON -DINTERNET_TRIAL=ON -DPROJECT_VER=v0.0.1
 ninja -C "$b" -j7 app0-only
 ```
 
-Only `export/app0.bin` is the candidate. To test the file reader and
+Check `project_version` in `$b/project_description.json` and the target,
+image checksum and validation hash in the app-only export. Keep the ELF,
+settings and original application private. Only `export/app0.bin` is the candidate. To test the file reader and
 authorization with two independent volumes, switch to the C3 guest SDK.
 The guest uses OpenETH and a simulated output. It cannot verify radio
 association, AP key installation, physical switching or meter readings.
@@ -262,6 +265,16 @@ The shutdown handler locks out writes and deasserts the pin before restart. This
 cannot guarantee the electrical state during ROM boot, a crash or factory
 recovery. The reported state reflects the GPIO readback at command time.
 There is no independent contact or voltage sensor in this build.
+
+For an unloaded switching check, record the output state and fresh meter
+readings before a command, during three 30-second on intervals and for
+eight seconds after each off command. Log elapsed time from each acknowledgement,
+current, active power, line voltage and cumulative energy. Compare the first
+few seconds with the rest of each on interval. The [meter](../../libs/model/plug/meter.mbt)
+can report the same sample across several HTTP responses. Off-state current
+and power are gated. A brief reading alone cannot establish a voltage spike.
+Stop on sustained unexpected readings or any abnormal behavior. Verify
+output off and the saved recovery path before leaving the bench.
 
 For a separate STA or SETUP experiment enable `-DPOWER_TRIAL=ON`.
 The saved hotspot profile already enables the guarded output. The first

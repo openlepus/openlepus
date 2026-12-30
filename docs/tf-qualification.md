@@ -2,7 +2,7 @@
 
 English · [简体中文](tf-qualification_zh_CN.md)
 
-**Internal hardware qualification only.** Use a separately verified [generic wired TF image](bpi-r3-hardware.md#first-boot-with-local-addresses) and matching media manifest for boards without verified factory Ethernet addresses. The [public Live trial](getting-started.md) runs in RAM. Never write its FIT to a card. See the [release checklist](first-release.md).
+**Internal hardware qualification.** Use the Web Rescue image and Linux package from one candidate. Follow [first use](getting-started.md) to verify and install them and record results against the [release checklist](first-release.md). RC1 Live runs in RAM. Never write its FIT to a card.
 
 To try the installation in a VM, follow the [QEMU walkthrough](showcase.md). It uses a separate personalized image and certificates. Both `rescue.local` and `router.local` resolve over mDNS.
 
@@ -12,13 +12,13 @@ To try the installation in a VM, follow the [QEMU walkthrough](showcase.md). It 
 ## Prepare the card
 
 1. With power disconnected, record the original boot switches and set aside your working card. Check the board revision, SD boot positions and LAN jack against the board legend and [hardware guide](bpi-r3-hardware.md). Leave onboard storage and calibration data untouched.
-2. Match the image profile and exact card capacity to the manifest. For a 256MB TF card, verify that it has exactly 491,520 sectors of 512 bytes each as required by the [Compact layout](bpi-r3-hardware.md#compact-sd). Check the archive checksum, decompress the disk image and verify its full length and SHA-256.
-3. Identify an expendable card by reader, device identity and capacity. Writing erases it. Disconnect other removable media. Write the entire image without skipping zero blocks, flush and verify a full readback and both GPT copies before first boot. Stop on interruption, uncertainty or mismatch. Never pad or truncate the image.
+2. Check actual geometry on each nominal 256MB, 8GB or 32GB target. Require at least 491,520 sectors of 512 bytes. Compare the decompressed image length and SHA-256 with the manifest.
+3. Identify the expendable target by reader, device identity and capacity. Writing erases data. Disconnect other removable storage. Write all image blocks including zeros, flush and read back the entire image extent and both GPTs. Keep the backup GPT at its image offset. Skip unallocated space. Never pad or truncate the image. Stop on interruption, ambiguity or mismatch.
 4. Select SD boot and insert the TF card while powered off. Leave WAN unplugged. Connect one trusted computer to the LAN jack next to WAN on the verified layout. Enable automatic IPv4 and DNS. Start trusted serial capture and power on.
 
 ## Open the dashboard
 
-Check that the computer received a lease, gateway and DNS. Open `https://10.42.0.1/` in a browser with JavaScript module support. Compare the complete SHA-256 certificate fingerprint with trusted serial output before continuing. Stop if verification fails or is unavailable. Save the fingerprint for reconnects.
+Check the client lease, gateway and DNS. Open `https://rescue.local`, verify the UART fingerprint and install the matching Linux package. Renew the lease after restart if necessary. Open `https://router.local` and independently verify the Linux certificate against UART. Stop on a missing or mismatched fingerprint. Save both fingerprints for reconnects.
 
 Check **Network diagnostics → Build** against the package. The build label identifies the application only. First boot creates a device identity, so the initialized card will no longer match the unused image digest.
 

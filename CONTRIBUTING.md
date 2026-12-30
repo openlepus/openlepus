@@ -50,13 +50,15 @@ The [planner](.github/release/plan.sh) runs Semantic Release against a disposabl
 
 ### Rehearse installation packaging
 
-Use a clean checkout, the [board factory build](docs/bpi-r3-hardware.md#factory-identity-on-fresh-compact-media) and the [C2 app0 export](platform/rtos/trial.md#build-and-exercise-the-saved-profile). Keep the board build in `OPENLEPUS_BUILD_DIR` and the ESP-IDF checkout in `IDF_PATH`. Download only `manifest.json` and `THIRD-PARTY-NOTICES.txt` from RC1 into `.local/rc1`. The packager checks their pinned hashes and the reused kernel, packages and radio libraries before carrying forward the dependency inventory.
+Check out the exact main SHA from the release plan in a clean worktree. A squash merge changes the SHA even when both trees match. Rebuild the [board factory pair](docs/bpi-r3-hardware.md#factory-identity-on-fresh-compact-media) and [persistent C2 app0](platform/rtos/trial.md#build-and-exercise-the-saved-profile) in separate fresh directories. Use the base version `v0.0.1` for both builds so stable promotion can keep the same firmware. Check the Linux build ID and ESP-IDF project version before staging. Reject a `dev-` prefix or a label derived from an older tag.
+
+Restore the board build path in `OPENLEPUS_BUILD_DIR` and keep the ESP-IDF checkout in `IDF_PATH`. Download only `manifest.json` and `THIRD-PARTY-NOTICES.txt` from RC1 into `.local/rc1`. The packager checks their pinned hashes and the reused kernel, packages and radio libraries before carrying forward the dependency inventory.
 
 ```sh
 bash .github/release/assets.sh stage .local/rehearsal v0.0.1-rc.2 "$(git rev-parse HEAD)" .local/hotspot-c2 .local/rc1
 ```
 
-Inspect the Rescue image, Linux package, C2 application, notices, manifest and checksums in the new directory. Only the persistent application is eligible. Test manual restoration on an unloaded unit before publishing a new build. Never distribute a booted image, a provisioned kit or emulator media.
+Inspect the Rescue image, Linux package, C2 application, notices, manifest and checksums in the new directory. Follow the [delivery checklist](docs/first-release.md) on these exact bytes. Compare the draft body, revision and six downloaded assets to the reviewed set. Verify the tag is still absent. When main advances, keep the draft SHA as the workflow revision. Only the persistent application is eligible. Test manual restoration on an unloaded unit before publishing a new build. Never distribute a booted image, a provisioned kit or emulator media.
 
 ### Publish a reviewed set
 

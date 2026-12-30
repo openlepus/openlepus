@@ -50,12 +50,24 @@ The paths below use the [default build directory](development.md#build-directory
 Install `qemu-system-arm`, Clang, LLD, the LLVM tools including `llvm-ar` and `llvm-strip`, GNU Make, binutils, GNU cpio, `libarchive-tools`, `squashfs-tools`, GNU tar, xz, patch, bc, bison, flex, OpenSSL, libelf and OpenSSL development headers, e2fsprogs and a browser test environment. The [host profiles](../tools/setup/ubuntu-host.sh) list the Ubuntu packages for the lab and firmware builds. First builds download source archives and target packages.
 
 ```sh
+bash tools/setup/install-web.sh
+export PATH="$PWD/tests/e2e/node_modules/.bin:$PATH"
 moon run tools/build.mbtx -- qemu
 JOBS=6 moon run tools/build.mbtx -- kernel
 moon run tools/build.mbtx -- arm64 guest
 moon run tools/image.mbtx -- lab
-bash tools/setup/install-web.sh
 ```
+
+If the build container provides a standalone esbuild matching the Web lockfile, keep it on the path. The npm launcher requires Node.js in the same environment.
+
+For [release startup profiling](development.md#choosing-a-build-tool), prepare
+`qemu` and `kernel` above before building the board. The virt guest needs
+`kernel/out/arch/arm64/boot/Image` built with the current
+[virt configuration](../platform/boards/virt/linux.config), including the
+virtio SCSI driver, SCSI disk support and SquashFS. If the guest waits for
+`/dev/sda`, check that kernel first. Rebuild stale inputs in a fresh directory.
+The BPI-R3 kernel under `bpi-r3/kernel` serves a separate target. A successful
+profile reports a startup symbol count after manager, HTTPS and routing are ready.
 
 Rebuilding the lab replaces test identities. Stop guests first and rebuild dependent firmware afterward.
 
