@@ -54,12 +54,12 @@ risks of a second network. Do not show credentials in a recording.
    The trial reads the active profile from LittleFS without changing it.
    Use an 8–63 character printable ASCII passphrase. A raw 64-digit PSK
    cannot be reused with a different SSID. The saved SSID must differ
-   from `OpenLepus-Trial`.
+   from `OpenLepus-Plug`.
 2. Startup validates the flash layout and images and reads the saved
    profile without writing to it. Unusable settings trigger recovery with
    the relay off. A valid profile allows local AP access even when the
    uplink is offline.
-3. Join `OpenLepus-Trial` with the upstream Wi-Fi passphrase. Use one
+3. Join `OpenLepus-Plug` with the upstream Wi-Fi passphrase. Use one
    trial device at a time. Open `http://openlepus.plug/` on the AP.
    The [power dialog](#guarded-power-trial) prevents accidental clicks.
    Anyone with management access on either interface can control the relay
@@ -74,6 +74,38 @@ risks of a second network. Do not show credentials in a recording.
    original application without formatting storage, then verify the
    running version, retained settings, recovery access and output off.
    A reboot alone does not establish successful restoration.
+
+### Recorded v0.0.1 hardware run
+
+The [installation video](../../assets/demo/hy-zgcz008.mp4) follows one unloaded
+HYDIZI HY-ZGCZ008 batch 27 plug. The ESP32-C2 ran a 728,704-byte app0
+image built with ESP-IDF 5.5.5. The browser used the station connection.
+The Linux test client used only `wlan0` in an isolated network namespace.
+
+- **Addressing and DNS.** The client joined `OpenLepus-Plug` with an empty
+  resolver configuration. DHCP supplied `192.0.2.100/24` for 60 seconds
+  and `192.0.2.1` as both gateway and DNS server. The client applied the
+  DNS option automatically. The default resolver answered `openlepus.plug`
+  with `192.0.2.1` and resolved `mirrors.tuna.tsinghua.edu.cn`.
+- **Metering.** With the relay off, the 60-second voltage chart continued
+  to update. One sample reported 242.507 V, 0 mA and 0 W.
+- **Recovery.** After the recording, Safeboot restored the saved Tasmota
+  16.1.0 Fast Read application. Readback matched the boot region, Safeboot
+  and application hashes before and after a further restart. Settings
+  and recovery access were retained. The relay stayed off at 0 W.
+
+The client requested the first 512 KiB and then the first 2 MiB of the
+[Debian package index on the Tsinghua mirror](https://mirrors.tuna.tsinghua.edu.cn/debian/dists/stable/main/binary-amd64/Packages.xz)
+over HTTPS. Each request used a fresh IPv4 curl process bound to `wlan0`.
+
+| HTTP range (bytes) | Status | Bytes received | curl average (B/s) | Mbit/s |
+| --- | --- | ---: | ---: | ---: |
+| 0–524287 | 206 | 524,288 | 434,572 | 3.48 |
+| 0–2097151 | 206 | 2,097,152 | 790,684 | 6.33 |
+
+Each row is one end-to-end transfer. Multiply bytes per second by eight
+and divide by one million for decimal Mbit/s. These short downloads do
+not establish sustained throughput or radio capacity.
 
 ### Build and exercise the saved profile
 

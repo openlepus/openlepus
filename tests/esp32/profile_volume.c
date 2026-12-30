@@ -40,7 +40,7 @@ int main(int argc, char **argv) {
       : argv[2][0] == '3'
           ? "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
           : "first-guest-key";
-  const char *fields[] = {argv[2][0] == '4' ? "OpenLepus-Trial" : "first",
+  const char *fields[] = {argv[2][0] == '4' ? "OpenLepus-Plug" : "first",
                           "second", settings[0xec8] ? "" : key,
                           settings[0xec8] ? "second-guest-key" : ""};
   size_t off = 0x17 + 4;

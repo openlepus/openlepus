@@ -15,7 +15,7 @@
 
 OpenLepus 是一个开源项目。我们用 MoonBit 开发了家用路由器操作系统 **OpenLepus Router**。通过网线连接设备，就能在本地 Web 界面管理路由器。首次访问无需联网或同步时钟。
 
-[下载 RC2](https://github.com/openlepus/openlepus/releases/tag/v0.0.1-rc.2)，获取 BPI-R3 的 Web Rescue 镜像、配套 Linux 安装包和独立的 ESP32-C2 插座应用。[RC1](https://github.com/openlepus/openlepus/releases/tag/v0.0.1-rc.1) 仍提供内存运行的路由系统和旧版限时插座固件。
+在 [GitHub Releases](https://github.com/openlepus/openlepus/releases) 查看可下载的文件。BPI-R3 需要 Web Rescue 镜像和配套 Linux 安装包。ESP32-C2 插座使用单独的 app0 固件。
 
 [首次使用与恢复](docs/getting-started_zh_CN.md) · [平台与限制](docs/platforms.md) · [发布验收](docs/first-release.md)
 
@@ -36,28 +36,29 @@ OpenLepus 是一个开源项目。我们用 MoonBit 开发了家用路由器操�
 
 [用 QEMU 运行 RC2 下载包](docs/qemu_zh_CN.md) · [Compact SD 布局与恢复流程](docs/bpi-r3-hardware.md#compact-sd)
 
-[观看 BPI-R3 真机录屏（MP4，3 分 21 秒）](assets/demo/bpi-r3.mp4) · [Web Rescue 实机截图](assets/demo/bpi-r3-rescue.png)
+## 真机演示
 
-视频从 Linux 下写入 256MB TF 卡开始，展示 BPI-R3 实机从 U-Boot 进入 UEFI Web Rescue、安装 Linux 和打开管理页的过程。浏览器和精选串口日志同步显示。写卡和回读等待已加速。录制使用 RC2 之后的本地构建，文件名和盘符请以实际环境为准。
+### BPI-R3 路由器
 
-## 路由器功能
+从 Linux 写入 256MB TF 卡开始，跟随串口日志查看 U-Boot 如何启动 UEFI Web Rescue，再通过浏览器安装 Linux，切换界面语言和明暗主题。视频缩短了写卡和回读的等待时间。请按实际情况替换文件名和设备路径。
 
-- 通过 DHCPv4 分配局域网地址。即使外网中断，也能解析本地租约中的主机名。
-- 通过 DHCP 获取 WAN 配置或使用静态地址，向上游转发 DNS 查询，并通过 NAT 转发 IPv4 流量。
-- 试用新的 LAN 设置，重新连接后确认。即使关闭管理页面，试用到期后路由器也会自动恢复原配置。
-- 重启后保留已确认的设置和仍有效的租约。恢复出厂设置时保留设备身份。
+[![BPI-R3 真机预览，左侧切换语言和主题，右侧串口显示 Linux 启动日志](assets/demo/bpi-r3.gif)](assets/demo/bpi-r3.mp4)
 
-<p align="center">
-  <img src="assets/demo/bpi-r3-zh-CN.png" width="320" alt="在 390 像素宽的浏览器中访问 BPI-R3，滚动到系统信息时，OpenLepus Router 标志和状态栏仍然可见。">
-</p>
+[▶ 观看完整视频（3 分 21 秒，MP4）](assets/demo/bpi-r3.mp4) · [Web Rescue 截图](assets/demo/bpi-r3-rescue.png) · [手机界面](assets/demo/bpi-r3-zh-CN.png)
+
+### HYDIZI 智能插座
+
+在第 27 批 HY-ZGCZ008 上备份配置、刷入 v0.0.1，再用电脑连接 `OpenLepus-Plug`。插座自动分配地址和 DNS。视频展示了清华镜像站下载测速和空载时的电压曲线。
+
+[![插座真机预览，左侧显示电压曲线，右侧 Linux 终端显示 DNS 查询和下载速度](assets/demo/hy-zgcz008.gif)](assets/demo/hy-zgcz008.mp4)
+
+[▶ 观看完整视频（2 分 13 秒，MP4）](assets/demo/hy-zgcz008.mp4) · [刷写前检查与恢复](docs/getting-started_zh_CN.md#实验性-esp32-c2-插座) · [实测结果](platform/rtos/trial.md#recorded-v001-hardware-run)
 
 ## 分层架构
 
 Linux 路由器用独立进程运行网络服务。Web Rescue 和 [ESP32-C2 智能插座](platform/rtos/)则各自在事件循环中运行网络服务。Web Rescue 仅在 UEFI 或 U-Boot 救援模式下运行。
 
 ![路由器、Web Rescue 和 IoT 智能插座各自运行网络服务，共用可移植的 MoonBit 核心。](docs/diagrams/architecture-zh-CN.svg)
-
-> **纯粹为了好玩，我们把智能插座改成了 Wi-Fi 路由器。** [真机实测](platform/rtos/trial.md#comparing-intermediate-queue-limits)表现还不错。电脑连上插座的热点后，HTTPS 下载和上传速率的中位数分别达到 3.73 和 3.01 Mbit/s，计时包含建立连接的时间。
 
 ## 实测硬件
 
@@ -73,8 +74,6 @@ Linux 路由器用独立进程运行网络服务。Web Rescue 和 [ESP32-C2 智�
 表中列出的是硬件规格。[BPI-R3 有线测试](docs/bpi-r3-hardware.md)未覆盖板载 Wi-Fi 和 SFP。
 
 HYDIZI 链接指向[设备资料页](https://templates.blakadder.com/HYDIZI_HY-ZGCZ008.html)列出的宏盈电子淘宝店。请以实物为准，核对批次和计量硬件。
-
-[观看插座真机刷写与上网测试（MP4，2 分 20 秒）](assets/demo/hy-zgcz008.mp4) · [刷写前检查与恢复](docs/getting-started_zh_CN.md#实验性-esp32-c2-插座)
 
 这只插座出厂预装 Tasmota 15.5.0 中文定制版，后来刷入了修复 Flash 快速读取问题的 Tasmota 16.1.0 定制版。[OpenLepus 真机试验](platform/rtos/trial.md)保留了 832 KiB 的 Safeboot 恢复分区，在 2,880 KiB 的应用分区中运行，另有 320 KiB 的文件系统。试验结束后已恢复并核对备份。
 
