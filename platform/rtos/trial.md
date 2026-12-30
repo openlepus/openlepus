@@ -1,17 +1,19 @@
-# Return to Safeboot during an ESP32 trial
+# ESP32-C2 installation and recovery
 
 This experiment keeps the [4 MiB partition table](esp32/safeboot.csv).
 The factory application occupies 832 KiB at `0x10000`. The **only** OTA
 slot is app0 at `0xe0000` with 2880 KiB. Returning to factory gives the
 operator a recovery environment. Restoring the previous main firmware
-requires a separate compatible image. Do not install the test builds.
+requires a separate compatible image. Only use the board-specific app0
+file on hardware. Keep the full guest images on disposable virtual media.
 
 ## Before a C2 trial
 
 The installer must bring the restore application for the firmware currently
 on the plug. OpenLepus cannot identify every installed build or provide a
-universal replacement. The five-minute return opens Safeboot. It does not
-restore the previous application.
+universal replacement. The current saved hotspot build has no time limit.
+Normal restarts keep OpenLepus. The published RC1 application still returns
+to Safeboot after five minutes.
 
 Use the existing vendor interface and trusted device records to check every
 row before upload. Stop if a value is unknown or differs. A product label
@@ -34,15 +36,10 @@ alone cannot establish compatibility.
    to upload the saved application from a local browser. Keep it available
    offline. Stop if the file, backup or return path is missing. A full flash
    dump, factory image or settings export cannot replace an app-only upload.
-3. Keep the outlet unloaded and the network isolated. Use only the verified
-   app0 file for the trial. Once Safeboot returns, restore the saved
-   application through the vendor interface. Check the original version,
-   settings, recovery accessibility and output off before reconnecting a load.
-
-The guarded AP+STA profile ignores previous confirmation records and denies
-confirmation. A failed station connection cannot extend its timer. Recovery
-depends on the selector and timer being armed successfully. See the limits
-below before proceeding.
+3. Disconnect the load for flashing. On the verified device, enter Safeboot
+   through the vendor upgrade page and upload the app0 file without formatting.
+   Keep the network private. For lab acceptance, perform a full restoration
+   using the steps below and verify another reboot.
 
 ## Saved Wi-Fi hotspot for the experimental APSTA image
 
@@ -58,18 +55,25 @@ risks of a second network. Do not show credentials in a recording.
    Use an 8–63 character printable ASCII passphrase. A raw 64-digit PSK
    cannot be reused with a different SSID. The saved SSID must differ
    from `OpenLepus-Trial`.
-2. The device selects recovery and arms the five-minute timer before
-   reading settings. Missing, corrupt or incompatible settings leave the
-   relay off and start no network services. Wait for Safeboot. A valid
-   saved profile allows local AP access even if the uplink is offline.
+2. Startup validates the flash layout and images and reads the saved
+   profile without writing to it. Unusable settings trigger recovery with
+   the relay off. A valid profile allows local AP access even when the
+   uplink is offline.
 3. Join `OpenLepus-Trial` with the upstream Wi-Fi passphrase. Use one
    trial device at a time. Open `http://openlepus.plug/` on the AP.
    The [power dialog](#guarded-power-trial) prevents accidental clicks.
-   Anyone with management access on either interface can control the relay.
+   Anyone with management access on either interface can control the relay
+   or request recovery. Use an isolated network throughout.
 4. Avoid uplinks overlapping `192.0.2.0/24`. A conflicting lease blocks
-   Internet forwarding and triggers a return to recovery. Neither
-   disconnect nor power confirmation extends the deadline. Restore the
-   previous application manually after the trial.
+   Internet forwarding and triggers a return to recovery.
+5. To switch back, disconnect the load, open `http://openlepus.plug/recovery`
+   and confirm **Restart into Safeboot**. OpenLepus turns the relay off,
+   selects and checks the factory partition, then restarts. The browser
+   request may time out during reboot.
+   Verify the vendor recovery page independently. Upload the checked
+   original application without formatting storage, then verify the
+   running version, retained settings, recovery access and output off.
+   A reboot alone does not establish successful restoration.
 
 ### Build and exercise the saved profile
 
@@ -103,9 +107,18 @@ cmake -S platform/rtos/esp32 -B "$b" -G Ninja -DIDF_TARGET=esp32c3 \
   -DSAVED_HOTSPOT=ON
 ninja -C "$b" -j7
 moon run tests/esp32/trial.mbtx -- "$b" --hotspot .local/littlefs
+moon run tests/esp32/trial.mbtx -- "$b" --restore .local/littlefs
 ```
 
+The restore case verifies an unchanged flash image across a normal boot,
+restarts the guest, waits past the original five-minute deadline, switches
+the simulated output and requests recovery through the browser endpoint.
+The C3 factory witness cannot verify a C2 vendor application write.
+
 ## Boot and confirmation
+
+The following steps apply to the original timed confirmation fixture.
+The persistent build skips the timer, receipt and confirmation flow.
 
 1. The [adapter](esp32/main/trial.c) checks the layout, running and selected
    partitions and both app images. It compares single-line Fast Read with
@@ -245,7 +258,7 @@ the non-inverted GPIO6 relay of the verified board. All other boards and
 the guest keep simulated output. Check the board mapping first and leave
 the outlet empty throughout the test. The [driver](esp32/main/power.c)
 sets the output latch low before enabling the pin at application startup.
-The timer locks out writes and deasserts the pin before restart. This
+The shutdown handler locks out writes and deasserts the pin before restart. This
 cannot guarantee the electrical state during ROM boot, a crash or factory
 recovery. The reported state reflects the GPIO readback at command time.
 There is no independent contact or voltage sensor in this build.

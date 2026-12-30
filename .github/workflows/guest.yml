@@ -266,6 +266,17 @@ jobs:
       - name: Check EFI Rescue and Compact SD firmware
         if: matrix.profile != 'hardware'
         run: bash .github/ci/guest-board.sh efi
+      - name: Verify the physical Rescue image and its unsigned Linux package
+        if: matrix.profile != 'hardware'
+        run: |
+          moon run tools/showcase.mbtx -- factory board
+          # Keep the board pair separate from the provisioned emulator kit.
+          mv "$OPENLEPUS_BUILD_DIR/verification" "$RUNNER_TEMP/board"
+          mv "$OPENLEPUS_BUILD_DIR/compact-install" "$RUNNER_TEMP/board-inputs"
+          gzip -n "$RUNNER_TEMP/board/bpi-r3-sd.img"
+          moon run tools/check/installation.mbtx -- board "$RUNNER_TEMP/board/bpi-r3-sd.img.gz" \
+            "$RUNNER_TEMP/board/compact-1.olup" \
+            "$OPENLEPUS_BUILD_DIR/recovery-dhcp-mdns-tls-mt7986-compact-factory.efi"
       - name: Install from the browser on an isolated MT7986 LAN
         if: matrix.profile != 'hardware'
         timeout-minutes: 15

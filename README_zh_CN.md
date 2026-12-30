@@ -15,18 +15,18 @@
 
 OpenLepus 是用 MoonBit 编写的开源家用路由器操作系统。通过网线连接设备，就能在本地 Web 界面管理路由器。首次访问无需联网或同步时钟。
 
-[**v0.0.1-rc.1**](https://github.com/openlepus/openlepus/releases/tag/v0.0.1-rc.1) 提供两种试用方式。BPI-R3 有线路由器在内存中运行，实验性 ESP32-C2 插座可试用五分钟。插座试用会覆盖原应用，结束后须手动恢复。
+安装版 BPI-R3 使用 Web Rescue 启动镜像和配套的 Linux 安装包，ESP32-C2 插座使用独立的应用固件。这些下载文件仍在准备中。[RC1](https://github.com/openlepus/openlepus/releases/tag/v0.0.1-rc.1) 仍提供内存运行的路由系统和旧版限时插座固件。
 
 [首次使用与恢复](docs/getting-started_zh_CN.md) · [平台与限制](docs/platforms.md) · [发布验收](docs/first-release.md)
 
 > [!WARNING]
-> 仅在下文列出的 BPI-R3（2 GB DDR4）和 HYDIZI HY-ZGCZ008 智能插座（第 27 批）上做过真机测试，其他硬件尚未实测。写入前请核对型号、硬件版本和存储布局，离线备份原固件和配置，并确认能按[恢复指南](docs/getting-started_zh_CN.md)恢复。请保留原 TF 卡，用备用卡测试。插座试用会覆盖主应用，结束后需要手动恢复。
+> 仅在下文列出的 BPI-R3（2 GB DDR4）和 HYDIZI HY-ZGCZ008 智能插座（第 27 批）上做过真机测试，其他硬件尚未实测。写入前请核对型号、硬件版本和存储布局，离线备份原固件和配置，并确认能按[恢复指南](docs/getting-started_zh_CN.md)恢复。请保留原 TF 卡，用备用卡测试。安装插座应用会覆盖原主应用。新构建无使用时限，请保留原应用以便按需恢复。已发布的 RC1 仍会在五分钟后进入 Safeboot。
 >
 > 有线版管理界面无需登录，任何能访问页面的人都能管理路由器。请使用隔离的可信局域网，并通过可信串口核对证书指纹。
 
 ## 浏览器安装演示
 
-BPI-R3 QEMU 演示在 Linux 启动前进入 Web Rescue。验证镜像使用全新 TF 卡引导。如果固件已内置 Rescue，可以直接进入，无需单独的引导卡。该镜像仍待真机验收。
+在 BPI-R3 上，请使用备用 TF 卡，按[首次使用指南](docs/getting-started_zh_CN.md)操作。本地构建已在 256MB、8GB 和 32GB 卡上通过安装测试，其中 256MB 和 32GB 卡还通过了升级中断和回滚测试。没有实机也可以使用 QEMU 演示。
 
 1. 按下方手册启动隔离的 QEMU 环境。工具自动启动 Chrome，在临时环境中信任两张设备证书，保持 WAN 断开。
 2. 打开 [Web Rescue](https://rescue.local)，选择来源可信、与镜像配套的无签名安装包，核对 BPI-R3 SD 目标和版本。勾选写盘确认框，点击「安装并重启」。
@@ -83,6 +83,8 @@ Sans-I/O 协议处理报文、事件和时间，平台适配器负责 I/O。运�
 [了解架构](docs/architecture.md) · [比较平台能力](docs/platforms.md)
 
 ## 已知问题
+
+**大容量 TF 卡。** Linux 可能提示备份 GPT 的位置异常。请保留原位置，移到卡尾会导致 Rescue 无法识别分区布局。剩余空间暂不分配。
 
 **BPI-R3 从 TF 卡启动。** 在一张新买的 32GB 卡上，U-Boot 偶尔会在 Linux 启动前读不到环境变量或 FIT 镜像。Compact 启动固件 RC2 将 U-Boot 读卡频率限制在 25 MHz 以内，同一张卡随后[通过了多次启动测试](https://github.com/openlepus/openlepus/issues/328#issuecomment-8212200311)。根因仍未确认。如需换用已验证的备用卡，请先断电。
 

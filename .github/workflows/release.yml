@@ -91,6 +91,7 @@ jobs:
         with:
           name: release-plan
           path: release-plan
+      - uses: ./.github/actions/setup-moonbit
       - name: Verify, publish and compare public downloads
         env:
           GH_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}

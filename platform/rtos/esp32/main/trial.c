@@ -126,11 +126,16 @@ static void expire(void *arg) {
 
 int trial_arm(void) {
   esp_timer_create_args_t args = {.callback = expire, .name = "trial"};
+#ifdef POWER_TRIAL
+  const int64_t duration = POWER_WINDOW_US;
+#else
+  const int64_t duration = 300000000;
+#endif
   if (!recover())
     return 0;
   start = esp_timer_get_time();
   if (esp_timer_create(&args, &timer) != ESP_OK ||
-      esp_timer_start_once(timer, 300000000) != ESP_OK)
+      esp_timer_start_once(timer, duration) != ESP_OK)
     esp_restart();
   nonce = (esp_random() & 0x7fffffff) | 1;
   puts("TRIAL armed");
@@ -138,6 +143,21 @@ int trial_arm(void) {
 }
 
 int64_t trial_elapsed(void) { return esp_timer_get_time() - start; }
+#ifdef SAVED_HOTSPOT
+int recovery_token(void) {
+  if (!nonce)
+    nonce = (esp_random() & 0x7fffffff) | 1;
+  return nonce;
+}
+
+int manual_recovery(void) {
+  // Only change the next boot on explicit request or unusable Wi-Fi settings.
+  power_stop();
+  if (!recover())
+    return 503;
+  esp_restart();
+}
+#endif
 int trial_nonce(void) {
 #if defined(TRIAL_SAVED_STA) || defined(POWER_TRIAL)
   // This profile always returns to factory, even on a shared LAN.

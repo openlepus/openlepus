@@ -15,21 +15,18 @@
 
 OpenLepus is an open-source home router OS written in MoonBit. Connect over Ethernet to manage the router from a local Web dashboard, even without Internet access or a synchronized clock.
 
-[**v0.0.1-rc.1**](https://github.com/openlepus/openlepus/releases/tag/v0.0.1-rc.1) offers a wired BPI-R3 router that runs in RAM and a five-minute experimental ESP32-C2 plug trial. The plug trial replaces the installed application and requires manual restoration.
+The BPI-R3 installation build pairs a Web Rescue boot image with a Linux package. The ESP32-C2 plug uses a separate application. These downloads are in preparation. [RC1](https://github.com/openlepus/openlepus/releases/tag/v0.0.1-rc.1) still contains the RAM-only router and the older timed plug trial.
 
 [First use and recovery](docs/getting-started.md) · [Platforms and limits](docs/platforms.md) · [Release checks](docs/first-release.md)
 
 > [!WARNING]
-> Physical tests cover only the BPI-R3 (2 GB DDR4) and HYDIZI HY-ZGCZ008 smart plug (batch 27) described below. We have not tested other hardware. Check the model, revision and storage layout before writing. Back up the original firmware and settings offline and verify the [recovery procedure](docs/getting-started.md). Keep the original TF card intact and use a spare. The plug trial overwrites the main application and requires manual restoration.
+> Physical tests cover only the BPI-R3 (2 GB DDR4) and HYDIZI HY-ZGCZ008 smart plug (batch 27) described below. We have not tested other hardware. Check the model, revision and storage layout before writing. Back up the original firmware and settings offline and verify the [recovery procedure](docs/getting-started.md). Keep the original TF card intact and use a spare. Installing the plug application overwrites the previous firmware. The new build has no time limit. Keep the original application for optional recovery. Published RC1 still enters Safeboot after five minutes.
 >
 > The wired target has no Web login. Anyone who can reach the dashboard can administer the router. Use an isolated, trusted LAN and verify the certificate fingerprint over a trusted serial connection.
 
 ## Browser installation showcase
 
-The BPI-R3 QEMU showcase starts Web Rescue before Linux. The validation
-image boots from a fresh TF card. Firmware with built-in Rescue can offer
-the same entry point without a separate boot card. Physical acceptance
-of this image is pending.
+On a BPI-R3, start with a spare TF card and follow [first use](docs/getting-started.md). Local builds passed installation on 256MB, 8GB and 32GB cards. We tested interrupted upgrades and rollback on 256MB and 32GB. To try the interface without hardware, use QEMU.
 
 1. Start the isolated QEMU lab using the walkthrough below. It starts Chrome with both device certificates trusted and the WAN disconnected.
 2. Open [Web Rescue](https://rescue.local). Select the matching unsigned package from a trusted source and check the BPI-R3 SD target and version. Check the box to confirm the disk write, then select **Install and restart**.
@@ -86,6 +83,8 @@ Sans-I/O protocols process packets, events and time. Platform adapters handle I/
 [Explore the architecture](docs/architecture.md) · [Compare platform capabilities](docs/platforms.md)
 
 ## Known issues
+
+**Large TF cards.** Linux may warn about the backup GPT position. Leave it in place. Moving it to the end of the card prevents Rescue from recognizing the layout. Extra space stays unallocated.
 
 **BPI-R3 TF boot.** On one new 32 GB card, U-Boot intermittently failed to read the environment or FIT before Linux started. Compact firmware RC2 limits U-Boot SD reads to 25 MHz. The same card [passed repeated boot tests](https://github.com/openlepus/openlepus/issues/328#issuecomment-8212200311). The cause remains unconfirmed. Power off before switching to a known-good spare.
 

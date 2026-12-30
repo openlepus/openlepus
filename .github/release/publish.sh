@@ -13,7 +13,7 @@ trap 'rm -rf -- "$tmp"' EXIT
 assets="$tmp/assets"
 mkdir "$assets"
 gh release view "$rc" --json body,isDraft,isPrerelease,targetCommitish,assets >"$tmp/input"
-jq -e --arg sha "$sha" '.targetCommitish==$sha and (.assets|length)==5' "$tmp/input" >/dev/null
+jq -e --arg sha "$sha" '.targetCommitish==$sha and (.assets|length)==6' "$tmp/input" >/dev/null
 case "$mode" in
   prerelease)
     [[ $rc == "$(jq -r .rc "$out/plan.json")" ]]
@@ -35,10 +35,16 @@ for workflow in ci.yml guest.yml; do
 done
 gh release download "$rc" --dir "$assets"
 bash "$here/assets.sh" verify "$assets" "$rc" "$sha" "$DIGEST"
+# Rehearsal builds exercise packaging only. The actual plug build must
+# complete the attended return to Safeboot before release review.
+if ! jq -e --arg plug "openlepus-$base-esp32c2-app0.bin" '.artifacts[$plug].app0.mode == "persistent"' "$assets/manifest.json" >/dev/null; then
+  echo "The attended recovery rehearsal cannot be published." >&2
+  exit 1
+fi
 # Only fetch versioned public sources from our archive, without credentials.
 jq -er '.corresponding_sources[] | [.url,.sha256] | @tsv' "$assets/manifest.json" |
   while IFS=$'\t' read -r url hash; do
-    [[ $url =~ ^https://github.com/openlepus/openlepus-sources/releases/download/[a-z0-9._+-]+/[a-z0-9._+-]+\.tar$ ]]
+    [[ $url == https://github.com/openlepus/openlepus-firmware/releases/download/firmware-v0.0.1-rc.2/bpi-r3-source.tar.gz || $url =~ ^https://github.com/openlepus/openlepus-sources/releases/download/[a-z0-9._+-]+/[a-z0-9._+-]+\.tar$ ]]
     curl -q -fsSL --proto '=https' --retry 3 --max-time 300 -o "$tmp/source" "$url"
     [[ $(sha256sum "$tmp/source" | cut -d' ' -f1) == "$hash" ]]
   done
@@ -72,14 +78,14 @@ if [[ $mode == stable ]]; then
 fi
 # Recheck the exact draft immediately before publication.
 gh release view "$dest" --json isDraft,targetCommitish,assets |
-  jq -e --arg sha "$sha" '.isDraft and .targetCommitish==$sha and (.assets|length)==5' >/dev/null
+  jq -e --arg sha "$sha" '.isDraft and .targetCommitish==$sha and (.assets|length)==6' >/dev/null
 gh release download "$dest" --dir "$tmp/draft"
 diff -qr "$assets" "$tmp/draft"
 gh release edit "$dest" --target "$sha" --notes-file "$tmp/body" --draft=false "${flags[@]}"
 gh release view "$dest" --json isDraft,isPrerelease,assets,body |
   jq -e --arg mode "$mode" --arg digest "$digest" \
     '(.isDraft|not) and (.isPrerelease==($mode=="prerelease")) and
-     (.assets|length)==5 and (.body|contains($digest) and contains("## Changelog"))' >/dev/null
+     (.assets|length)==6 and (.body|contains($digest) and contains("## Changelog"))' >/dev/null
 [[ $(gh api "repos/$GITHUB_REPOSITORY/commits/$dest" --jq .sha) == "$sha" ]]
 mkdir "$tmp/public"
 for file in "$assets"/*; do

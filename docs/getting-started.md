@@ -2,15 +2,24 @@
 
 English · [简体中文](getting-started_zh_CN.md)
 
-Choose one trial from [v0.0.1-rc.1](https://github.com/openlepus/openlepus/releases/tag/v0.0.1-rc.1). Download all five attachments into an empty directory. Verify the files as described below. Check the hardware and source revision in `manifest.json`. Stop on any mismatch. Neither trial supports OTA updates.
+Check which files you have. The installation set in preparation has six attachments. [RC1](https://github.com/openlepus/openlepus/releases/tag/v0.0.1-rc.1) has five and uses the Live steps below. Download one complete set into an empty directory. Check the hardware and source revision in `manifest.json`. Stop on any mismatch.
 
 ## Verify a download and identify the device
 
-Run `sha256sum SHA256SUMS` in the download directory and compare the complete digest with the trusted release record. Only then run `sha256sum -c SHA256SUMS` and check for four `OK` results. The second check alone cannot detect someone replacing both the firmware and checksum file.
+Run `sha256sum SHA256SUMS` in the download directory and compare the complete digest with the trusted release record. Only then run `sha256sum -c SHA256SUMS` and check for five `OK` results (four for RC1). The second check alone cannot detect someone replacing both the firmware and checksum file.
 
-When connecting to BPI-R3 Live, open the browser’s certificate details. Compare every byte of the server certificate’s SHA-256 fingerprint with the trusted UART output from this boot. Ignore case and colon separators. Stop if the fingerprint is missing or differs. A download digest cannot identify the device serving the page.
+Rescue and Linux each have their own certificate. In the browser, compare its SHA-256 fingerprint with the corresponding trusted UART output (3.3 V, 115200 8N1). Ignore case and colon separators. Stop if the fingerprint is missing or differs. A download digest cannot identify the device serving the page.
 
 For a locally built Compact package, see [Verify a local build](showcase.md#verify-a-local-build).
+
+## BPI-R3 installation and repair
+
+Use the 2 GB DDR4 board set to boot from SD. Keep the original card and an offline backup. The following steps require a matched pair from the same build.
+
+1. **Writing the image erases the selected card.** Decompress `openlepus-v0.0.1-bpi-r3-rescue.img.gz` and write the raw image to a spare TF card with at least 491520 sectors of 512 bytes. Verify the write. Decline formatting, resizing or moving the backup GPT, including on 8GB and 32GB cards.
+2. With power off, insert the card. Leave WAN disconnected and isolate the LAN. Connect one trusted computer using automatic IPv4 and DNS. Power on and open `https://rescue.local`. Anyone on this LAN can authorize writes.
+3. Select `openlepus-v0.0.1-bpi-r3-linux.olup` from a trusted source. The package is unsigned. Check the BPI-R3 SD target and the version in the manifest, confirm the write and select **Install and restart**. Renew the wired lease if needed. Verify the separate certificate at `https://router.local`.
+4. For upgrade or repair, select **Web Rescue** in the boot menu and confirm **Repair and restart** with the matching package. Resume an interrupted write with the identical file. If a trial boot hangs, power cycle to return to the last confirmed system. First installation has no previous system. Shared settings do not roll back. To return to the original system, power off and reinstall the original card.
 
 ## BPI-R3 wired Live
 
@@ -24,10 +33,12 @@ Use the 2 GiB board with the known-good SD boot configuration and U-Boot version
 
 ## Experimental ESP32-C2 plug
 
-**Uploading the application overwrites the only main application.** Use an attended, unloaded HYDIZI HY-ZGCZ008 batch 27 plug on a private network. Check every hardware, partition, Safeboot and Wi-Fi requirement in the release. Keep a private settings backup and a compatible original application verified against a trusted digest offline. Verify browser recovery access before uploading. Stop if any check is uncertain.
+**Uploading the application overwrites the only main application.** For installation, keep the HYDIZI HY-ZGCZ008 batch 27 plug attended and unloaded. Keep management access on a trusted private network. Check every hardware, partition, Safeboot and Wi-Fi requirement in the release. Keep a private settings backup and a compatible original application verified against a trusted digest offline. Verify browser recovery access before uploading. Stop if any check is uncertain.
 
 Use the vendor browser upload for the app0 file. Join `OpenLepus-Trial` with the saved uplink password and open `http://openlepus.plug/`. Sharing the password grants access to both networks. The first switch action on each page asks for confirmation. Anyone with management access can switch the outlet.
 
-After five minutes the device restarts into Safeboot. Restore the original application manually in the recovery browser UI. Verify the original version, settings, recovery access and output off before reconnecting a load.
+The new [saved hotspot build](../platform/rtos/trial.md) runs without a time limit and starts again after a normal reboot. Published RC1 still enters Safeboot after five minutes.
+
+To switch back, disconnect the load, open `http://openlepus.plug/recovery` and confirm **Restart into Safeboot**. Any client with management access can do this. In Safeboot, upload the saved original application without formatting storage. Check the version, settings, recovery access and output off before reconnecting a load.
 
 For a virtual installation, follow the separate [QEMU walkthrough](showcase.md).

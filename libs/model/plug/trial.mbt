@@ -61,13 +61,16 @@ pub fn trial_confirmed(
 }
 
 ///|
-/// Only direct, boot-scoped writes can reach the guarded output.
+/// Only direct, boot-scoped writes in an armed lab trial (2) or a
+/// verified persistent plug (4) can reach the guarded output.
 pub fn power_allowed(
   state : Int32,
   op : Int32,
   current_boot : Bool,
 ) -> Bool where {
-  proof_ensure: ok => ok == (state == 2 && current_boot && (op == 5 || op == 6)),
+  proof_ensure: ok => {
+    ok == ((state == 2 || state == 4) && current_boot && (op == 5 || op == 6))
+  },
 } {
-  state == 2 && current_boot && (op == 5 || op == 6)
+  (state == 2 || state == 4) && current_boot && (op == 5 || op == 6)
 }

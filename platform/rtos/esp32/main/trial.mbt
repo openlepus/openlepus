@@ -1,4 +1,7 @@
 ///|
+const MANUAL_RECOVERY = false
+
+///|
 extern "C" fn verify_images() -> Int32 = "trial_verify"
 
 ///|

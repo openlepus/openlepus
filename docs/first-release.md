@@ -1,6 +1,6 @@
 # First wired release review
 
-The public [v0.0.1 candidate](getting-started.md) offers BPI-R3 Live in RAM and a separate experimental plug trial. The [Compact SD](bpi-r3-hardware.md#compact-sd) wired image on fresh TF media remains an internal qualification target. Keep provisioned media and keys private. Use an isolated trusted LAN. Anyone who can reach the dashboard can administer the device.
+Qualify the [Web Rescue and Linux pair](getting-started.md) together on fresh TF media. RC1 Live exercises only the RAM path. Keep provisioned media and keys private. Use an isolated trusted LAN. Anyone who can reach the dashboard can administer the device.
 
 ## First-use checklist
 

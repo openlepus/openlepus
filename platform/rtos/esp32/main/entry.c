@@ -297,10 +297,12 @@ int start_services(void) {
 #ifdef SAVED_HOTSPOT
   extern bool saved_hotspot(unsigned char *key);
   unsigned char key[64] = {0};
-  // The recovery selector and timer are armed before this read. A failed
-  // preflight must never expose a fallback hotspot or enable the relay.
+  // A failed preflight must never expose a fallback hotspot or enable the relay.
   if (!saved_hotspot(key)) {
     mbedtls_platform_zeroize(key, sizeof(key));
+    extern int manual_recovery(void);
+    // Without the saved credentials the recovery page would be unreachable.
+    manual_recovery();
     return 0;
   }
   network(key);
@@ -435,7 +437,20 @@ void snapshot_hardware(int leases, int answers, int wan_up) {
   }
 }
 
-#ifdef SAFEBOOT_TRIAL
+#ifdef SAVED_HOTSPOT
+int recovery_page(int token) {
+  snprintf(input, sizeof(input),
+           "<title>OpenLepus</title><h1>Safeboot</h1>"
+           "<p>OpenLepus stays installed across restarts. Disconnect the load. Keep the original application and backup ready. "
+           "This will turn off the outlet and restart into recovery.</p>"
+           "<button onclick=\"if(confirm('Restart into Safeboot?')){"
+           "this.disabled=true;fetch('/recovery',{method:'POST',"
+           "headers:{'X-OpenLepus-Recovery':'%d'}})"
+           ".then(()=>location.reload())}\">Restart into Safeboot</button>",
+           token);
+  return 13;
+}
+#elif defined(SAFEBOOT_TRIAL)
 int trial_view(int nonce) {
   if (!nonce) {
 #if defined(TRIAL_SAVED_STA) || defined(POWER_TRIAL)

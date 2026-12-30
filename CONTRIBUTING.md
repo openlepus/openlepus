@@ -48,8 +48,20 @@ Use **Squash and merge** to land one commit per pull request. Check that the fin
 
 The [planner](.github/release/plan.sh) runs Semantic Release against a disposable local mirror. It starts at the last stable tag reachable from the selected commit. For the first release it includes the entire history from the root commit and uses the planned version 0.0.1. Later releases use the Conventional Commits preset. RC numbers advance independently. Both channels include the full release range, even when stable and the last RC share a commit. The artifact contains CHANGELOG.md and RELEASE_NOTES.md. The release body shows breaking changes and category counts above the expandable commit history.
 
-1. Stage the five [reviewed files](https://github.com/openlepus/openlepus/issues/668) in a GitHub prerelease draft for the proposed RC tag. Set the target to the full main commit SHA. Leave the tag uncreated. Include English release highlights, operating instructions, recovery limits, direct source links and the SHA-256 of SHA256SUMS in the draft body. Keep the base version in firmware filenames. In manifest.json set `version` to the exact RC tag and `integrated_commit` to the target SHA. List the four other files in SHA256SUMS in bytewise filename order.
+### Rehearse installation packaging
+
+Use a clean checkout, the [board factory build](docs/bpi-r3-hardware.md#factory-identity-on-fresh-compact-media) and the [C2 app0 export](platform/rtos/trial.md#build-and-exercise-the-saved-profile). Keep the board build in `OPENLEPUS_BUILD_DIR` and the ESP-IDF checkout in `IDF_PATH`. Download only `manifest.json` and `THIRD-PARTY-NOTICES.txt` from RC1 into `.local/rc1`. The packager checks their pinned hashes and the reused kernel, packages and radio libraries before carrying forward the dependency inventory.
+
+```sh
+bash .github/release/assets.sh stage .local/rehearsal v0.0.1-rc.2 "$(git rev-parse HEAD)" .local/hotspot-c2 .local/rc1
+```
+
+Inspect the Rescue image, Linux package, C2 application, notices, manifest and checksums in the new directory. Only the persistent application is eligible. Test manual restoration on an unloaded unit before publishing a new build. Never distribute a booted image, a provisioned kit or emulator media.
+
+### Publish a reviewed set
+
+1. Stage the six reviewed files in a GitHub prerelease draft for the proposed RC tag. Set the target to the full main commit SHA. Leave the tag uncreated. Include English release highlights, operating instructions, recovery limits, direct source links and the SHA-256 of SHA256SUMS in the draft body. Keep the base version in firmware filenames. In manifest.json set `version` to the exact RC tag and `integrated_commit` to the target SHA. List the five other files in SHA256SUMS in bytewise filename order.
 2. Run **prerelease** with the draft tag and the approved digest of SHA256SUMS. If main has advanced, set **revision** to the full reviewed commit SHA. The workflow checks main ancestry, both push workflows, the attachments and [versioned source downloads](https://github.com/openlepus/openlepus-sources). It appends the generated history, publishes the draft and verifies the public downloads.
-3. After hardware acceptance and stable release approval, run **stable** with the published RC tag and its original checksum digest. The workflow targets the RC commit, even if main has advanced. It preserves both firmware files and refreshes version metadata, checksums and release notes. Never reuse a published version.
+3. After hardware acceptance and stable release approval, run **stable** with the published RC tag and its original checksum digest. The workflow targets the RC commit, even if main has advanced. It preserves all three firmware files and refreshes version metadata, checksums and release notes. Never reuse a published version.
 
 The default token needs contents write and Actions read access only in the publish job. If the target revision changes workflow files relative to main, GitHub may require an authorized [release token](https://docs.github.com/en/rest/releases/releases#create-a-release) with workflow access. In that case use the optional RELEASE_TOKEN secret. If a run fails after publication, inspect the existing release before retrying.
