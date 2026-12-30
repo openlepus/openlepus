@@ -497,6 +497,12 @@ fn Payload::installer(
     @sh.seq([
       sh["Select Compact writer"] <+
         "rm \{out}/installer/install.mbt \{out}/installer/direct.mbt",
+      task("Select Compact imports", () => {
+        @fs.write_text(
+          out + "/installer/moon.pkg",
+          "import {\n  \"openlepus/model/rescue\",\n}\n",
+        )
+      }),
       sh["Stage Compact writer"] <+
         "cp platform/efi/rescue/compact.mbt platform/efi/rescue/compact_store.mbt \{out}/installer/",
       sh["Provision Compact installer"] <+

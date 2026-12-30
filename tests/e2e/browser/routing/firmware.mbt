@@ -160,9 +160,9 @@ async fn upload(
   let response = reply.unwrap()
   if response.status() == 422 {
     let message = if english {
-      "Invalid device model, signature or image."
+      "Package verification failed. Check the model and file."
     } else {
-      "机型、签名或镜像内容不正确"
+      "安装包校验失败，请核对机型和文件"
     }
     assert_eq(
       response.headers().get("x-openlepus-code"),

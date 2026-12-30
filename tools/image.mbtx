@@ -103,12 +103,6 @@ async fn provision(
   output : String,
   compact~ : Bool = false,
 ) -> Unit {
-  let key = @fs.read_text("\{source}/update.pub")
-    .replace_all(old="\r\n", new="\n")
-    .replace_all(old="\r", new="\n")
-  guard key.has_prefix("-----BEGIN PUBLIC KEY-----") else {
-    fail("Expected an RSA public key")
-  }
   let pins = StringBuilder()
   if compact {
     for
@@ -125,12 +119,20 @@ async fn provision(
       pins.write_string("\"\n")
     }
   } else {
+    let key = @fs.read_text("\{source}/update.pub")
+      .replace_all(old="\r\n", new="\n")
+      .replace_all(old="\r", new="\n")
+    guard key.has_prefix("-----BEGIN PUBLIC KEY-----") else {
+      fail("Expected an RSA public key")
+    }
+    pins.write_string(
+      "///|\nlet trust_anchor : String = \{key.escape(quote=true)}\n",
+    )
     write_seed(source, "\{output}/seed.h")
   }
   @fs.write_text(
     "\{output}/installer/anchor.mbt",
-    "///|\nlet trust_anchor : String = \{key.escape(quote=true)}\n" +
-    pins.to_string(),
+    pins.to_string().trim_start().to_owned(),
     permission=0o600,
   )
 }
@@ -176,7 +178,7 @@ async fn slot_header(
 }
 
 ///|
-/// OLUP signs the duplicate header and per-block digests. Hash the complete
+/// OLUP includes the duplicate header and per-block digests. Hash the complete
 /// slot including its OLST header, kernel padding and final partial block.
 async fn manifest(system : String, header : Bytes, size : Int32) -> Bytes {
   let input = @fs.open(system, mode=ReadOnly)
@@ -222,16 +224,16 @@ fn validate(version : String, format : String, pad : Bool) -> Bool raise {
 }
 
 ///|
-fn sign_update(
+fn pack_update(
   kernel : String,
   archive : String,
   version : String,
-  key : String,
+  key : String?,
   work : String,
   direct : Bool,
-  compact~ : Bool = false,
 ) -> async () -> Unit {
   () => {
+    let compact = key is None
     let system = "\{work}/system"
     let sig = "\{work}/sig"
     let (header, size) = slot_header(kernel, archive, version, direct, compact~)
@@ -243,16 +245,23 @@ fn sign_update(
     let @sh.Cmd(copy_archive) = sh <+ "cat -- \{archive}"
     copy_archive.run(stdout=AppendFile(system)) |> ignore
     guard @fs.file_size(system) == size.to_int64() else {
-      fail("Unexpected signed slot size")
+      fail("Unexpected slot size")
     }
-    sign(key, sig, system)
-    let @sh.Cmd(slot) = sh <+ "cat -- \{sig} \{system}"
-    slot.run(stdout=ToFile("\{work}/\{version}.olst")) |> ignore
+    if key is Some(key) {
+      sign(key, sig, system)
+      let @sh.Cmd(slot) = sh <+ "cat -- \{sig} \{system}"
+      slot.run(stdout=ToFile("\{work}/\{version}.olst")) |> ignore
+    }
     if direct {
       let table = "\{work}/manifest"
       let stream = "\{work}/\{version}.olup"
       @fs.write_binary(table, manifest(system, header, size))
-      sign(key, sig, table)
+      if key is Some(key) {
+        sign(key, sig, table)
+      } else {
+        // Keep the OLUP manifest at the same offset for the shared Web reader.
+        @fs.write_binary(sig, Bytes::make(256, 0))
+      }
       let @sh.Cmd(bundle) = sh <+ "cat -- \{sig} \{table} \{system}"
       bundle.run(stdout=ToFile(stream)) |> ignore
       guard @fs.file_size(stream) <= 48 * 1024 * 1024 else {
@@ -1107,7 +1116,7 @@ fn update_pipeline(
   ready +
   task(
     "Sign system update",
-    sign_update(kernel, root, version, key, work, direct),
+    pack_update(kernel, root, version, Some(key), work, direct),
   )
 }
 
@@ -2106,7 +2115,7 @@ async fn main {
       )
     ["provision-compact", source, output] =>
       staged(mode, output, work => {
-        let seed = task("Bind Compact installation to a signed manifest", () => {
+        let seed = task("Bind Compact installation to its manifest", () => {
           @fs.mkdir(work + "/installer")
           provision(source, work, compact=true)
         })
@@ -2120,26 +2129,28 @@ async fn main {
         })
         (seed, ["seed.h", "installer/anchor.mbt"])
       })
+    ["pack-compact", kernel, archive, version, out] => {
+      guard valid_label(version) else {
+        fail("Invalid Compact release identifier")
+      }
+      staged(mode, out, parent=out, work => {
+        let pack = pack_update(kernel, archive, version, None, work, true)
+        (
+          task("Pack Compact system", pack),
+          [version + ".olup", "manifest", "system"],
+        )
+      })
+    }
     ["sign", kernel, archive, version, out, parent, format] => {
-      let compact = format == "--compact"
-      let direct = validate(
-        version,
-        if compact {
-          "--direct"
-        } else {
-          format
-        },
-        false,
-      )
+      let direct = validate(version, format, false)
       staged(mode, out, parent~, work => {
-        let sign = sign_update(
+        let sign = pack_update(
           kernel,
           archive,
           version,
-          out + "/signing.pem",
+          Some(out + "/signing.pem"),
           work,
           direct,
-          compact~,
         )
         // The standalone signer leaves its verification inputs in WORK.
         // The layout comparison independently verifies the stream manifest.
@@ -3004,7 +3015,7 @@ async test "release stages training before the final image and replay skips samp
 }
 
 ///|
-/// Produce a new regular file only. The signed manifest fixes both boot
+/// Produce a new regular file only. The matching manifest fixes both boot
 /// components and the three possible selection records for this kit.
 async fn compact_card(
   template : String,

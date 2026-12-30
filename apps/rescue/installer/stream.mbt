@@ -58,16 +58,9 @@ fn staged(pos : Int32, n : Int32) -> Bytes {
 }
 
 ///|
-fn Stream::authenticate(self : Stream) -> Int32 {
-  let key = @proton_rsa.PublicKey::parse(trust_anchor) catch { _ => return 2 }
+fn Stream::check_manifest(self : Stream) -> Int32 {
   let size = self.used - @rescue.SIGNATURE_BYTES
-  guard @proton_rsa.verify_pkcs1_sha256(
-    key,
-    digest(@rescue.SIGNATURE_BYTES, size),
-    staged(0, @rescue.SIGNATURE_BYTES),
-  ) else {
-    return 2
-  }
+  guard valid_manifest(size) else { return 2 }
   guard @rescue.StreamCursor::new(
       staged(@rescue.SIGNATURE_BYTES, size),
       self.length,
@@ -100,7 +93,7 @@ fn Stream::advance(self : Stream) -> Int32 {
     self.needed = plan.prefix
     return 0
   }
-  guard self.cursor is Some(cursor) else { return self.authenticate() }
+  guard self.cursor is Some(cursor) else { return self.check_manifest() }
   let prefix = @rescue.SECTOR_BYTES + 4
   let start = if self.used >= prefix { staged(0, prefix) } else { b"" }
   guard cursor.consume(self.used, digest(0, self.used), start[:])

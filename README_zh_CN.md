@@ -29,7 +29,7 @@ OpenLepus 是用 MoonBit 编写的开源家用路由器操作系统。通过网�
 BPI-R3 QEMU 演示在 Linux 启动前进入 Web Rescue。验证镜像使用全新 TF 卡引导。如果固件已内置 Rescue，可以直接进入，无需单独的引导卡。该镜像仍待真机验收。
 
 1. 按下方手册启动隔离的 QEMU 环境。工具自动启动 Chrome，在临时环境中信任两张设备证书，保持 WAN 断开。
-2. 打开 [Web Rescue](https://rescue.local)，选择签名安装包，核对 BPI-R3 SD 目标和版本。勾选写盘确认框，点击「安装并重启」。
+2. 打开 [Web Rescue](https://rescue.local)，选择来源可信、与镜像配套的无签名安装包，核对 BPI-R3 SD 目标和版本。勾选写盘确认框，点击「安装并重启」。
 3. 在浏览器中查看写入和校验进度。保持网线连接，等待电脑更新租约。正式系统就绪后，浏览器会自动打开[路由管理页面](https://router.local)。
 
 两个 `.local` 名称都通过有线局域网内的 mDNS 解析。Rescue 用 DHCPv4 为电脑分配地址，通过 HTTPS 提供安装页面。正式系统接管后发布 `router.local`，并提供常规 DNS 服务。

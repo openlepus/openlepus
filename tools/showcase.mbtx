@@ -65,27 +65,15 @@ async fn prepare(build : String) -> Unit {
       state,
     ])
   }
-  let key = provision + "/signing.pem"
-  run("openssl", ["genrsa", "-out", key, "2048"])
-  run("openssl", [
-    "pkey",
-    "-in",
-    key,
-    "-pubout",
-    "-out",
-    provision + "/update.pub",
-  ])
   run("moon", [
     "run",
     "tools/image.mbtx",
     "--",
-    "sign",
+    "pack-compact",
     fit,
     build + "/device-tf-local/root.sqfs",
     "compact-1",
     provision,
-    provision,
-    "--compact",
   ])
   run("openssl", [
     "req",
@@ -126,9 +114,12 @@ async fn prepare(build : String) -> Unit {
     "-out",
     tls + "/key.der",
   ])
-  for name in ["compact-1.olup", "update.pub"] {
-    run("install", ["-m", "600", provision + "/" + name, kit + "/" + name])
-  }
+  run("install", [
+    "-m",
+    "600",
+    provision + "/compact-1.olup",
+    kit + "/compact-1.olup",
+  ])
 }
 
 ///|

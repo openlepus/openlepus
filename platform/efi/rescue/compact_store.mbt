@@ -26,7 +26,7 @@ extern "C" fn compact_chunk(
 ) -> Int32 = "compact_write"
 
 ///|
-// No pump between inspecting and writing this authenticated block.
+// No pump between inspecting and writing this checked block.
 fn write_chunk(lba : Int32, pos : Int32, count : Int32) -> Int32 {
   match compact_chunk(lba, pos, count, false) {
     0 => 0
@@ -53,8 +53,6 @@ fn Stream::prepare_target(
   guard self.action == Install && compact_probe() == Incomplete else {
     return 4
   }
-  let id = digest(256, self.used - 256)
-  guard id == expected_manifest else { return 2 }
   let receipt = read_record(90112)
   let blank = Bytes::make(512, 0)
   guard read_record(90113) == blank &&
@@ -121,4 +119,13 @@ fn Stream::activate(self : Stream) -> Bool {
   read_record(90113) == Bytes::make(512, 0) &&
   write_record(90113, b"OLR3PEND" + expected_manifest + Bytes::make(472, 0)) ==
   0
+}
+
+///|
+/// Compact reserves the OLUP prefix so the Web reader and block table
+/// retain their offsets. Only the matching build may populate this card.
+fn valid_manifest(size : Int32) -> Bool {
+  let reserved = @rescue.SIGNATURE_BYTES
+  staged(0, reserved) == Bytes::make(reserved, 0) &&
+  digest(reserved, size) == expected_manifest
 }

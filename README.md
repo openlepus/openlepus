@@ -32,7 +32,7 @@ the same entry point without a separate boot card. Physical acceptance
 of this image is pending.
 
 1. Start the isolated QEMU lab using the walkthrough below. It starts Chrome with both device certificates trusted and the WAN disconnected.
-2. Open [Web Rescue](https://rescue.local). Select the signed package and check the BPI-R3 SD target and version. Check the box to confirm the disk write, then select **Install and restart**.
+2. Open [Web Rescue](https://rescue.local). Select the matching unsigned package from a trusted source and check the BPI-R3 SD target and version. Check the box to confirm the disk write, then select **Install and restart**.
 3. Follow the write and verification progress. Keep the cable connected while the computer renews its lease. The browser opens the [router dashboard](https://router.local) when it becomes reachable.
 
 Both `.local` names resolve via mDNS on the wired LAN. Rescue assigns the client an address over DHCPv4 and serves the installer over HTTPS. Linux advertises `router.local` and also provides ordinary DNS.
