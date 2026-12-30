@@ -347,3 +347,16 @@ test "only the matching consumed trial can confirm" {
   }
   assert_eq(confirmation(receipt + trial, "wrong"), None)
 }
+
+///|
+test "Compact trials can confirm only the mounted root's own selection" {
+  let (a, original) = trial_location("abc")
+  let (b, digest) = trial_location("b-abc")
+  assert_eq(original, digest)
+  assert_eq(trial_offset(a, "229376", "32768", true), Some(0L))
+  assert_eq(trial_offset(b, "294912", "32768", true), Some(1024L))
+  assert_eq(trial_offset(a, "294912", "32768", true), None)
+  assert_eq(trial_offset(b, "229376", "32768", true), None)
+  assert_eq(trial_offset(b, "294912", "32767", true), None)
+  assert_eq(trial_offset(b, "294912", "32768", false), None)
+}

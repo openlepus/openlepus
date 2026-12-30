@@ -15,10 +15,45 @@ fn confirmation(records : Bytes, boot_id : String) -> Bytes? {
 }
 
 ///|
-async fn confirm_compact(id : String) -> Unit {
-  let root_dev = @fs.read_text("/sys/class/block/mmcblk0p9/dev")
-    .trim()
-    .to_owned()
+fn trial_location(id : String) -> (@rescue.CompactSlot, String) {
+  // Existing single-slot media pass the plain digest for p9.
+  if id.has_prefix("b-") {
+    (B, id[2:].to_owned())
+  } else {
+    (A, id)
+  }
+}
+
+///|
+fn trial_offset(
+  slot : @rescue.CompactSlot,
+  start : String,
+  size : String,
+  mounted : Bool,
+) -> Int64? {
+  let (root, receipt) = match slot {
+    A => (229376, 90112)
+    B => (294912, 90114)
+  }
+  guard mounted &&
+    start == root.to_string() &&
+    size == "32768" &&
+    slot.contains(Root, root, 32768) &&
+    slot.contains(Receipt, receipt, 1) &&
+    slot.contains(Selection, receipt + 1, 1) else {
+    return None
+  }
+  Some((receipt - 90112).to_int64() * 512L)
+}
+
+///|
+async fn confirm_compact(trial : String) -> Unit {
+  let (slot, id) = trial_location(trial)
+  let root = match slot {
+    A => "/sys/class/block/mmcblk0p9/"
+    B => "/sys/class/block/mmcblk0p11/"
+  }
+  let root_dev = @fs.read_text(root + "dev").trim().to_owned()
   let mounted = @fs.read_text("/proc/self/mountinfo")
     .split("\n")
     .any(line => {
@@ -34,21 +69,30 @@ async fn confirm_compact(id : String) -> Unit {
     @fs.read_text(sys + "uevent")
     .split("\n")
     .to_array()
-    .contains("PARTNAME=install") &&
-    mounted else {
+    .contains("PARTNAME=install") else {
     fail("unexpected Compact trial medium")
+  }
+  guard trial_offset(
+      slot,
+      @fs.read_text(root + "start").trim().to_owned(),
+      @fs.read_text(root + "size").trim().to_owned(),
+      mounted,
+    )
+    is Some(offset) else {
+    fail("unexpected Compact trial root")
   }
   let file = @fs.open(device, mode=ReadWrite, create_mode=OpenExisting)
   defer file.close()
-  let records = file.at(0L).read_exactly(1024)
+  let records = file.at(offset).read_exactly(1024)
   guard confirmation(records, id) is Some(next) else {
     fail("unmatched Compact trial")
   }
-  guard write_selection(file.fd(), next, 512UL, 512L) == 512L else {
+  let selection = offset + 512L
+  guard write_selection(file.fd(), next, 512UL, selection) == 512L else {
     fail("Compact selection write failed")
   }
   file.sync()
-  guard file.at(512L).read_exactly(512) == next else {
+  guard file.at(selection).read_exactly(512) == next else {
     fail("Compact confirmation readback")
   }
 }
