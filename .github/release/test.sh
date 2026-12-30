@@ -36,3 +36,12 @@ commit "docs: clarify instructions"
 bash "$here/plan.sh" HEAD "$tmp/empty"
 test ! -e "$tmp/empty/plan.json"
 test "$(git tag | wc -l)" -eq 5
+
+printf '%s\n' 'OpenLepus v0.0.1-rc.1 is the first public candidate for two hardware trials.' \
+  'The C2 application is experimental. Radio, relay and restoration on this build still need an attended trial.' \
+  'SHA256SUMS: old-digest' |
+  jq -Rs -r --arg rc v0.0.1-rc.1 --arg dest v0.0.1 --arg old old-digest --arg new new-digest \
+    -f "$here/stable.jq" >"$tmp/notes"
+grep -Fxq 'OpenLepus v0.0.1 offers two hardware trials.' "$tmp/notes"
+grep -Fxq 'The C2 application is experimental. Check radio, relay and restoration on an attended, unloaded plug.' "$tmp/notes"
+grep -Fxq 'SHA256SUMS: new-digest' "$tmp/notes"

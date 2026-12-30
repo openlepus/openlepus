@@ -29,7 +29,9 @@ case "$1" in
     sed -i "s/^OpenLepus $version /OpenLepus $base /" THIRD-PARTY-NOTICES.txt
     jq --arg base "$base" --arg hash "$(sha256sum THIRD-PARTY-NOTICES.txt | cut -d' ' -f1)" \
        --argjson size "$(stat -c %s THIRD-PARTY-NOTICES.txt)" \
-       '.version=$base | .stage="stable" | .notices={sha256:$hash,bytes:$size}' manifest.json >manifest.tmp
+       '.version=$base | .stage="stable" | .notices={sha256:$hash,bytes:$size} |
+        .release_notes=("https://github.com/openlepus/openlepus/releases/tag/" + $base +
+          " — Verify the hardware and recovery prerequisites before use.")' manifest.json >manifest.tmp
     mv manifest.tmp manifest.json
     sha256sum "${files[@]}" >SHA256SUMS
     ;;
