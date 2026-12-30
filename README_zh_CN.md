@@ -24,6 +24,16 @@ OpenLepus 是一个开源项目。我们用 MoonBit 开发了家用路由器操�
 >
 > 有线版管理界面无需登录，任何能访问页面的人都能管理路由器。安装时请拔掉 WAN，只用网线直连一台可信电脑。
 
+## 没有设备？用 QEMU 体验
+
+在 Linux x86-64 电脑上下载虚拟机文件，按下方指南启动，再用本机浏览器访问。两台虚拟机可以单独运行，无需编译或写卡。
+
+| BPI-R3 路由器模拟器 | ESP32-C3 插座模拟器 |
+| --- | --- |
+| [![浏览器中的虚拟路由器与 QEMU 串口](assets/demo/qemu-router.gif)](assets/demo/qemu-router.mp4) | [![插座模拟开关与 QEMU 输出的 GPIO 状态](assets/demo/qemu-plug.gif)](assets/demo/qemu-plug.mp4) |
+| [下载与启动命令](docs/qemu_zh_CN.md#bpi-r3) · [▶ 录屏（2 分 19 秒）](assets/demo/qemu-router.mp4) | [下载与启动命令](docs/qemu_zh_CN.md#esp32-c3) · [▶ 录屏（45 秒）](assets/demo/qemu-plug.mp4) |
+| 用指南中的 Chromium 命令打开 Web Rescue，安装 Linux，再访问管理页。 | 打开 `http://127.0.0.1:18184/` 操作模拟继电器。无法测试真机 Wi-Fi、上网转发或电压。 |
+
 ## 在 BPI-R3 上安装
 
 本地构建已在 256MB、8GB 和 32GB 卡上通过安装测试，其中 256MB 和 32GB 卡还通过了升级中断和回滚测试。
@@ -34,7 +44,7 @@ OpenLepus 是一个开源项目。我们用 MoonBit 开发了家用路由器操�
 
 两个 `.local` 名称都通过有线局域网内的 mDNS 解析。Rescue 用 DHCPv4 为电脑分配地址，通过 HTTPS 提供安装页面。正式系统接管后发布 `router.local`，并提供常规 DNS 服务。
 
-[用 QEMU 运行 RC2 下载包](docs/qemu_zh_CN.md) · [Compact SD 布局与恢复流程](docs/bpi-r3-hardware.md#compact-sd)
+[Compact SD 布局与恢复流程](docs/bpi-r3-hardware.md#compact-sd)
 
 ## 真机演示
 
