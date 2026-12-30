@@ -1,6 +1,6 @@
 # 在 QEMU 中通过 Chrome 安装 OpenLepus
 
-[English](showcase.md) · 简体中文 · [查看操作动图](../assets/demo/rescue-zh-CN.gif)
+[English](showcase.md) · 简体中文 · [运行发布包](qemu_zh_CN.md)
 
 QEMU 模拟 BPI-R3，从虚拟 TF 卡副本启动。UEFI 先提供 [Web Rescue](https://rescue.local)，安装完成后，当前标签页自动进入[路由管理页](https://router.local)。两个阶段都通过 DHCPv4 分配地址，通过 mDNS 解析本地名称。正式系统还提供常规 DNS。准备好依赖和镜像后，全程无需连接外网。
 

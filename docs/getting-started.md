@@ -2,7 +2,7 @@
 
 English · [简体中文](getting-started_zh_CN.md)
 
-Check which files you have. The installation set in preparation has six attachments. [RC1](https://github.com/openlepus/openlepus/releases/tag/v0.0.1-rc.1) has five and uses the Live steps below. Download one complete set into an empty directory. Check the hardware and source revision in `manifest.json`. Stop on any mismatch.
+Check which files you have. The [RC2](https://github.com/openlepus/openlepus/releases/tag/v0.0.1-rc.2) installation set has six attachments. [RC1](https://github.com/openlepus/openlepus/releases/tag/v0.0.1-rc.1) has five and uses the Live steps below. Download one complete set into an empty directory. Check the hardware and source revision in `manifest.json`. Stop on any mismatch.
 
 ## Verify a download and identify the device
 
