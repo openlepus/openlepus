@@ -45,3 +45,13 @@ printf '%s\n' 'OpenLepus v0.0.1-rc.1 is the first public candidate for two hardw
 grep -Fxq 'OpenLepus v0.0.1 offers two hardware trials.' "$tmp/notes"
 grep -Fxq 'The C2 application is experimental. Check radio, relay and restoration on an attended, unloaded plug.' "$tmp/notes"
 grep -Fxq 'SHA256SUMS: new-digest' "$tmp/notes"
+
+printf '%s\n' 'The release manifest identifies the exact candidate.' \
+  'Repeat hardware qualification on the published downloads before stable sign-off.' \
+  'v0.0.1-rc.3 old-digest firmware-v0.0.1-rc.2' |
+  jq -Rs -r --arg rc v0.0.1-rc.3 --arg dest v0.0.1 --arg old old-digest --arg new new-digest \
+    -f "$here/stable.jq" >"$tmp/notes"
+grep -Fxq 'The release manifest identifies the exact build.' "$tmp/notes"
+grep -Fq 'cold restart were tested only on an earlier build.' "$tmp/notes"
+grep -Fxq 'v0.0.1 new-digest firmware-v0.0.1-rc.2' "$tmp/notes"
+if grep -Eq 'candidate|before stable sign-off' "$tmp/notes"; then exit 1; fi

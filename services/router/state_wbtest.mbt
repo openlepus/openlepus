@@ -141,21 +141,35 @@ async test "atomic public status wakes a watcher but private requests and repeat
   defer @fs.remove(root, recursive=true)
   @fs.mkdir(root + "/wifi")
   let state = State(root)
-  let watcher = state.watcher()
-  defer watcher.close()
+  // A file replacement can deliver more than one batch. Subscribe before
+  // each action so a previous batch cannot satisfy the next assertion.
+  async fn expect_change(event : Event) -> Unit {
+    let watcher = state.watcher()
+    defer watcher.close()
+    state.publish(event)
+    @async.with_timeout(2000, () => watcher.wait_any())
+  }
+
+  async fn expect_quiet(action : async () -> Unit) -> Unit {
+    let watcher = state.watcher()
+    defer watcher.close()
+    action()
+    assert_eq(@async.with_timeout_opt(100, () => watcher.wait()), None)
+  }
+
   let ping : @model.GatewayPing = {
     target: "192.0.2.1",
     result: Reply,
     at: 15UL,
   }
-  state.publish(Gateway(ping))
-  @async.with_timeout(2000, () => watcher.wait_any())
+  expect_change(Gateway(ping))
   assert_eq(state.gateway(ping.target), Some(ping))
   let renewed = { ..ping, at: 17UL, }
-  state.publish(Gateway(renewed))
+  expect_quiet(() => {
+    state.publish(Gateway(renewed))
+    replace(root + "/wifi/request", "private", permission=0o600)
+  })
   assert_eq(state.gateway(ping.target), Some(renewed))
-  replace(root + "/wifi/request", "private", permission=0o600)
-  assert_true(@async.with_timeout_opt(100, () => watcher.wait_any()) is None)
   let status : @model.WirelessStatus = {
     enabled: true,
     ssid: "test",
@@ -170,31 +184,27 @@ async test "atomic public status wakes a watcher but private requests and repeat
     at: 15UL,
     stations_known: true,
   }
-  state.publish(Wireless(Some(status), observation))
-  @async.with_timeout(2000, () => watcher.wait_any())
+  expect_change(Wireless(Some(status), observation))
   let radio = state.radio()
   assert_eq(radio.status, Some(status))
   assert_eq(radio.observation, observation)
-  state.publish(Wireless(Some(status), { ..observation, at: 16UL, }))
-  assert_true(@async.with_timeout_opt(100, () => watcher.wait_any()) is None)
-  state.publish(Wireless(Some({ ..status, deadline: 52, }), observation))
-  @async.with_timeout(2000, () => watcher.wait_any())
+  let refreshed = { ..observation, at: 16UL, }
+  expect_quiet(() => state.publish(Wireless(Some(status), refreshed)))
+  assert_eq(state.radio().observation, refreshed)
+  expect_change(Wireless(Some({ ..status, deadline: 52, }), refreshed))
   let lan : @model.ServiceStatus = {
     service: LanDhcpDns,
     condition: Ready,
     at: Some(15UL),
     repairs: 0UL,
   }
-  state.publish(Health(Wired, [lan]))
-  @async.with_timeout(2000, () => watcher.wait_any())
+  expect_change(Health(Wired, [lan]))
   let fresh = { ..lan, at: Some(17UL), }
-  state.publish(Health(Wired, [fresh]))
+  expect_quiet(() => state.publish(Health(Wired, [fresh])))
   assert_eq(state.health(), Some([fresh]))
-  assert_true(@async.with_timeout_opt(100, () => watcher.wait_any()) is None)
-  state.publish(Health(Wired, [{ ..fresh, repairs: 1UL, }]))
-  @async.with_timeout(2000, () => watcher.wait_any())
+  expect_change(Health(Wired, [{ ..fresh, repairs: 1UL, }]))
   let settings = @model.Settings::initial()
-  state.publish(
+  expect_change(
     Wired(
       settings,
       uplink=settings.initial_uplink(),
@@ -203,14 +213,13 @@ async test "atomic public status wakes a watcher but private requests and repeat
       setup_lan=Some(settings.lan),
     ),
   )
-  @async.with_timeout(2000, () => watcher.wait_any())
   let first = State(root).active()
   assert_eq(first.setup_lan, Some(settings.lan))
   assert_eq(
     (first.deadline, first.trial_id, first.settings),
     (123, Some("test"), settings),
   )
-  state.publish(
+  expect_change(
     Wired(
       settings,
       uplink=settings.initial_uplink(),
@@ -219,7 +228,6 @@ async test "atomic public status wakes a watcher but private requests and repeat
       setup_lan=None,
     ),
   )
-  @async.with_timeout(2000, () => watcher.wait_any())
   let last = state.active()
   assert_eq(last.setup_lan, None)
   assert_eq((last.deadline, last.trial_id, last.settings), (0, None, settings))
