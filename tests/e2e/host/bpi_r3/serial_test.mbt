@@ -257,7 +257,7 @@ async fn Board::send(self : Board, line : String) -> Unit {
 ///|
 let linux : Array[String] = [
   "Starting kernel", "Machine model: Bananapi BPI-R3", "GICv3: 256 SPIs", "Brought up 1 node, 4 CPUs",
-  "init: ready pid=1",
+  "Linux  /  ARM64", "init: ready pid=1",
 ]
 
 ///|

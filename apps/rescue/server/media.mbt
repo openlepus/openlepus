@@ -21,3 +21,9 @@ extern "C" fn console(text : String) -> Unit = "rescue_console"
 fn announce_listener(port : Int32) -> Unit {
   console("OpenLepus Rescue: SNP + lwIP listening 10.0.2.15:\{port}\r\n\u0000")
 }
+
+///|
+fn announce_boot() -> Unit {
+  let text = @serial.banner("Web Rescue  /  UEFI").replace(old="\n", new="\r\n")
+  console("\{text}\r\n\u0000")
+}

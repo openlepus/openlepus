@@ -574,6 +574,9 @@ fn start(
     halt("sethostname failed")
   }
   let watchdog = if device { board_watchdog() } else { None }
+  if device && boot.program is Router(_) {
+    println(@serial.banner("Linux  /  ARM64"))
+  }
   println("init: ready pid=1")
   supervise(
     boot,

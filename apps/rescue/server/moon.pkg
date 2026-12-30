@@ -1,4 +1,5 @@
 import {
+  "openlepus/model/console" @serial,
   "justjavac/http_parser",
   "moonbitlang/core/encoding/ascii",
   "openlepus/model/rescue",

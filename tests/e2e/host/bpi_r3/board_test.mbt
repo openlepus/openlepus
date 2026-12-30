@@ -187,13 +187,13 @@ async fn boot(
       if standalone {
         ignore(
           b.expect([
-            "## Starting application at 0x60000000", "OpenLepus Rescue: U-Boot + lwIP listening 10.0.2.15:80",
+            "## Starting application at 0x60000000", "Web Rescue  /  U-Boot", "OpenLepus Rescue: U-Boot + lwIP listening 10.0.2.15:80",
           ]),
         )
       } else {
         ignore(
           b.expect([
-            "OpenLepus EFI: Web Rescue", "OpenLepus Rescue: SNP + lwIP listening 10.0.2.15:80",
+            "OpenLepus EFI: Web Rescue", "Web Rescue  /  UEFI", "OpenLepus Rescue: SNP + lwIP listening 10.0.2.15:80",
           ]),
         )
       }

@@ -1,4 +1,5 @@
 import {
+  "openlepus/model/console" @serial,
   "openlepus/model",
   "openlepus/model/service",
   "openlepus/services/linux",

@@ -1,0 +1,13 @@
+// Generated file, DON'T EDIT IT
+package "openlepus/model/console"
+
+// Values
+pub fn banner(String) -> String
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits
