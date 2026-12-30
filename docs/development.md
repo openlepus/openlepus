@@ -113,7 +113,7 @@ Use the top-level commands for routine work. Helpers are grouped by task.
 - [check](../tools/check/) generates and verifies the [command registry](../tools/check/command-registry.mbtx), checks the [native boundary](../tools/check/native-boundary.mbtx) and runs [proofs](../tools/check/prove.mbtx).
 
 Local ARM64 device and guest builds group the production ELF by service.
-For a release, prepare the virt kernel and QEMU with the build tool. Run
+For a release, [prepare the virt kernel and QEMU](testing.md#build-the-guests) from the same revision. Run
 `moon run tools/image.mbtx -- release --tf-local --version test-1` to
 compile, sample an isolated wired boot and relink before packaging. Use
 `--hardware` instead of the TF options for a provisioned board. Keep

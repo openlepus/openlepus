@@ -187,11 +187,33 @@ unconfirmed trial falls back to the last confirmed system, or to Rescue
 after a failed first installation. A hang before PID 1 may require a power
 cycle. Rollback does not restore an older copy of shared settings.
 
-Use a clean TF-local Rescue template from the build above. For a private
-hardware candidate run `moon run tools/showcase.mbtx -- factory board`.
+For release packaging, start in a fresh private build directory at the
+reviewed commit. Prepare the [virt tools and kernel](testing.md#build-the-guests)
+and the [board build prerequisites](testing.md#boot-from-a-virtual-microsd-card).
+Keep the same absolute `OPENLEPUS_BUILD_DIR` throughout. Run from the repository
+root and stop on any error.
+
+```sh
+moon run tools/build.mbtx -- --jobs 6 kernel bpi-r3
+moon run tools/build.mbtx -- arm64 device
+moon run tools/image.mbtx -- device --tf-local
+moon run tools/firmware.mbtx -- rescue --efi-only
+moon run tools/image.mbtx -- bpi-r3 --tf-local --rescue
+moon run tools/image.mbtx -- release --tf-local --version v0.0.1
+moon run tools/showcase.mbtx -- factory board
+```
+
+The board step supplies the FIT from `bpi-r3/tf-local-rescue-disk/sd.img`.
+The release step replaces the development root with the versioned
+`device-tf-local/root.sqfs`. Save its [startup profile](development.md#choosing-a-build-tool)
+privately. Running the development step again would replace that root.
+Factory packaging creates `compact-install` and `verification`. An interrupted
+attempt can leave these directories behind. Preserve them for diagnosis and
+use a fresh output location for a retry. Never distribute the template.
+
 For an independent virtual test use `moon run tools/showcase.mbtx -- factory qemu`
-in a separate build directory. These replace the lab preparation and card
-steps. Never flash the QEMU image. The board outputs are
+in a separate build directory with its own prepared template. The factory
+command replaces the private lab preparation and card steps. Never flash the QEMU image. The board outputs are
 `verification/bpi-r3-sd.img` and `verification/compact-1.olup`.
 
 Keep WAN disconnected and use a private wired link. The first boot enrolls
