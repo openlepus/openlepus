@@ -129,11 +129,11 @@ async fn main {
         app.find(b"X-OpenLepus-Recovery") is Some(_) else {
         fail("invalid C2 application")
       }
-      guard app.find(b"30-minute recovery test") is Some(_) &&
-        app.find(b"TRIAL expired") is Some(_) else {
+      guard app.find(b"OpenLepus stays installed across restarts.") is Some(_) &&
+        app.find(b"TRIAL expired") is None else {
         fail("unreviewed recovery profile")
       }
-      println("recovery rehearsal")
+      println("persistent")
     }
     _ => fail("expected board IMAGE UPLOAD [EFI] or plug APP")
   }

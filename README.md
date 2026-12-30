@@ -20,7 +20,7 @@ The BPI-R3 installation build pairs a Web Rescue boot image with a Linux package
 [First use and recovery](docs/getting-started.md) · [Platforms and limits](docs/platforms.md) · [Release checks](docs/first-release.md)
 
 > [!WARNING]
-> Physical tests cover only the BPI-R3 (2 GB DDR4) and HYDIZI HY-ZGCZ008 smart plug (batch 27) described below. We have not tested other hardware. Check the model, revision and storage layout before writing. Back up the original firmware and settings offline and verify the [recovery procedure](docs/getting-started.md). Keep the original TF card intact and use a spare. The plug trial overwrites the main application and requires manual restoration.
+> Physical tests cover only the BPI-R3 (2 GB DDR4) and HYDIZI HY-ZGCZ008 smart plug (batch 27) described below. We have not tested other hardware. Check the model, revision and storage layout before writing. Back up the original firmware and settings offline and verify the [recovery procedure](docs/getting-started.md). Keep the original TF card intact and use a spare. Installing the plug application overwrites the previous firmware. The new build has no time limit. Keep the original application for optional recovery. Published RC1 still enters Safeboot after five minutes.
 >
 > The wired target has no Web login. Anyone who can reach the dashboard can administer the router. Use an isolated, trusted LAN and verify the certificate fingerprint over a trusted serial connection.
 

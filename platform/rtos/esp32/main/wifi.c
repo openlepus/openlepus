@@ -44,8 +44,16 @@ void setup_listeners(esp_netif_t *ap) {
 }
 #endif
 
-// APSTA has already selected factory recovery. The shutdown hook drops GPIO6.
-void stop_overlap(void) { esp_restart(); }
+void stop_overlap(void) {
+#ifdef SAVED_HOTSPOT
+  // Restarting app0 with the same overlapping networks would loop forever.
+  extern int manual_recovery(void);
+  manual_recovery();
+  abort();
+#else
+  esp_restart();
+#endif
+}
 
 static uint32_t address, mask;
 uint32_t wifi_mask(void) { return mask; }

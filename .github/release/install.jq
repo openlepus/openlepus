@@ -22,7 +22,7 @@
     }),
     ($app): ($plug + ($c2 | {target, sdk, idf_commit, radio_archives, app0}) + {
       elf: $elf, profile: "APSTA, saved WPA2 network, Tasmota 16.1.0 layout 5",
-      recovery: "Safeboot on restart, after 30 minutes or via /recovery. Manually restore the original application."
-    } | .app0.mode = "recovery rehearsal")
+      recovery: "Normal restarts keep OpenLepus. To restore, use /recovery and upload the original application in Safeboot."
+    } | .app0.mode = "persistent")
   }
 }

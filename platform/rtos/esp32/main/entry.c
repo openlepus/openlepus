@@ -300,6 +300,9 @@ int start_services(void) {
   // A failed preflight must never expose a fallback hotspot or enable the relay.
   if (!saved_hotspot(key)) {
     mbedtls_platform_zeroize(key, sizeof(key));
+    extern int manual_recovery(void);
+    // Without the saved credentials the recovery page would be unreachable.
+    manual_recovery();
     return 0;
   }
   network(key);
@@ -438,7 +441,7 @@ void snapshot_hardware(int leases, int answers, int wan_up) {
 int recovery_page(int token) {
   snprintf(input, sizeof(input),
            "<title>OpenLepus</title><h1>Safeboot</h1>"
-           "<p>30-minute recovery test. Disconnect the load. Keep the original application and backup ready. "
+           "<p>OpenLepus stays installed across restarts. Disconnect the load. Keep the original application and backup ready. "
            "This will turn off the outlet and restart into recovery.</p>"
            "<button onclick=\"if(confirm('Restart into Safeboot?')){"
            "this.disabled=true;fetch('/recovery',{method:'POST',"

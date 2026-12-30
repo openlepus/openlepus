@@ -368,11 +368,10 @@ async fn main {
       ignore(run(tool, [volume, "0"]))
       let input = replace_at(seed, 0x3b0000, @fs.read_binary(volume)[:])
       let active = boot(dir, input, "MEM ready", guarded=true, hotspot=true)
-      assert_true(active[0xe000:0x10000] == Bytes::make(8192, 255)[:])
-      ignore(boot(dir, active, recovery))
+      assert_true(active == input)
       let restored = boot(
         dir,
-        input,
+        active,
         "MEM ready",
         guarded=true,
         hotspot=true,
@@ -381,7 +380,7 @@ async fn main {
       ignore(boot(dir, restored, recovery))
       return
     }
-    let missing = boot(dir, recorded, "Returned from app_main")
+    let missing = boot(dir, recorded, recovery)
     ignore(boot(dir, missing, recovery))
     for slot in 0..<6 {
       ignore(run(tool, [volume, slot.to_string()]))
@@ -389,9 +388,13 @@ async fn main {
       assert_eq(disk.length(), 0x50000)
       let input = replace_at(recorded, 0x3b0000, disk[:])
       let valid = slot < 2
-      let marker = if valid { "MEM ready" } else { "Returned from app_main" }
+      let marker = if valid { "MEM ready" } else { recovery }
       let pending = boot(dir, input, marker, guarded=valid, hotspot=true)
-      ignore(boot(dir, pending, recovery))
+      if valid {
+        assert_true(pending == input)
+      } else {
+        ignore(boot(dir, pending, recovery))
+      }
     }
     return
   }

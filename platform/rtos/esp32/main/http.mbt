@@ -44,13 +44,21 @@ fn decode(bytes : BytesView, trial : Int32) -> Int32 {
     ("GET", "/recovery") if MANUAL_RECOVERY => trial_page()
     ("POST", "/trial/confirm" | "/recovery") => {
       let manual = MANUAL_RECOVERY
-      if manual != (r.target == "/recovery") { return 404 }
-      let header = if manual { "x-openlepus-recovery" } else { "x-openlepus-trial" }
+      if manual != (r.target == "/recovery") {
+        return 404
+      }
+      let header = if manual {
+        "x-openlepus-recovery"
+      } else {
+        "x-openlepus-trial"
+      }
       let mut token = None
       for field in r.fields {
         let (name, value) = field.ascii()
         if name == header {
-          if token is Some(_) { return 403 }
+          if token is Some(_) {
+            return 403
+          }
           token = Some(value)
         }
       }
@@ -70,11 +78,15 @@ fn decode(bytes : BytesView, trial : Int32) -> Int32 {
         value = field.value
       }
     }
-    if value.length() != size || trial != 2 {
+    if value.length() != size || trial != (if MANUAL_RECOVERY { 4 } else { 2 }) {
       return 403
     }
     if op == 15 {
-      return if value == b"confirm" && check_power(op, value) == 1 { 15 } else { 403 }
+      return if value == b"confirm" && check_power(op, value) == 1 {
+        15
+      } else {
+        403
+      }
     }
     let valid = check_power(op, value) == 1
     if !@plug.power_allowed(trial, op, valid) {

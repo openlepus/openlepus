@@ -56,7 +56,7 @@ Use a clean checkout, the [board factory build](docs/bpi-r3-hardware.md#factory-
 bash .github/release/assets.sh stage .local/rehearsal v0.0.1-rc.2 "$(git rev-parse HEAD)" .local/hotspot-c2 .local/rc1
 ```
 
-Inspect the Rescue image, Linux package, C2 application, notices, manifest and checksums in the new directory. The timed plug rehearsal is for local recovery testing only. Publication rejects it. Verify actual restoration before preparing a persistent application and repeating the review. Never distribute a booted image, a provisioned kit or emulator media.
+Inspect the Rescue image, Linux package, C2 application, notices, manifest and checksums in the new directory. Only the persistent application is eligible. Test manual restoration on an unloaded unit before publishing a new build. Never distribute a booted image, a provisioned kit or emulator media.
 
 ### Publish a reviewed set
 

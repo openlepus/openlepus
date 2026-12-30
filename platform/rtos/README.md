@@ -2,7 +2,7 @@
 
 OpenLepus supports the ESP32-C2 smart plug running FreeRTOS. Station, setup AP and simultaneous AP and station modes have been tested on a physical plug. The [Linux router](../../docs/platforms.md) remains the v0.0.1 release target.
 
-**Do not install these images.** The default build uses a disposable 4 MiB layout with
+**Never flash a full guest image to the plug.** The default build uses a disposable 4 MiB layout with
 its own bootloader and partition table. It does not preserve a plug's original
 firmware, calibration data or recovery partitions. The default relay is simulated. The [guarded power trial](trial.md#guarded-power-trial)
 uses a separate, board-specific build.
@@ -15,8 +15,9 @@ The [Safeboot guide](trial.md) separates disposable QEMU media from a
 The experimental [saved hotspot](trial.md#saved-wi-fi-hotspot-for-the-experimental-apsta-image)
 reuses the upstream Wi-Fi passphrase without embedding it in the application.
 Anyone who can reach its management page can confirm and switch power
-or request Safeboot. The recovery rehearsal runs for up to 30 minutes.
-Use the saved original application to verify restoration on the actual plug.
+or request Safeboot. The saved hotspot build has no expiry and keeps OpenLepus
+across restarts. To switch back, use the recovery page and upload the saved
+original application in Safeboot.
 
 ## One profile per boot
 
@@ -24,7 +25,7 @@ Use the saved original application to verify restoration on the actual plug.
 | --- | --- | --- |
 | STA (default) | Station with ESP-IDF DHCP client. Connect only with a saved SSID. The C2 advertises plug.local via IPv4 mDNS after acquiring an address. | No AP fallback, DHCP server, DNS server, packet fixture or forwarding. |
 | SETUP | AP only. OpenLepus leases 192.0.2.100–103 for 60 seconds and answers openlepus.plug at 192.0.2.1. The physical AP also claims plug.local via IPv4 mDNS. | No default gateway option, station, uplink or forwarding. |
-| APSTA | Guarded C2 trial only. STA obtains an upstream lease and publishes plug.local. The AP serves DHCPv4 and local DNS. Only the Internet trial also forwards DNS queries upstream over UDP. | Default forwarding is limited to the UDP echo peer. The [Internet trial](trial.md#guarded-internet-trial) explicitly replaces that path with public IPv4 TCP and UDP. No static port mapping. |
+| APSTA | Board-specific C2 builds only. STA obtains an upstream lease and publishes plug.local. The AP serves DHCPv4 and local DNS. Only the Internet trial also forwards DNS queries upstream over UDP. | Default forwarding is limited to the UDP echo peer. The [Internet trial](trial.md#guarded-internet-trial) explicitly replaces that path with public IPv4 TCP and UDP. No static port mapping. |
 | ROUTER | C3 guest fixture only. Two virtual links, OpenLepus WAN DHCP client and a 16-entry lwIP NAPT table. | No Wi-Fi routing. Only test UDP and TCP handshake traffic to a fixed peer while the test lease is valid. |
 
 The [device loop](esp32/main/device.mbt) owns relay state and the simulated relay’s

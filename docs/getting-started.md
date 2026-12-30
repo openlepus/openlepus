@@ -33,10 +33,12 @@ Use the 2 GiB board with the known-good SD boot configuration and U-Boot version
 
 ## Experimental ESP32-C2 plug
 
-**Uploading the application overwrites the only main application.** Use an attended, unloaded HYDIZI HY-ZGCZ008 batch 27 plug on a private network. Check every hardware, partition, Safeboot and Wi-Fi requirement in the release. Keep a private settings backup and a compatible original application verified against a trusted digest offline. Verify browser recovery access before uploading. Stop if any check is uncertain.
+**Uploading the application overwrites the only main application.** For installation, keep the HYDIZI HY-ZGCZ008 batch 27 plug attended and unloaded. Keep management access on a trusted private network. Check every hardware, partition, Safeboot and Wi-Fi requirement in the release. Keep a private settings backup and a compatible original application verified against a trusted digest offline. Verify browser recovery access before uploading. Stop if any check is uncertain.
 
 Use the vendor browser upload for the app0 file. Join `OpenLepus-Trial` with the saved uplink password and open `http://openlepus.plug/`. Sharing the password grants access to both networks. The first switch action on each page asks for confirmation. Anyone with management access can switch the outlet.
 
-RC1 enters Safeboot after five minutes. The separate [recovery rehearsal](../platform/rtos/trial.md) allows 30 minutes and offers an earlier restart at `http://openlepus.plug/recovery`. Only use it on an isolated network. Any client with access can request recovery. Safeboot is a recovery environment. Upload the saved original application there without formatting the filesystem. Verify the original version, settings, recovery access and output off before reconnecting a load.
+The new [saved hotspot build](../platform/rtos/trial.md) runs without a time limit and starts again after a normal reboot. Published RC1 still enters Safeboot after five minutes.
+
+To switch back, disconnect the load, open `http://openlepus.plug/recovery` and confirm **Restart into Safeboot**. Any client with management access can do this. In Safeboot, upload the saved original application without formatting storage. Check the version, settings, recovery access and output off before reconnecting a load.
 
 For a virtual installation, follow the separate [QEMU walkthrough](showcase.md).

@@ -9,7 +9,7 @@ The [first-use guide](getting-started.md) distinguishes RC1 from the new install
 | [Linux in QEMU](testing.md) | ARM64 virt and emulated BPI-R3 routing and management | Development and regression tests. Simulated radio, maintenance Shell and installed A/B images belong to specific labs. |
 | [UEFI](../platform/efi/) | Pre-boot Web Rescue and media diagnostics. Optional DHCPv4 can run alone or with local DNS or mDNS. Compact SD uses DHCPv4, mDNS and HTTPS | Compact factory builds also ran on BPI-R3. Compact writes require a matching SD image and unsigned package. The [factory profile](bpi-r3-hardware.md#factory-identity-on-fresh-compact-media) enrolls on first boot. Legacy installers use separate [virtual firmware profiles](firmware.md). |
 | [U-Boot](../platform/uboot/) | Read-only Web Rescue over HTTP at a fixed address | QEMU coverage. No DHCP, DNS, mDNS, TLS or block access. |
-| [ESP32-C2 smart plug](../platform/rtos/) | FreeRTOS, local Web UI and mDNS. Wi-Fi station, setup AP or both. The AP serves DHCPv4 and DNS | Experimental. The [recovery rehearsal](../platform/rtos/trial.md) needs an unloaded plug and a verified original application. The saved hotspot shares the Wi-Fi password. |
+| [ESP32-C2 smart plug](../platform/rtos/) | FreeRTOS, local Web UI and mDNS. Wi-Fi station, setup AP or both. The AP serves DHCPv4 and DNS | Experimental. The [saved hotspot build](../platform/rtos/trial.md) persists across restarts and supports manual recovery. The saved hotspot shares the Wi-Fi password. |
 
 Web Rescue runs only in UEFI or U-Boot recovery mode. Normal boot and LAN management work without it.
 

@@ -21,4 +21,9 @@ test "trial power rejects cycles, unarmed and stale writes" {
   assert_false(@plug.power_allowed(2, 7, true))
   assert_false(@plug.power_allowed(3, 6, true))
   assert_false(@plug.power_allowed(2, 6, false))
+  assert_true(@plug.power_allowed(4, 5, true))
+  assert_true(@plug.power_allowed(4, 6, true))
+  assert_false(@plug.power_allowed(4, 7, true))
+  assert_false(@plug.power_allowed(4, 6, false))
+  assert_false(@plug.trial_accept(4, true, 0L))
 }

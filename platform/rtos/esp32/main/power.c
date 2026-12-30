@@ -62,7 +62,10 @@ void power_init(void) {
 
 int power_write(int state) {
   portENTER_CRITICAL(&gate);
-  int level = drive(state && !stopped && trial_elapsed() < POWER_WINDOW_US - 1000000);
+#ifndef SAVED_HOTSPOT
+  state = state && trial_elapsed() < POWER_WINDOW_US - 1000000;
+#endif
+  int level = drive(state && !stopped);
   portEXIT_CRITICAL(&gate);
   return level;
 }

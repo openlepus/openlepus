@@ -144,12 +144,16 @@ int trial_arm(void) {
 
 int64_t trial_elapsed(void) { return esp_timer_get_time() - start; }
 #ifdef SAVED_HOTSPOT
-int recovery_token(void) { return nonce; }
+int recovery_token(void) {
+  if (!nonce)
+    nonce = (esp_random() & 0x7fffffff) | 1;
+  return nonce;
+}
 
 int manual_recovery(void) {
-  // The trial already selected recovery. Never rewrite the selector here.
+  // Only change the next boot on explicit request or unusable Wi-Fi settings.
   power_stop();
-  if (esp_ota_get_boot_partition() != safe)
+  if (!recover())
     return 503;
   esp_restart();
 }
