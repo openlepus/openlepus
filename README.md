@@ -22,23 +22,23 @@ OpenLepus is an open-source home router OS written in MoonBit. Connect over Ethe
 > [!WARNING]
 > Physical tests cover only the BPI-R3 (2 GB DDR4) and HYDIZI HY-ZGCZ008 smart plug (batch 27) described below. We have not tested other hardware. Check the model, revision and storage layout before writing. Back up the original firmware and settings offline and verify the [recovery procedure](docs/getting-started.md). Keep the original TF card intact and use a spare. Installing the plug application overwrites the previous firmware. The new build has no time limit. Keep the original application for optional recovery. Published RC1 still enters Safeboot after five minutes.
 >
-> The wired target has no Web login. Anyone who can reach the dashboard can administer the router. Use an isolated, trusted LAN and verify the certificate fingerprint over a trusted serial connection.
+> The wired target has no Web login. Anyone who can reach the dashboard can administer the router. Connect one trusted computer directly and unplug the WAN during setup.
 
 ## Install on a BPI-R3
 
 Local builds passed installation on 256MB, 8GB and 32GB cards. We tested interrupted upgrades and rollback on 256MB and 32GB.
 
-1. [Verify the downloads](docs/getting-started.md), write the decompressed Rescue image to a spare TF card and boot with only the trusted LAN connected. Check each HTTPS fingerprint against the serial console.
+1. [Verify the downloads](docs/getting-started.md), write the decompressed Rescue image to a spare TF card and [set SW1 for TF boot](docs/getting-started.md#bpi-r3-installation-and-repair) before powering on. See the [first-visit warning](docs/getting-started.md#first-visit) before continuing.
 2. Open [Web Rescue](https://rescue.local). Select the matching unsigned package from a trusted source and check the BPI-R3 SD target and version. Check the box to confirm the disk write, then select **Install and restart**.
-3. Follow the write and verification progress. Keep the cable connected while the computer renews its lease. The browser opens the [router dashboard](https://router.local) when it becomes reachable.
+3. Follow the write and verification progress. Keep the cable connected while the computer renews its lease. Open the [router dashboard](https://router.local) and expect a separate certificate warning.
 
 Both `.local` names resolve via mDNS on the wired LAN. Rescue assigns the client an address over DHCPv4 and serves the installer over HTTPS. Linux advertises `router.local` and also provides ordinary DNS.
 
 [Run the RC2 downloads in QEMU](docs/qemu.md) · [Compact SD layout and recovery](docs/bpi-r3-hardware.md#compact-sd)
 
-[Watch the BPI-R3 recording (MP4, 2:16)](assets/demo/bpi-r3.mp4) · [Web Rescue screenshot](assets/demo/bpi-r3-rescue.png)
+[Watch the BPI-R3 recording (MP4, 3:24)](assets/demo/bpi-r3.mp4) · [Web Rescue screenshot](assets/demo/bpi-r3-rescue.png)
 
-Follow a physical BPI-R3 from U-Boot through UEFI Web Rescue to Linux on a 256MB card. The browser runs alongside selected live serial output and verification commands. English and Chinese prompts guide you through installation, language and theme changes. This build includes changes after RC2. Use the filenames from your download.
+Follow a physical BPI-R3 from U-Boot through UEFI Web Rescue to Linux on a 256MB card. The browser runs alongside selected live serial output, file checksums and address lookups. English and Chinese prompts cover both certificate warnings, installation, and language and theme changes. This build includes changes after RC2. Use the filenames from your download.
 
 ## What the router does
 

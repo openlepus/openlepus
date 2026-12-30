@@ -22,23 +22,23 @@ OpenLepus 是用 MoonBit 编写的开源家用路由器操作系统。通过网�
 > [!WARNING]
 > 仅在下文列出的 BPI-R3（2 GB DDR4）和 HYDIZI HY-ZGCZ008 智能插座（第 27 批）上做过真机测试，其他硬件尚未实测。写入前请核对型号、硬件版本和存储布局，离线备份原固件和配置，并确认能按[恢复指南](docs/getting-started_zh_CN.md)恢复。请保留原 TF 卡，用备用卡测试。安装插座应用会覆盖原主应用。新构建无使用时限，请保留原应用以便按需恢复。已发布的 RC1 仍会在五分钟后进入 Safeboot。
 >
-> 有线版管理界面无需登录，任何能访问页面的人都能管理路由器。请使用隔离的可信局域网，并通过可信串口核对证书指纹。
+> 有线版管理界面无需登录，任何能访问页面的人都能管理路由器。安装时请拔掉 WAN，只用网线直连一台可信电脑。
 
 ## 在 BPI-R3 上安装
 
 本地构建已在 256MB、8GB 和 32GB 卡上通过安装测试，其中 256MB 和 32GB 卡还通过了升级中断和回滚测试。
 
-1. [核对下载文件](docs/getting-started_zh_CN.md)，把解压后的 Rescue 镜像写入备用 TF 卡，只接可信的 LAN 后启动。每次首次访问都要对照串口输出核对相应的 HTTPS 证书指纹。
+1. [核对下载文件](docs/getting-started_zh_CN.md)，把解压后的 Rescue 镜像写入备用 TF 卡，断电后[设置 SW1 从 TF 卡启动](docs/getting-started_zh_CN.md#bpi-r3-安装与修复)。继续前请阅读[首次访问提示](docs/getting-started_zh_CN.md#首次访问)。
 2. 打开 [Web Rescue](https://rescue.local)，选择来源可信、与镜像配套的无签名安装包，核对 BPI-R3 SD 目标和版本。勾选写盘确认框，点击「安装并重启」。
-3. 在浏览器中查看写入和校验进度。保持网线连接，等待电脑更新租约。正式系统就绪后，浏览器会自动打开[路由管理页面](https://router.local)。
+3. 在浏览器中查看写入和校验进度。保持网线连接，等待电脑更新租约。正式系统就绪后，打开[路由管理页面](https://router.local)，此时可能再次出现证书警告。
 
 两个 `.local` 名称都通过有线局域网内的 mDNS 解析。Rescue 用 DHCPv4 为电脑分配地址，通过 HTTPS 提供安装页面。正式系统接管后发布 `router.local`，并提供常规 DNS 服务。
 
 [用 QEMU 运行 RC2 下载包](docs/qemu_zh_CN.md) · [Compact SD 布局与恢复流程](docs/bpi-r3-hardware.md#compact-sd)
 
-[观看 BPI-R3 真机录屏（MP4，2 分 16 秒）](assets/demo/bpi-r3.mp4) · [Web Rescue 实机截图](assets/demo/bpi-r3-rescue.png)
+[观看 BPI-R3 真机录屏（MP4，3 分 24 秒）](assets/demo/bpi-r3.mp4) · [Web Rescue 实机截图](assets/demo/bpi-r3-rescue.png)
 
-实机使用 256MB 卡，从 U-Boot 启动，进入 UEFI Web Rescue 安装 Linux，再重启进入管理页。左侧是浏览器，右侧同步显示筛选后的串口日志和校验命令。中英文提示引导安装、切换语言和主题。录制使用 RC2 之后的本地构建，文件名以实际下载为准。
+实机使用 256MB 卡，从 U-Boot 启动，进入 UEFI Web Rescue 安装 Linux，再重启进入管理页。左侧是浏览器，右侧同步显示筛选后的串口日志、文件校验和地址解析命令。中英文提示说明如何处理两次证书警告、安装系统、切换语言和主题。录制使用 RC2 之后的本地构建，文件名以实际下载为准。
 
 ## 路由器功能
 
