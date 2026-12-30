@@ -1,19 +1,19 @@
-<p align="center">
-  <img src="assets/brand/router.svg" width="360" alt="OpenLepus Router">
+<p>
+  <img src="assets/brand/logo.svg" width="286" alt="OpenLepus">
 </p>
 
-<p align="center">
+<p>
   <a href="https://github.com/openlepus/openlepus/actions/workflows/ci.yml?query=branch%3Amain"><img src="https://github.com/openlepus/openlepus/actions/workflows/ci.yml/badge.svg?branch=main" alt="main 分支的持续集成"></a>
   <a href="https://github.com/openlepus/openlepus/actions/workflows/guest.yml?query=branch%3Amain"><img src="https://github.com/openlepus/openlepus/actions/workflows/guest.yml/badge.svg?branch=main" alt="main 分支的 ARM64 整机测试"></a>
   <a href="https://coveralls.io/github/openlepus/openlepus?branch=main"><img src="https://coveralls.io/repos/github/openlepus/openlepus/badge.svg?branch=main" alt="main 分支的代码行覆盖率"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache_2.0-blue" alt="Apache 2.0 许可证"></a>
 </p>
 
-<p align="center"><a href="README.md">English</a> · 简体中文</p>
+<p><a href="README.md">English</a> · 简体中文</p>
 
-# OpenLepus Router
+# OpenLepus
 
-OpenLepus 是用 MoonBit 编写的开源家用路由器操作系统。通过网线连接设备，就能在本地 Web 界面管理路由器。首次访问无需联网或同步时钟。
+OpenLepus 是一个开源项目。我们用 MoonBit 开发了家用路由器操作系统 **OpenLepus Router**。通过网线连接设备，就能在本地 Web 界面管理路由器。首次访问无需联网或同步时钟。
 
 [下载 RC2](https://github.com/openlepus/openlepus/releases/tag/v0.0.1-rc.2)，获取 BPI-R3 的 Web Rescue 镜像、配套 Linux 安装包和独立的 ESP32-C2 插座应用。[RC1](https://github.com/openlepus/openlepus/releases/tag/v0.0.1-rc.1) 仍提供内存运行的路由系统和旧版限时插座固件。
 
@@ -73,6 +73,8 @@ Linux 路由器用独立进程运行网络服务。Web Rescue 和 [ESP32-C2 智�
 表中列出的是硬件规格。[BPI-R3 有线测试](docs/bpi-r3-hardware.md)未覆盖板载 Wi-Fi 和 SFP。
 
 HYDIZI 链接指向[设备资料页](https://templates.blakadder.com/HYDIZI_HY-ZGCZ008.html)列出的宏盈电子淘宝店。请以实物为准，核对批次和计量硬件。
+
+[观看插座真机刷写与上网测试（MP4，2 分 20 秒）](assets/demo/hy-zgcz008.mp4) · [刷写前检查与恢复](docs/getting-started_zh_CN.md#实验性-esp32-c2-插座)
 
 这只插座出厂预装 Tasmota 15.5.0 中文定制版，后来刷入了修复 Flash 快速读取问题的 Tasmota 16.1.0 定制版。[OpenLepus 真机试验](platform/rtos/trial.md)保留了 832 KiB 的 Safeboot 恢复分区，在 2,880 KiB 的应用分区中运行，另有 320 KiB 的文件系统。试验结束后已恢复并核对备份。
 

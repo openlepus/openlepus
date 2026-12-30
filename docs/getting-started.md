@@ -68,7 +68,13 @@ Use the 2 GiB board with the known-good SD boot configuration and U-Boot version
 
 **Uploading the application overwrites the only main application.** For installation, keep the HYDIZI HY-ZGCZ008 batch 27 plug attended and unloaded. Keep management access on a trusted private network. Check every hardware, partition, Safeboot and Wi-Fi requirement in the release. Keep a private settings backup and a compatible original application verified against a trusted digest offline. Verify browser recovery access before uploading. Stop if any check is uncertain.
 
-Use the vendor browser upload for the app0 file. Join `OpenLepus-Trial` with the saved uplink password and open `http://openlepus.plug/`. Sharing the password grants access to both networks. The first switch action on each page asks for confirmation. Anyone with management access can switch the outlet.
+The [hardware recording](../assets/demo/hy-zgcz008.mp4) shows the dashboard beside a Linux terminal. In the commands, `$PLUG` is the plug’s management URL on the upstream network, including `http://` with no trailing slash. The `settings.dmp` backup contains settings only. Keep the original application for recovery.
+
+Use the vendor browser upload for the app0 file.
+
+RC2 runs two Wi-Fi roles together. The station (STA) uses saved credentials to join the upstream Wi-Fi network. The access point (SoftAP) lets a computer reach the dashboard and the Internet through the plug. Setup AP is a separate build. RC2 has no mode selector.
+
+Join `OpenLepus-Trial` with the saved uplink password and open `http://openlepus.plug/`. Sharing the password grants access to both networks. The first switch action on each page asks for confirmation. Anyone with management access can switch the outlet.
 
 The new [saved hotspot build](../platform/rtos/trial.md) runs without a time limit and starts again after a normal reboot. Published RC1 still enters Safeboot after five minutes.
 
