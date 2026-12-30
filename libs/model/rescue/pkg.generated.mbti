@@ -73,10 +73,26 @@ pub fn Bundle::slot(Bytes) -> Self?
 pub fn Bundle::update(Bytes, Int32) -> Self?
 
 #derive(Eq, @debug.Debug)
+pub(all) enum CompactBaseline {
+  Fresh
+  Active(CompactSlot)
+  Invalid
+}
+pub fn CompactBaseline::handoff(Self, Bool, CompactSelection, Bool) -> CompactHandoff
+pub fn CompactBaseline::target(Self, Operation, Bool) -> CompactSlot?
+
+#derive(Eq, @debug.Debug)
 pub(all) enum CompactBoot {
   Rescue
   ConsumeTrial
   BootConfirmed
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum CompactHandoff {
+  Rescue
+  Consume(CompactSlot)
+  Boot(CompactSlot)
 }
 
 #derive(Eq, @debug.Debug)
@@ -96,6 +112,13 @@ pub(all) enum CompactSelection {
   Confirmed
 }
 pub fn CompactSelection::boot(Self, Bool, Bool) -> CompactBoot
+
+#derive(Eq, @debug.Debug)
+pub(all) enum CompactSlot {
+  A
+  B
+}
+pub fn CompactSlot::contains(Self, CompactRegion, Int32, Int32) -> Bool
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Completion {
