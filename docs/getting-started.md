@@ -2,81 +2,107 @@
 
 English · [简体中文](getting-started_zh_CN.md)
 
-Check which files you have. The [RC2](https://github.com/openlepus/openlepus/releases/tag/v0.0.1-rc.2) installation set has six attachments. [RC1](https://github.com/openlepus/openlepus/releases/tag/v0.0.1-rc.1) has five and uses the Live steps below. Download one complete set into an empty directory. Check the hardware and source revision in `manifest.json`. Stop on any mismatch.
+These Linux commands follow the two hardware recordings using RC3 filenames. Without hardware, [run QEMU](qemu.md).
 
-## Verify a download and identify the device
-
-Run `sha256sum SHA256SUMS` in the download directory and compare the complete digest with the trusted release record. Only then run `sha256sum -c SHA256SUMS` and check for five `OK` results (four for RC1). The second check alone cannot detect someone replacing both the firmware and checksum file.
-
-### First visit
-
-You do not need a PEM file. Web Rescue and Linux create separate certificates, so Chrome may warn you twice, first at `https://rescue.local/` and then at `https://router.local/`.
-
-For a fresh installation, disconnect WAN and all other clients. Connect one trusted computer directly to the board by Ethernet. Check the address. If Chrome reports an unknown issuer (`NET::ERR_CERT_AUTHORITY_INVALID`), choose **Advanced** and then **Proceed** for that address. This accepts the warning without authenticating the board. Stop if the address or error differs, the link is shared, or Chrome offers no way to continue.
-
-For stronger verification, compare the SHA-256 fingerprint in the browser’s certificate details with the corresponding trusted serial output (3.3 V, 115200 8N1). Ignore case and colons. Stop on a mismatch.
+Use one set of [RC3 assets](https://github.com/openlepus/openlepus/releases/tag/v0.0.1-rc.3). For older versions, see [RC2](https://github.com/openlepus/openlepus/blob/3c6c4bfc00a6966b50899cdc02665ec295394a14/docs/getting-started.md) or [RC1 Live](https://github.com/openlepus/openlepus/releases/tag/v0.0.1-rc.1).
 
 ## BPI-R3 installation and repair
 
-Use the 2 GB DDR4 board. Keep the original card and an offline backup. The following steps require a matched pair from the same build.
+Download the [Rescue image](https://github.com/openlepus/openlepus/releases/download/v0.0.1-rc.3/openlepus-v0.0.1-bpi-r3-rescue.img.gz) and [Linux package](https://github.com/openlepus/openlepus/releases/download/v0.0.1-rc.3/openlepus-v0.0.1-bpi-r3-linux.olup). Decompress the image and keep the `.olup` file for the browser.
 
-1. **Writing the image erases the selected card.** Decompress `openlepus-v0.0.1-bpi-r3-rescue.img.gz` and write the raw image to a spare TF card with at least 491520 sectors of 512 bytes. Verify the write. Decline formatting, resizing or moving the backup GPT, including on 8GB and 32GB cards.
+```sh
+gzip -dk openlepus-v0.0.1-bpi-r3-rescue.img.gz
+lsblk -o NAME,TRAN,RM,SIZE,MOUNTPOINTS
+```
 
-   In the video, `bpi-r3-sd.img.gz` contains the Rescue boot image. Decompress it and write the image to the whole card. Keep `compact-1.olup`, the Linux package, on the computer for the Web upload. Use `SHA256SUMS` to verify the downloads. The Linux commands below use the RC2 filenames.
+**Writing erases the card.** Keep the original and use a spare with at least 491,520 sectors of 512 bytes. Identify the reader and capacity, unmount its partitions and replace `/dev/sdX` with the whole card’s device path.
 
-   ```sh
-   gzip -dk openlepus-v0.0.1-bpi-r3-rescue.img.gz
-   lsblk -o NAME,TRAN,RM,SIZE,MOUNTPOINTS
-   ```
+```sh
+card=/dev/sdX
+image=openlepus-v0.0.1-bpi-r3-rescue.img
+sudo dd if="$image" of="$card" bs=4M oflag=direct conv=fsync status=progress &&
+  sudo cmp -n "$(stat -c%s "$image")" "$image" "$card" && echo OK
+```
 
-   Compare the output before and after inserting the card. Check the reader and capacity and unmount any mounted partitions on that card. Replace `/dev/sdX` with the whole device, never a partition. The name in the video is specific to that computer. Stop if unsure.
+Eject after `OK`. Decline formatting, resizing or moving the backup GPT. Power off the BPI-R3, record the original switches, set **SW1 A, B, C and D all high** beside the DC 12V connector and insert the card.
 
-   ```sh
-   card=/dev/sdX
-   image=openlepus-v0.0.1-bpi-r3-rescue.img
-   sudo dd if="$image" of="$card" bs=4M oflag=direct conv=fsync status=progress &&
-     sudo cmp -n "$(stat -c%s "$image")" "$image" "$card" && echo OK
-   ```
+![BPI-R3 blue SW1 with all four white levers high](https://docs.banana-pi.org/picture/bpi-r3-jumper-all-high.png)
 
-   Safely eject the card only after you see `OK`.
+Photo from the [Banana Pi getting started guide](https://docs.banana-pi.org/en/BPI-R3/GettingStarted_BPI-R3).
 
-2. **Boot from the TF card**
+### First visit
 
-   **Disconnect power** and note the original switch positions. Find the blue **SW1** beside the DC 12V connector. Set **A, B, C and D all high (↑ ↑ ↑ ↑)** as shown, then insert the prepared TF card. A and B select SD boot. D connects the SD card to the controller. Leave C as pictured.
+1. Disconnect WAN and all other clients. Connect one trusted computer directly to LAN with automatic IP and DNS. Power on and open [Web Rescue](https://rescue.local/). Management requires no login.
+2. Upload the matching `.olup`, check the BPI-R3 SD target, confirm the write and choose **Install and restart**. Use only trusted release assets. The package is unsigned.
+3. Let the computer renew its lease, then open [OpenLepus Router](https://router.local/).
 
-   ![BPI-R3 blue SW1 with all four white levers high](https://docs.banana-pi.org/picture/bpi-r3-jumper-all-high.png)
+**Certificates.** Each site generates its own certificate. No PEM download is needed. Proceed past an unknown issuer warning only on the isolated direct link at the expected address with no other errors. This skips authentication. You can compare each SHA-256 fingerprint with the serial console. Stop on a mismatch.
 
-   Photo from the [Banana Pi getting started guide](https://docs.banana-pi.org/en/BPI-R3/GettingStarted_BPI-R3).
-
-3. Leave WAN disconnected and isolate the LAN. Connect one trusted computer using automatic IPv4 and DNS. Power on and open `https://rescue.local`. Anyone on this LAN can authorize writes.
-4. Select `openlepus-v0.0.1-bpi-r3-linux.olup` from a trusted source. The package is unsigned. Check the BPI-R3 SD target and the version in the manifest, confirm the write and select **Install and restart**. Renew the wired lease if needed. Open `https://router.local` and follow the [first visit](#first-visit) steps again.
-5. For upgrade or repair, select **Web Rescue** in the boot menu and confirm **Repair and restart** with the matching package. Resume an interrupted write with the identical file. If a trial boot hangs, power cycle to return to the last confirmed system. First installation has no previous system. Shared settings do not roll back. To return to the original system, power off and reinstall the original card.
-
-## BPI-R3 wired Live
-
-Use the 2 GiB board with the known-good SD boot configuration and U-Boot version listed in the release. Leave the switches and working card in place. The FIT boots in RAM. Never write it to a card.
-
-1. Isolate all LAN ports. TFTP has no authentication and anyone with dashboard access can administer the router. Connect a trusted computer to the LAN port nearest WAN. Leave WAN unplugged for offline use.
-2. Interrupt autoboot over trusted 3.3 V UART at 115200 8N1. Follow the **BPI-R3** commands in the release. Substitute the same unused board address on the host subnet in both commands. Never save the U-Boot environment.
-3. Before booting, match the transferred length, CRC32 and full RAM SHA-256 to this release. Reset on any error. After boot, use automatic IPv4 and DNS. Compare the complete certificate fingerprint at `https://10.42.0.1/` with this boot’s UART output. Stop if unavailable or different.
-4. Check the LAN lease and network diagnostics. Connect a trusted uplink to test routing. Confirm a network trial within 30 seconds or let it expire and reconnect using the previous settings.
-5. Power cycle and allow normal autoboot to restore the original system. All Live settings are lost. Verify the original certificate and settings.
+**Recovery.** Select Web Rescue at boot and use **Repair and restart** with the matching package. Retry interrupted writes with the same file. A failed trial falls back on reboot if a confirmed system exists. Shared settings do not roll back. Power off before restoring the original card.
 
 ## Experimental ESP32-C2 plug
 
-**Uploading the application overwrites the only main application.** For installation, keep the HYDIZI HY-ZGCZ008 batch 27 plug attended and unloaded. Keep management access on a trusted private network. Check every hardware, partition, Safeboot and Wi-Fi requirement in the release. Keep a private settings backup and a compatible original application verified against a trusted digest offline. Verify browser recovery access before uploading. Stop if any check is uncertain.
+For HYDIZI HY-ZGCZ008 batch 27 only. Keep it unloaded and attended on an isolated trusted network. Check [partition and Safeboot requirements](../platform/rtos/trial.md#before-a-c2-trial) and keep a compatible original application. Download the [ESP32-C2 firmware](https://github.com/openlepus/openlepus/releases/download/v0.0.1-rc.3/openlepus-v0.0.1-esp32c2-app0.bin), set `PLUG` to the current device URL and back up settings.
 
-The [hardware recording](../assets/demo/hy-zgcz008.mp4) shows the dashboard beside a Linux terminal. In the commands, `$PLUG` is the plug’s management URL on the upstream network, including `http://` with no trailing slash. The `settings.dmp` backup contains settings only. Keep the original application for recovery.
+```sh
+PLUG='http://REPLACE-WITH-PLUG-IP'
+sha256sum openlepus-v0.0.1-esp32c2-app0.bin
+curl -fsS -e "$PLUG/" "$PLUG/dl" -o settings.dmp
+wc -c settings.dmp
+```
 
-Enter Safeboot from the vendor upgrade page and upload `openlepus-v0.0.1-esp32c2-app0.bin`. Preserve Safeboot and the filesystem. After reboot, the released application runs two Wi-Fi roles together without a time limit.
+Compare the digest with [SHA256SUMS](https://github.com/openlepus/openlepus/releases/download/v0.0.1-rc.3/SHA256SUMS). Keep `settings.dmp` private. It contains settings only. Confirm the backup and recovery access. Enter Safeboot from the vendor upgrade page and upload the `.bin` without formatting. **This replaces the original application.** After reboot, inspect the hardware from the upstream network.
 
-- The station (STA) uses saved credentials to join the upstream Wi-Fi network.
-- The access point (SoftAP) shares the upstream connection and serves the dashboard. Check the hotspot name for your release. The recording shows `OpenLepus-Plug`, while RC2 uses `OpenLepus-Trial`.
+```sh
+curl -fsS "$PLUG/hardware" | jq "{chip, arch, cores, cpu_hz, flash_bytes, kernel, idf}"
+```
 
-Join the hotspot with the upstream Wi-Fi password. Leave IPv4 and DNS on automatic. DHCP supplies the address, gateway and DNS server. The recording uses an `auto-dhcp` script for the isolated test client. Ordinary computers and phones do not need it.
+The station connects upstream and the SoftAP shares Internet access. Join `OpenLepus-Plug` with the upstream Wi-Fi password. Use automatic IP and DNS.
 
-Open `http://openlepus.plug/`. Expand **DHCP server** and **DNS service** to see leases and response counts. Choose **Voltage** in the power panel to view the last 60 seconds. Sharing the password grants access to both networks. The first switch action on each page asks for confirmation. Anyone with management access can switch the outlet.
+<details>
+<summary>Optional auto-dhcp script from the recording</summary>
 
-To switch back, disconnect the load, open `http://openlepus.plug/recovery` and confirm **Restart into Safeboot**. Any client with management access can do this. In Safeboot, upload the saved original application without formatting storage. Check the version, settings, recovery access and output off before reconnecting a load.
+Skip this on a regular desktop. Use only in dedicated network and mount namespaces with wlan0 connected to the hotspot, no other DHCP client, a private tmpfs at /run and /etc/resolv.conf linked to /run/systemd/resolve/stub-resolv.conf. BusyBox obtains a lease and the hook applies the address, default route and DNS.
 
-For a virtual installation, follow the separate [QEMU walkthrough](qemu.md).
+```sh
+cat >auto-dhcp <<'EOF'
+#!/bin/sh
+set -eu
+case "$1" in bound|renew) ;; *) exit 0 ;; esac
+test "$interface" = wlan0
+test "$subnet" = 255.255.255.0
+test "$router" = "$serverid" && test "$dns" = "$serverid" || exit 1
+for ns in net mnt; do
+  init=$(readlink "/proc/1/ns/$ns")
+  test "$(readlink "/proc/self/ns/$ns")" != "$init"
+done
+test "$(stat -f -c %T /run)" = tmpfs
+ip addr replace "$ip/24" dev "$interface"
+ip route replace default via "$router" dev "$interface"
+printf 'nameserver %s\n' "$dns" >/run/systemd/resolve/stub-resolv.conf
+printf '%s   %s\naddress   %s\ngateway   %s\nDNS       %s\nlease     %s s\n' "$interface" "$1" "$ip" "$router" "$dns" "$lease"
+EOF
+chmod 700 auto-dhcp
+busybox udhcpc -n -q -i wlan0 -O dns -s ./auto-dhcp
+```
+
+</details>
+
+Inspect the network and meter readings below. Substitute your interface for `wlan0`.
+
+```sh
+iw dev wlan0 link | grep SSID
+cat /etc/resolv.conf
+dig +short openlepus.plug A
+curl -fsS http://openlepus.plug/hardware | jq "{mv, ma, mw}"
+```
+
+Open the [dashboard](http://openlepus.plug/) to view the voltage chart. The recording demonstrates Internet access with a short download.
+
+```sh
+curl -4fsS --interface wlan0 --range 0-2097151 --max-time 22 -o /dev/null \
+  -w "HTTP %{http_code}   %{size_download} bytes   %{speed_download} B/s\n" \
+  https://mirrors.tuna.tsinghua.edu.cn/debian/dists/stable/main/binary-amd64/Packages.xz
+```
+
+**Recovery.** Anyone with dashboard access can switch the outlet. Keep it unloaded, open [Recovery](http://openlepus.plug/recovery), choose **Restart into Safeboot** and upload the original application without formatting. Verify the version, settings, recovery access and output off before connecting a load.
