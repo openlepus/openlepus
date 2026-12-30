@@ -15,7 +15,7 @@
 
 OpenLepus 是用 MoonBit 编写的开源家用路由器操作系统。通过网线连接设备，就能在本地 Web 界面管理路由器。首次访问无需联网或同步时钟。
 
-**v0.0.1 正在准备发布**，目标设备为 Banana Pi BPI-R3，使用全新 TF 卡启动 Linux。首版聚焦有线 IPv4 路由。
+[**v0.0.1-rc.1**](https://github.com/openlepus/openlepus/releases/tag/v0.0.1-rc.1) 提供两种试用方式。BPI-R3 有线路由器在内存中运行，实验性 ESP32-C2 插座可试用五分钟。插座试用会覆盖原应用，结束后须手动恢复。
 
 [首次使用与恢复](docs/getting-started_zh_CN.md) · [平台与限制](docs/platforms.md) · [发布验收](docs/first-release.md)
 

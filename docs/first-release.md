@@ -1,10 +1,6 @@
 # First wired release review
 
-OpenLepus v0.0.1 targets the [Compact SD](bpi-r3-hardware.md#compact-sd) wired image for BPI-R3 on fresh TF
-media. Use the generic [local-address profile](bpi-r3-hardware.md#first-boot-with-local-addresses)
-on a board without verified factory addresses. The provisioned image
-contains a private key and must stay private. Use an isolated trusted LAN.
-Anyone who can reach the dashboard can administer the device.
+The public [v0.0.1 candidate](getting-started.md) offers BPI-R3 Live in RAM and a separate experimental plug trial. The [Compact SD](bpi-r3-hardware.md#compact-sd) wired image on fresh TF media remains an internal qualification target. Keep provisioned media and keys private. Use an isolated trusted LAN. Anyone who can reach the dashboard can administer the device.
 
 ## First-use checklist
 
@@ -24,8 +20,8 @@ rows. This checklist does not certify a build.
 | 6 · WAN recovery | Withdraw stale WAN state on link loss. Keep local service available and recover upstream DNS and forwarding after reconnect without operator repair. | F07–F10 · H1 |
 | 7 · Network changes | Reject conflicting settings. Reconnect and confirm a valid LAN change. Let a second trial expire with the page closed and verify automatic return to the confirmed network. | F05, F06, F12 · H1 |
 | 8 · Restart and reset | Web restart retains confirmed settings and eligible leases. Factory reset clears both and restores offline setup. Both preserve identity and protected media. Refuse unsupported upload and confirmation even with a valid origin. | F09, F18, F19 · [REL-TF](https://github.com/openlepus/openlepus/issues/329) |
-| 9 · Spare-card recovery | Follow the [spare-card recovery guide](getting-started.md#recover-with-a-spare-card) on the physical board and regain verified offline management. | [H1](https://github.com/openlepus/openlepus/issues/13) |
-| 10 · Delivery | Inspect the actual archive, hard links, role ownership and dependencies. Exclude credentials, lab hooks, dnsmasq and interactive Shell. Verify checksums, source, [component notices](firmware-licenses.md#wired-tf-system-files) and tested English and Simplified Chinese first-use and recovery instructions. | F25, F27, F28 · [REL2](https://github.com/openlepus/openlepus/issues/379) |
+| 9 · Spare-card recovery | Follow the [spare-card recovery guide](tf-qualification.md#recover-with-a-spare-card) on the physical board and regain verified offline management. | [H1](https://github.com/openlepus/openlepus/issues/13) |
+| 10 · Delivery | Inspect the actual archive, hard links, role ownership and dependencies. Exclude credentials, lab hooks, dnsmasq and interactive Shell. Verify checksums, source, [component notices](firmware-licenses.md#wired-tf-system-files) and tested English release instructions and separate English and Simplified Chinese first-use and recovery guides. | F25, F27, F28 · [REL2](https://github.com/openlepus/openlepus/issues/379) |
 
 ## Physical verification and release blockers
 
