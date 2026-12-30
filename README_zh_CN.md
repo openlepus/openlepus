@@ -82,33 +82,29 @@ Sans-I/O 协议处理报文、事件和时间，平台适配器负责 I/O。运�
 
 [了解架构](docs/architecture.md) · [比较平台能力](docs/platforms.md)
 
-## 设计问答
+## 已知问题
+
+**BPI-R3 从 TF 卡启动。** 在一张新买的 32GB 卡上，U-Boot 偶尔会在 Linux 启动前读不到环境变量或 FIT 镜像。Compact 启动固件 RC2 将 U-Boot 读卡频率限制在 25 MHz 以内，同一张卡随后[通过了多次启动测试](https://github.com/openlepus/openlepus/issues/328#issuecomment-8212200311)。根因仍未确认。如需换用已验证的备用卡，请先断电。
+
+## Q & A
 
 ### 已有成熟的 DHCP、DNS、mDNS 和 HTTP 服务，为什么还要自己开发？
 
-许多现成服务依赖操作系统提供的套接字、文件和进程。Linux 尚未启动时，Web Rescue 就需要响应 HTTP 请求。在 UEFI 下，它还可以给直连电脑分配地址并通过 mDNS 发布 `rescue.local`。OpenLepus 把协议决策与 I/O 分开，既能在固件中复用协议逻辑，也能把同一个救援服务编译到 UEFI 和 U-Boot。传输层仍然复用 lwIP 等现有库。
+Linux 启动前，Web Rescue 就要响应 HTTP 请求，而许多现成服务依赖的套接字、文件和进程接口在固件中并不齐全。OpenLepus 把协议逻辑与 I/O 分开，让 [UEFI 和 U-Boot](docs/architecture.md#web-rescue) 能运行同一套救援程序，也让 Linux 路由器和 FreeRTOS 插座能共用 DHCP 和 DNS 规则。传输层仍然复用 lwIP 等现有库。
 
 ### Web Rescue 有了 mDNS，为什么还保留 DHCP？
 
-mDNS 负责解析 `rescue.local`。DHCP 通过短租约给直连电脑分配 IPv4 地址，无需依赖电脑自动配置链路本地地址。在 Compact SD 安装演示中，救援模式不下发默认网关和 DNS 服务器，安装后的路由系统会提供这两项配置。
+mDNS 能告诉电脑 `rescue.local` 对应哪个地址，但电脑自己也需要一个地址。[UEFI 下的 Web Rescue](docs/architecture.md#web-rescue) 通过 DHCP 给直连电脑分配一个短期有效的 IPv4 地址。即使电脑没有自动配置链路本地地址，也能通过 IPv4 打开救援页面。
 
 ### 为什么多个 Linux 服务共用一个可执行文件？
 
-多个服务使用相同的 MoonBit 运行时、标准库和第三方依赖。若分别静态链接，每个可执行文件都会包含一份公共代码。即使内容相同，Linux 通常也会为不同文件分别缓存这些代码页。
+如果把每个服务单独静态链接成一个文件，每个文件都会包含一份 MoonBit 运行时和公共库。OpenLepus 让多个命令名指向[同一个可执行文件](docs/architecture.md#linux-processes)，这就是“多入口”。各服务仍在独立进程中运行，Linux 可以让它们共享同一组只读代码页。
 
-OpenLepus 使用[多入口可执行文件（multi-call binary）](docs/architecture.md#linux-processes)，让多个命令名指向同一份文件。各服务仍在独立进程中运行，Linux 可以把同一组只读代码页映射到多个进程。每个进程仍需自己的栈、堆和页表。
-
-[早期 ARM64 QEMU 实验](https://github.com/openlepus/openlepus/pull/511)保留独立的 PID 1，让四个服务共用一个可执行文件，其中两个是测试程序。每种布局冷启动十次，五个进程的合计 PSS 中位数从 **3,804 KiB 降至 2,588 KiB，约降 32%**。PSS 按映射同一物理页的进程数分摊该页的驻留内存。
+在[早期 ARM64 QEMU 实验](https://github.com/openlepus/openlepus/pull/511)中，四个服务（其中两个是测试程序）共用一个可执行文件，系统的第一个进程（PID 1）单独运行。两种布局各启动十次，五个进程的合计内存占用（PSS）中位数从 **3,804 KiB 降至 2,588 KiB，约降 32%**。PSS 会把共享页的内存占用分摊给使用它的进程，避免重复计数。
 
 ### 为什么要调整多入口可执行文件中的函数布局？
 
-每个服务只使用可执行文件中的一部分代码。Linux 按需映射代码页，但如果函数分布零散，即使启动路径很短，也可能触及大量页面。内核预读可以提前载入附近即将执行的代码，也可能读入用不到的页面。
-
-[稳定通道的 MoonBit 工具链](docs/development.md#moonbit-sdk) 为 ARM64 Linux 生成 C 代码。[Clang 21](docs/development.md#llvm-21) 用 `-Os` 编译生产服务代码，用 `-O2` 编译 PID 1。生产服务的每个函数都放在独立的代码段中，方便 LLD 21 按服务排列函数。
-
-[构建发布镜像](docs/development.md#choosing-a-build-tool) 时，先在 QEMU 中采样启动过程，再重新链接同一个目标文件，把各服务启动时用到的函数集中排列。代码、编译器或优化选项的变化都可能改变符号，因此构建输入变化后要重新采样。输入相同时，使用保存的 `startup.profile` 可以复现布局。
-
-开发、测试和发布用的 Linux 镜像都使用只读 SquashFS 根文件系统。Linux 按需加载可执行文件的代码页。在 [BPI-R3](docs/bpi-r3-hardware.md#compact-sd) 上，U-Boot 会先完整读取压缩后的根文件系统进行校验。代码布局可以减少 Linux 启动时的读取量，但固件仍需校验整份镜像中的根文件系统。
+Linux 以固定大小的“页”为单位加载代码。例如，启动时要调用的三个小函数本来可以放进一页。如果它们分散在三页上，Linux 就可能要加载三页。[构建发布镜像](docs/development.md#choosing-a-build-tool)时，工具会在 QEMU 中记录启动过程，把启动时用到的函数集中排列，让 Linux 少读几页。Linux 启动前，[BPI-R3 的 U-Boot](docs/bpi-r3-hardware.md#compact-sd) 仍会完整读取压缩后的根文件系统进行校验。
 
 ## 参与开发
 

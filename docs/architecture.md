@@ -1,6 +1,6 @@
 # Architecture
 
-OpenLepus shares MoonBit services across targets. The build selects the application entry points and platform adapters for each image. The [design FAQ](../README.md#design-faq) explains the service and compiler choices. The [platform table](platforms.md) lists which operations each image exposes.
+OpenLepus shares MoonBit services across targets. The build selects the application entry points and platform adapters for each image. The [Q & A](../README.md#q--a) explains the service and compiler choices. The [platform table](platforms.md) lists which operations each image exposes.
 
 ![The router, Web Rescue and IoT smart plug run their own network services and share a portable MoonBit core.](diagrams/architecture-en.svg)
 
