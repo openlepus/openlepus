@@ -27,6 +27,26 @@ moon run tools/showcase.mbtx -- prepare
 moon run tools/showcase.mbtx -- qemu
 ```
 
+## 核对自编译安装包
+
+使用同一次构建生成的 Rescue 镜像和安装包。上传前，在可信构建目录中执行以下命令。
+
+```sh
+p="$OPENLEPUS_BUILD_DIR/compact-install"
+kit="$OPENLEPUS_BUILD_DIR/verification"
+cmp "$p/compact-1.olup" "$kit/compact-1.olup"
+```
+
+两份文件相同时，`cmp` 不输出内容。如果命令失败，请停止安装。此检查只能确认文件与本地构建一致，无法确认发布者身份。请勿公开设备私钥或个性化镜像。
+
+核对网页身份时，分别对 `rescue.pem` 和 `router.pem` 使用以下命令，将结果与对应页面的服务器证书指纹比对。证书应来自可信构建目录。
+
+```sh
+for name in rescue router; do
+  openssl x509 -in "$kit/$name.pem" -noout -fingerprint -sha256
+done
+```
+
 ## 为每次运行创建隔离网络
 
 在 Bash 中定义以下函数。需要允许非特权用户创建用户和网络命名空间，可访问 `/dev/net/tun`，并已安装 systemd-resolved、对应服务账号、libnss_resolve，且 `/etc/systemd/resolved.conf` 为普通文件。人工操作需要本地 X11 显示，套接字在 `/tmp/.X11-unix`，如使用 Xauthority 文件，需放在 `/run` 之外。Ubuntu CI 使用 Avahi 的方式见[工作流](../.github/workflows/guest.yml)。

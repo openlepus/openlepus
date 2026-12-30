@@ -2,7 +2,15 @@
 
 English · [简体中文](getting-started_zh_CN.md)
 
-Choose one trial from [v0.0.1-rc.1](https://github.com/openlepus/openlepus/releases/tag/v0.0.1-rc.1). Download all five attachments into an empty directory. Verify the SHA-256 of `SHA256SUMS` against the release record, then run `sha256sum -c SHA256SUMS`. Check the hardware and source revision in `manifest.json`. Stop on any mismatch. Neither trial supports OTA updates.
+Choose one trial from [v0.0.1-rc.1](https://github.com/openlepus/openlepus/releases/tag/v0.0.1-rc.1). Download all five attachments into an empty directory. Verify the files as described below. Check the hardware and source revision in `manifest.json`. Stop on any mismatch. Neither trial supports OTA updates.
+
+## Verify a download and identify the device
+
+Run `sha256sum SHA256SUMS` in the download directory and compare the complete digest with the trusted release record. Only then run `sha256sum -c SHA256SUMS` and check for four `OK` results. The second check alone cannot detect someone replacing both the firmware and checksum file.
+
+When connecting to BPI-R3 Live, open the browser’s certificate details. Compare every byte of the server certificate’s SHA-256 fingerprint with the trusted UART output from this boot. Ignore case and colon separators. Stop if the fingerprint is missing or differs. A download digest cannot identify the device serving the page.
+
+For a locally built Compact package, see [Verify a local build](showcase.md#verify-a-local-build).
 
 ## BPI-R3 wired Live
 

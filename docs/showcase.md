@@ -27,6 +27,26 @@ moon run tools/showcase.mbtx -- prepare
 moon run tools/showcase.mbtx -- qemu
 ```
 
+## Verify a local build
+
+Use the Rescue image and package from the same build. Before uploading, run this check in the trusted build environment.
+
+```sh
+p="$OPENLEPUS_BUILD_DIR/compact-install"
+kit="$OPENLEPUS_BUILD_DIR/verification"
+cmp "$p/compact-1.olup" "$kit/compact-1.olup"
+```
+
+On success, `cmp` prints nothing. Stop if it fails. Matching bytes establish that the upload matches your build. They cannot identify the publisher. Keep device keys and personalized images private.
+
+To identify each Web endpoint, compare its server certificate fingerprint with the corresponding certificate from the trusted build directory.
+
+```sh
+for name in rescue router; do
+  openssl x509 -in "$kit/$name.pem" -noout -fingerprint -sha256
+done
+```
+
 ## Create a private link for each run
 
 Define the function below in Bash. This recipe assumes unprivileged user and network namespaces, accessible `/dev/net/tun`, systemd-resolved with its service account, libnss_resolve and a regular `/etc/systemd/resolved.conf`. For manual use, provide a local X11 display with its socket in `/tmp/.X11-unix` and any Xauthority file outside `/run`. For Ubuntu CI with Avahi see the [guest workflow](../.github/workflows/guest.yml).
