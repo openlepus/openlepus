@@ -10,7 +10,7 @@ Run `sha256sum SHA256SUMS` in the download directory and compare the complete di
 
 When connecting to BPI-R3 Live, open the browser’s certificate details. Compare every byte of the server certificate’s SHA-256 fingerprint with the trusted UART output from this boot. Ignore case and colon separators. Stop if the fingerprint is missing or differs. A download digest cannot identify the device serving the page.
 
-For a locally signed Compact package, see [Verify a local build](showcase.md#verify-a-local-build).
+For a locally built Compact package, see [Verify a local build](showcase.md#verify-a-local-build).
 
 ## BPI-R3 wired Live
 

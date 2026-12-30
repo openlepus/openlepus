@@ -29,19 +29,15 @@ moon run tools/showcase.mbtx -- qemu
 
 ## 核对自编译安装包
 
-`prepare` 为本次实验生成独立的签名密钥和两张设备证书。Rescue 内置更新公钥和指定清单的摘要。上传时，设备自动验签，并在写入前逐块核对内容。自行编译无需项目的签名私钥。
-
-在原构建环境中运行以下命令。第一步核对签名密钥与公钥是否配对，第二步验证清单签名，第三步逐字节比较待上传文件与本地构建产物。
+使用同一次构建生成的 Rescue 镜像和安装包。上传前，在可信构建目录中执行以下命令。
 
 ```sh
 p="$OPENLEPUS_BUILD_DIR/compact-install"
 kit="$OPENLEPUS_BUILD_DIR/verification"
-openssl pkey -in "$p/signing.pem" -pubout | cmp - "$kit/update.pub"
-openssl dgst -sha256 -verify "$kit/update.pub" -signature "$p/sig" "$p/manifest"
-cat "$p/sig" "$p/manifest" "$p/system" | cmp - "$kit/compact-1.olup"
+cmp "$p/compact-1.olup" "$kit/compact-1.olup"
 ```
 
-两次 `cmp` 成功时没有输出，OpenSSL 应显示 `Verified OK`。任一步失败都应停止。重新运行 `prepare` 会生成新的密钥，旧 Rescue 会拒绝不匹配的安装包。请妥善保管私钥和个性化镜像。
+两份文件相同时，`cmp` 不输出内容。如果命令失败，请停止安装。此检查只能确认文件与本地构建一致，无法确认发布者身份。请勿公开设备私钥或个性化镜像。
 
 核对网页身份时，分别对 `rescue.pem` 和 `router.pem` 使用以下命令，将结果与对应页面的服务器证书指纹比对。证书应来自可信构建目录。
 

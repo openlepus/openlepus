@@ -29,19 +29,15 @@ moon run tools/showcase.mbtx -- qemu
 
 ## Verify a local build
 
-`prepare` generates a signing key and two device certificates for this lab. Rescue embeds the update public key and pins the expected manifest digest. On upload it verifies the signature and checks each block before writing. You can build this pair without the project’s private signing key.
-
-Run these commands in the original build environment. They check the key pair, verify the manifest signature and compare the upload byte for byte with the local build.
+Use the Rescue image and package from the same build. Before uploading, run this check in the trusted build environment.
 
 ```sh
 p="$OPENLEPUS_BUILD_DIR/compact-install"
 kit="$OPENLEPUS_BUILD_DIR/verification"
-openssl pkey -in "$p/signing.pem" -pubout | cmp - "$kit/update.pub"
-openssl dgst -sha256 -verify "$kit/update.pub" -signature "$p/sig" "$p/manifest"
-cat "$p/sig" "$p/manifest" "$p/system" | cmp - "$kit/compact-1.olup"
+cmp "$p/compact-1.olup" "$kit/compact-1.olup"
 ```
 
-Expect both `cmp` commands to finish silently and OpenSSL to print `Verified OK`. Stop on any failure. A fresh `prepare` run generates new keys. An earlier Rescue build rejects a mismatched package. Keep signing keys and personalized images private.
+On success, `cmp` prints nothing. Stop if it fails. Matching bytes establish that the upload matches your build. They cannot identify the publisher. Keep device keys and personalized images private.
 
 To identify each Web endpoint, compare its server certificate fingerprint with the corresponding certificate from the trusted build directory.
 
