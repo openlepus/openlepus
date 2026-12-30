@@ -51,3 +51,15 @@ fn Stream::store_chunk(self : Stream, offset : Int32) -> Int32 {
 fn Stream::activate(self : Stream) -> Bool {
   commit(self.action, self.slot, None)
 }
+
+///|
+fn valid_manifest(size : Int32) -> Bool {
+  let key = @proton_rsa.PublicKey::parse(trust_anchor) catch {
+    _ => return false
+  }
+  @proton_rsa.verify_pkcs1_sha256(
+    key,
+    digest(@rescue.SIGNATURE_BYTES, size),
+    staged(0, @rescue.SIGNATURE_BYTES),
+  )
+}

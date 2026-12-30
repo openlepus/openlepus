@@ -38,7 +38,7 @@ async fn finish_upload(
 async fn upload_probe(browser : @pw.Browser) -> Unit {
   let page = rescue_page(browser)
   let message = "received\nverified\ninstalled\n"
-  let invalid = "Invalid device model, signature or image."
+  let invalid = "Package verification failed. Check the model and file."
   let mut errors = 0
   ignore(
     page.route(
@@ -200,7 +200,9 @@ async fn rescue(
   page.get_by_text("请确认写入磁盘并重启设备").wait_for()
   approve(page)
   submit.click()
-  page.get_by_text("机型、签名或镜像内容不正确").wait_for()
+  page
+  .get_by_text("安装包校验失败，请核对机型和文件")
+  .wait_for()
   page.locator("#language").click()
   page.wait_for_url(origin + "/en")
   page.set_viewport_size(width=1024, height=768)
@@ -303,7 +305,7 @@ async fn rescue(
   @async.with_task_group(group => {
     group.spawn_bg(() => {
       page
-      .get_by_text("Invalid device model, signature or image.")
+      .get_by_text("Package verification failed. Check the model and file.")
       .wait_for(timeout=120000)
     })
     submit_image(page, "received\nupdate_invalid\n")

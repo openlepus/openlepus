@@ -56,7 +56,7 @@ fn transfer_message(state : @rescue.Transfer) -> (String, String) {
       )
     Invalid =>
       (
-        "机型、签名或镜像内容不正确", "Invalid device model, signature or image.",
+        "安装包校验失败，请核对机型和文件", "Package verification failed. Check the model and file.",
       )
     WrongDisk =>
       (
@@ -99,9 +99,9 @@ pub fn Locale::media_note(
     }
   } else if action is Some(Install) {
     if en {
-      "Check the target and version before installing a signed .olup file. To resume, use the original signed image."
+      "Check the target and version before installing a trusted .olup file. To resume, use the original file."
     } else {
-      "选择签名的 .olup 文件，核对目标设备和版本后再安装。若上次安装中断，请使用原签名镜像。"
+      "选择来源可信的 .olup 文件，核对目标设备和版本后再安装。若上次安装中断，请使用原文件。"
     }
   } else if media == Unverified {
     if en {

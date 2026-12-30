@@ -4,7 +4,7 @@ English · [简体中文](showcase_zh_CN.md) · [Short recording](../assets/demo
 
 Boot the emulated BPI-R3 from a disposable copy of a virtual SD card. UEFI serves [Web Rescue](https://rescue.local) before Linux starts. After installation the same tab opens the [router dashboard](https://router.local). The client uses DHCPv4 and mDNS on an isolated wire. Only the installed system also serves ordinary DNS. No WAN is needed once the inputs are ready.
 
-Keep the wired link isolated. Any client that can reach writable Rescue can confirm a write. Rescue verifies the package signature and checks each block before writing it.
+Keep the wired link isolated. Any client that can reach writable Rescue can confirm a write. Upload the matching package directly. Compact Rescue checks the expected manifest and each block before writing. The package is unsigned. Use a trusted build or download source.
 
 ## Prepare once
 
