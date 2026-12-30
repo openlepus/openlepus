@@ -260,7 +260,7 @@ async fn activity(lab : Lab) -> Unit {
   act("repair")
   send("router", "restart")
   expect("router", "^init: started pid=")
-  expect("router", "^OpenLepus OS ")
+  expect("router", "^OpenLepus Router ")
   let (reader, trace) = dashboard_activity(lab, true)
   for
     label in [

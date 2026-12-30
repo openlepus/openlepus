@@ -55,7 +55,7 @@ async test "guest and client observations share a clock and distinguish TLS from
   let t = @shared.new_https(true)
   for
     i, line in [
-      "init: ready pid=1", "init: owner pid=10", "init: started pid=11", "OpenLepus OS  manager ready",
+      "init: ready pid=1", "init: owner pid=10", "init: started pid=11", "OpenLepus Router  manager ready",
       "startup https", "routing ready wan=eth1 lan=eth0",
     ] {
     @shared.serial(t, line, i + 1)
@@ -227,7 +227,7 @@ async test "bounded output rejects arbitrary fields, ignores later requests and 
     line in [
       secret,
       "init: started pid=11 " + secret,
-      "OpenLepus OS  manager ready" + secret,
+      "OpenLepus Router  manager ready" + secret,
       access + secret,
     ] {
     @shared.serial(t, line, 0)

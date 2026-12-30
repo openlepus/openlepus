@@ -135,7 +135,7 @@ fn Dashboard::status_bar(self : Dashboard) -> View {
   }
   el(
     Div,
-    attrs=[Class("heading"), Id(Status), DataState("loading")],
+    attrs=[Class("heading"), Class("wrap"), Id(Status), DataState("loading")],
     [
       el(Div, attrs=[Class("ui-split-row"), Inline(@design.split_row)], [
         el(H1, [Text(self.title)]),

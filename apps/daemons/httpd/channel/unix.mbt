@@ -62,7 +62,7 @@ pub async fn serve(
   defer wake.close()
   let signal = FixedArray::make(128, b'\x00')
   let slots = @async.Semaphore(64)
-  println("OpenLepus OS  manager ready")
+  println("OpenLepus Router  manager ready")
   @async.with_task_group(group => {
     group.spawn_bg(no_wait=true, allow_failure=true, ready)
     while true {

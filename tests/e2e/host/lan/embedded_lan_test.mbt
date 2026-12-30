@@ -68,7 +68,7 @@ async test "standalone wired device serves DHCP, local names and HTTPS" {
     })
     defer @async.protect_from_cancel(() => vm.machine.stop())
     vm.milestones([
-      "routing ready wan=eth1 lan=eth0", "OpenLepus OS  manager ready",
+      "routing ready wan=eth1 lan=eth0", "OpenLepus Router  manager ready",
     ])
     let ca = @lab.artifact("device/server.crt")
     let pin = @lab.check_https(dir, port, ca, true)

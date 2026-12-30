@@ -7,7 +7,7 @@ fn system_info(
   memory_details~ : Array[View] = [],
 ) -> View {
   card("system-info", lang.text(Resources), "server", [
-    el(P, [Text("OpenLepus OS")]),
+    el(P, [Text("OpenLepus Router")]),
     el(
       Dl,
       [

@@ -24,6 +24,7 @@ fn dashboard_stylesheet(styles : StyleRegistry) -> String {
     #|h2,summary{font-size:17px;font-weight:630;gap:9px}
     #|.wrap{width:min(1184px,(100% - 64px));margin:auto}
     #|main{padding-bottom:max(32px,env(safe-area-inset-bottom))}
+    #|.masthead{display:contents}
     #|header{border-bottom:1px solid var(--border)}
     #|header .wrap{min-height:62px}
     #|.brand,.name,.feed,#live,h2,summary,button,.legend,.legend span,.memory dt,.reading,.rate-label,.reviews,.review{display:flex;align-items:center}
@@ -317,6 +318,9 @@ fn dashboard_stylesheet(styles : StyleRegistry) -> String {
     #|.allocation{margin-inline:0px;gap:6%}
     #|}
     #|@media (max-width:800px){.wrap{width:calc(100% - 24px)}
+    #|.masthead{display:block;position:sticky;top:0px;z-index:3;background:var(--page)}
+    #|.heading{position:static}
+    #|button,input,label,summary,[tabindex],a{scroll-margin-top:190px}
     #|header .wrap{min-height:52px;flex-wrap:wrap;gap:4px 8px}
     #|.brand{font-size:18px;gap:6px}
     #|.brand img{width:29px;height:29px}

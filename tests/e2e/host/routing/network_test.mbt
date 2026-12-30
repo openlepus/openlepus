@@ -134,7 +134,7 @@ async fn Network::start(self : Network, role : String) -> @lab.Console {
           line.has_prefix("init: ready pid=") ||
           line.has_prefix("routing ready ") ||
           line == "station DHCP ready" ||
-          line == "OpenLepus OS  manager ready"
+          line == "OpenLepus Router  manager ready"
         )
       ) ||
       (
@@ -212,7 +212,7 @@ async fn Network::prepare(self : Network) -> Unit {
   let router = self.start("router")
   if self.scenario is ("offline" | "read-only") {
     let events = [
-      "routing ready wan=eth1 lan=eth0", "OpenLepus OS  manager ready",
+      "routing ready wan=eth1 lan=eth0", "OpenLepus Router  manager ready",
     ]
     if self.scenario == "offline" {
       events.push("trial windows wired=30")

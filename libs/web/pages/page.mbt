@@ -266,20 +266,23 @@ fn Dashboard::view(
       el(Script, attrs=[Type("module"), Src("/app.js")], []),
     ]),
     el(Body, [
-      header(lang, self.scope),
-      el(
-        Main,
-        attrs=[Class("wrap")],
+      div(
+        "masthead",
         [
+          header(lang, self.scope),
           ..if live {
-            [el(P, attrs=[Role("status")], [Text(lang.text(LiveSession))])]
+            [
+              el(P, attrs=[Role("status"), Class("wrap")], [
+                Text(lang.text(LiveSession)),
+              ]),
+            ]
           } else {
             []
           },
           self.status_bar(),
-          content,
         ],
       ),
+      el(Main, attrs=[Class("wrap")], [content]),
       self.help_dialog(),
     ]),
   ])

@@ -104,7 +104,7 @@ async fn wired_https(
       }
     })
     router.milestones([
-      "routing ready wan=eth1 lan=eth0", "OpenLepus OS  manager ready",
+      "routing ready wan=eth1 lan=eth0", "OpenLepus Router  manager ready",
     ])
     ignore(@shared.attach(trace, (@async.now() - start).to_int()))
     run(group, dir, port)
