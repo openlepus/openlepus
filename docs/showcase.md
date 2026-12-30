@@ -27,6 +27,30 @@ moon run tools/showcase.mbtx -- prepare
 moon run tools/showcase.mbtx -- qemu
 ```
 
+## Verify a local build
+
+`prepare` generates a signing key and two device certificates for this lab. Rescue embeds the update public key and pins the expected manifest digest. On upload it verifies the signature and checks each block before writing. You can build this pair without the project’s private signing key.
+
+Run these commands in the original build environment. They check the key pair, verify the manifest signature and compare the upload byte for byte with the local build.
+
+```sh
+p="$OPENLEPUS_BUILD_DIR/compact-install"
+kit="$OPENLEPUS_BUILD_DIR/verification"
+openssl pkey -in "$p/signing.pem" -pubout | cmp - "$kit/update.pub"
+openssl dgst -sha256 -verify "$kit/update.pub" -signature "$p/sig" "$p/manifest"
+cat "$p/sig" "$p/manifest" "$p/system" | cmp - "$kit/compact-1.olup"
+```
+
+Expect both `cmp` commands to finish silently and OpenSSL to print `Verified OK`. Stop on any failure. A fresh `prepare` run generates new keys. An earlier Rescue build rejects a mismatched package. Keep signing keys and personalized images private.
+
+To identify each Web endpoint, compare its server certificate fingerprint with the corresponding certificate from the trusted build directory.
+
+```sh
+for name in rescue router; do
+  openssl x509 -in "$kit/$name.pem" -noout -fingerprint -sha256
+done
+```
+
 ## Create a private link for each run
 
 Define the function below in Bash. This recipe assumes unprivileged user and network namespaces, accessible `/dev/net/tun`, systemd-resolved with its service account, libnss_resolve and a regular `/etc/systemd/resolved.conf`. For manual use, provide a local X11 display with its socket in `/tmp/.X11-unix` and any Xauthority file outside `/run`. For Ubuntu CI with Avahi see the [guest workflow](../.github/workflows/guest.yml).

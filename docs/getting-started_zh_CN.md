@@ -2,7 +2,15 @@
 
 [English](getting-started.md) · 简体中文
 
-从 [v0.0.1-rc.1](https://github.com/openlepus/openlepus/releases/tag/v0.0.1-rc.1) 选择一种试用方式。将五个附件全部下载到空目录，先对照发布记录核验 `SHA256SUMS` 本身的 SHA-256，再执行 `sha256sum -c SHA256SUMS`。核对 `manifest.json` 中的硬件和源码版本。任何一项不符都应停止。两种试用均不支持 OTA 更新。
+从 [v0.0.1-rc.1](https://github.com/openlepus/openlepus/releases/tag/v0.0.1-rc.1) 选择一种试用方式。将五个附件全部下载到空目录，按下方步骤验证文件，再核对 `manifest.json` 中的硬件和源码版本。任何一项不符都应停止。两种试用均不支持 OTA 更新。
+
+## 如何核对下载文件和设备身份
+
+在下载目录运行 `sha256sum SHA256SUMS`，把完整结果与可信发布记录中的摘要比对。一致后再运行 `sha256sum -c SHA256SUMS`，确认四项均显示 `OK`。如果校验文件和固件一起被替换，只检查第二步无法发现问题。
+
+首次连接 BPI-R3 Live 时，在浏览器的证书详情中找到服务器证书的 SHA-256 指纹，逐字节比对本次启动的可信串口输出。大小写和冒号不影响结果。无法核对或不匹配时请停止。下载文件的摘要不能用来确认网页对应哪台设备。
+
+自行编译的 Compact 安装包使用本次构建的签名密钥。参见[如何核对自编译安装包](showcase_zh_CN.md#核对自编译安装包)。
 
 ## BPI-R3 有线 Live
 
