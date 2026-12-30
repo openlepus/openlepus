@@ -203,7 +203,7 @@ private storage. Never distribute a card that has been booted.
 The initial marker permits retry after an interrupted enrollment. A
 missing marker or damaged committed credential blocks HTTPS. Use another
 fresh card for recovery and preserve the failed card for diagnosis.
-The factory profile still requires physical qualification.
+Local [factory installation](https://github.com/openlepus/openlepus/issues/329#issuecomment-8218442064) and [32GB recovery](https://github.com/openlepus/openlepus/issues/329#issuecomment-8219280950) checks used unsigned test packages. Repeat acceptance on the exact downloads before release.
 
 ## Before physical use
 

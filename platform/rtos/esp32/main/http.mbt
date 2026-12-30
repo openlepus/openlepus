@@ -40,15 +40,22 @@ fn decode(bytes : BytesView, trial : Int32) -> Int32 {
     ("POST", "/off") => 5
     ("POST", "/on") => 6
     ("POST", "/cycle") => 7
-    ("GET", "/trial") => trial_page()
-    ("POST", "/trial/confirm") => {
+    ("GET", "/trial") if !MANUAL_RECOVERY => trial_page()
+    ("GET", "/recovery") if MANUAL_RECOVERY => trial_page()
+    ("POST", "/trial/confirm" | "/recovery") => {
+      let manual = MANUAL_RECOVERY
+      if manual != (r.target == "/recovery") { return 404 }
+      let header = if manual { "x-openlepus-recovery" } else { "x-openlepus-trial" }
+      let mut token = None
       for field in r.fields {
         let (name, value) = field.ascii()
-        if name == "x-openlepus-trial" {
-          return confirm_trial(trial, value)
+        if name == header {
+          if token is Some(_) { return 403 }
+          token = Some(value)
         }
       }
-      403
+      guard token is Some(value) else { return 403 }
+      confirm_trial(trial, value)
     }
     _ => 404
   }

@@ -14,7 +14,9 @@ The [Safeboot guide](trial.md) separates disposable QEMU media from a
 
 The experimental [saved hotspot](trial.md#saved-wi-fi-hotspot-for-the-experimental-apsta-image)
 reuses the upstream Wi-Fi passphrase without embedding it in the application.
-Anyone who can reach its management page can confirm and switch power.
+Anyone who can reach its management page can confirm and switch power
+or request Safeboot. The recovery rehearsal runs for up to 30 minutes.
+Use the saved original application to verify restoration on the actual plug.
 
 ## One profile per boot
 

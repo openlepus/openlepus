@@ -55,7 +55,7 @@ async fn hardware() -> Unit {
 }
 
 ///|
-async fn power() -> Unit {
+async fn power(hotspot~ : Bool = false) -> Unit {
   let url = "http://127.0.0.1:18687"
   let confirm = "X-OpenLepus-Power: confirm"
   async fn post(path : String, headers : Array[String]) -> String {
@@ -79,8 +79,16 @@ async fn power() -> Unit {
     run("curl", ["--noproxy", "*", "-fsS", url + "/state"]),
     "{\"on\":0}",
   )
-  for path in ["/off", "/on", "/cycle", "/trial/confirm"] {
+  for path in ["/off", "/on", "/cycle"] {
     assert_eq(post(path, []), "{}403")
+  }
+  if hotspot {
+    assert_eq(post("/trial/confirm", []), "{}404")
+    assert_eq(post("/recovery", []), "{}403")
+    assert_eq(post("/recovery", ["X-OpenLepus-Recovery: stale"]), "{}403")
+  } else {
+    assert_eq(post("/trial/confirm", []), "{}403")
+    assert_eq(post("/recovery", []), "{}404")
   }
   assert_eq(post("/power/confirm", [confirm, confirm]), "{}403")
   let result = post("/power/confirm", [confirm])
@@ -137,6 +145,8 @@ async fn boot(
   offline~ : Bool = false,
   commit~ : Bool = false,
   guarded~ : Bool = false,
+  hotspot~ : Bool = false,
+  restore~ : Bool = false,
   timeout~ : Bool = false,
 ) -> Bytes {
   let media = dir + "/nor.bin"
@@ -150,7 +160,7 @@ async fn boot(
   } else {
     "user,model=open_eth,restrict=on"
   }
-  @async.with_timeout(if timeout { 390000 } else { 40000 }, () => {
+  @async.with_timeout(if timeout || restore { 390000 } else { 40000 }, () => {
     @async.with_task_group(group => {
       let vm = @process.spawn(
         group,
@@ -188,7 +198,42 @@ async fn boot(
       }
       if guarded {
         hardware()
-        power()
+        power(hotspot~)
+      }
+      if restore {
+        // Cross the former relay cutoff and reset deadline before switching.
+        @async.sleep(302000)
+        power(hotspot=true)
+        let url = "http://127.0.0.1:18687/recovery"
+        let page = run("curl", ["--noproxy", "*", "-fsS", url])
+        guard page.split_once("X-OpenLepus-Recovery':'") is Some((_, rest)) &&
+          rest.split_once("'") is Some((token, _)) else {
+          fail("missing manual recovery")
+        }
+        // The device restarts before the HTTP request can complete.
+        ignore(
+          @process.run(
+            "curl",
+            [
+              "--noproxy",
+              "*",
+              "-s",
+              "--max-time",
+              "5",
+              "-X",
+              "POST",
+              "-H",
+              "X-OpenLepus-Recovery: \{token}",
+              url,
+            ],
+            accepted_exit_code=code => {
+              code == 0 || code == 52 || code == 56 || code == 28
+            },
+          ),
+        )
+        while !@fs.read_text(log).contains("RECOVERY factory") {
+          @async.sleep(100)
+        }
       }
       if commit {
         hardware()
@@ -263,8 +308,10 @@ async fn main {
   guard options is [] ||
     options is ["--timeout"] ||
     options is ["--power"] ||
-    options is ["--hotspot", _] else {
-    fail("expected --timeout, --power or --hotspot LITTLEFS")
+    options is ["--hotspot" | "--restore", _] else {
+    fail(
+      "expected --timeout, --power, --hotspot LITTLEFS or --restore LITTLEFS",
+    )
   }
   let dir = run("mktemp", ["-d", ".local/trial.XXXXXXXX"]).trim().to_owned()
   defer @fs.remove(dir, recursive=true)
@@ -302,7 +349,7 @@ async fn main {
   // ESP-IDF app images end with the digest stored by the trial owner.
   let recorded = with_receipt(dir, seed, app[app.length() - 32:])
   let recovery = "RECOVERY factory"
-  if options is ["--hotspot", lib] {
+  if options is [profile, lib] {
     let tool = dir + "/volume"
     let volume = dir + "/profile.bin"
     ignore(
@@ -317,6 +364,23 @@ async fn main {
         tool,
       ]),
     )
+    if profile == "--restore" {
+      ignore(run(tool, [volume, "0"]))
+      let input = replace_at(seed, 0x3b0000, @fs.read_binary(volume)[:])
+      let active = boot(dir, input, "MEM ready", guarded=true, hotspot=true)
+      assert_true(active[0xe000:0x10000] == Bytes::make(8192, 255)[:])
+      ignore(boot(dir, active, recovery))
+      let restored = boot(
+        dir,
+        input,
+        "MEM ready",
+        guarded=true,
+        hotspot=true,
+        restore=true,
+      )
+      ignore(boot(dir, restored, recovery))
+      return
+    }
     let missing = boot(dir, recorded, "Returned from app_main")
     ignore(boot(dir, missing, recovery))
     for slot in 0..<6 {
@@ -326,7 +390,7 @@ async fn main {
       let input = replace_at(recorded, 0x3b0000, disk[:])
       let valid = slot < 2
       let marker = if valid { "MEM ready" } else { "Returned from app_main" }
-      let pending = boot(dir, input, marker, guarded=valid)
+      let pending = boot(dir, input, marker, guarded=valid, hotspot=true)
       ignore(boot(dir, pending, recovery))
     }
     return

@@ -10,8 +10,9 @@ requires a separate compatible image. Do not install the test builds.
 
 The installer must bring the restore application for the firmware currently
 on the plug. OpenLepus cannot identify every installed build or provide a
-universal replacement. The five-minute return opens Safeboot. It does not
-restore the previous application.
+universal replacement. The saved-hotspot recovery rehearsal allows 30 minutes.
+RC1 and the earlier lab profiles use five minutes. Both return to Safeboot.
+Restoring the previous application requires a manual upload.
 
 Use the existing vendor interface and trusted device records to check every
 row before upload. Stop if a value is unknown or differs. A product label
@@ -58,18 +59,26 @@ risks of a second network. Do not show credentials in a recording.
    Use an 8–63 character printable ASCII passphrase. A raw 64-digit PSK
    cannot be reused with a different SSID. The saved SSID must differ
    from `OpenLepus-Trial`.
-2. The device selects recovery and arms the five-minute timer before
+2. The rehearsal selects Safeboot, reads back the selector and arms a
+   30-minute timer before
    reading settings. Missing, corrupt or incompatible settings leave the
    relay off and start no network services. Wait for Safeboot. A valid
    saved profile allows local AP access even if the uplink is offline.
 3. Join `OpenLepus-Trial` with the upstream Wi-Fi passphrase. Use one
    trial device at a time. Open `http://openlepus.plug/` on the AP.
    The [power dialog](#guarded-power-trial) prevents accidental clicks.
-   Anyone with management access on either interface can control the relay.
+   Anyone with management access on either interface can control the relay
+   or request recovery. Use an isolated network throughout.
 4. Avoid uplinks overlapping `192.0.2.0/24`. A conflicting lease blocks
    Internet forwarding and triggers a return to recovery. Neither
-   disconnect nor power confirmation extends the deadline. Restore the
-   previous application manually after the trial.
+   disconnect nor power confirmation extends the deadline.
+5. With the outlet unloaded, open `http://openlepus.plug/recovery` and
+   confirm **Restart into Safeboot**. The connection closes during restart.
+   A normal reset also selects Safeboot once startup has armed recovery.
+   Verify the vendor recovery page independently. Upload the checked
+   original application without formatting storage, then verify the
+   running version, retained settings, recovery access and output off.
+   A reboot alone does not establish successful restoration.
 
 ### Build and exercise the saved profile
 
@@ -103,9 +112,19 @@ cmake -S platform/rtos/esp32 -B "$b" -G Ninja -DIDF_TARGET=esp32c3 \
   -DSAVED_HOTSPOT=ON
 ninja -C "$b" -j7
 moon run tests/esp32/trial.mbtx -- "$b" --hotspot .local/littlefs
+moon run tests/esp32/trial.mbtx -- "$b" --restore .local/littlefs
 ```
 
+The restore case checks reset into the factory partition, waits past the
+old five-minute deadline, switches the simulated output and requests
+recovery through the browser endpoint. The C3 factory witness cannot
+verify a C2 vendor application write.
+
 ## Boot and confirmation
+
+The confirmation steps below apply to the original confirmation fixture.
+The saved-hotspot rehearsal always selects recovery before serving requests.
+Its Web action can only enter Safeboot early.
 
 1. The [adapter](esp32/main/trial.c) checks the layout, running and selected
    partitions and both app images. It compares single-line Fast Read with
