@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/brand/logo.svg" width="360" alt="OpenLepus">
+  <img src="assets/brand/router.svg" width="360" alt="OpenLepus Router">
 </p>
 
 <p align="center">
@@ -26,7 +26,7 @@ OpenLepus 是用 MoonBit 编写的开源家用路由器操作系统。通过网�
 
 ## 在 BPI-R3 上安装
 
-在 BPI-R3 上，请使用备用 TF 卡，按[首次使用指南](docs/getting-started_zh_CN.md)操作。本地构建已在 256MB、8GB 和 32GB 卡上通过安装测试，其中 256MB 和 32GB 卡还通过了升级中断和回滚测试。
+本地构建已在 256MB、8GB 和 32GB 卡上通过安装测试，其中 256MB 和 32GB 卡还通过了升级中断和回滚测试。
 
 1. [核对下载文件](docs/getting-started_zh_CN.md)，把解压后的 Rescue 镜像写入备用 TF 卡，只接可信的 LAN 后启动。每次首次访问都要对照串口输出核对相应的 HTTPS 证书指纹。
 2. 打开 [Web Rescue](https://rescue.local)，选择来源可信、与镜像配套的无签名安装包，核对 BPI-R3 SD 目标和版本。勾选写盘确认框，点击「安装并重启」。
@@ -36,12 +36,20 @@ OpenLepus 是用 MoonBit 编写的开源家用路由器操作系统。通过网�
 
 [用 QEMU 运行 RC2 下载包](docs/qemu_zh_CN.md) · [Compact SD 布局与恢复流程](docs/bpi-r3-hardware.md#compact-sd)
 
+[观看 BPI-R3 真机录屏（MP4，1 分 02 秒）](assets/demo/bpi-r3.mp4) · [Web Rescue 实机截图](assets/demo/bpi-r3-rescue.png)
+
+录屏来自使用 256MB 卡的 BPI-R3 实板。视频展示校验命令、首次安装、通过修复功能写入第二个构建和 HTTPS 检查，略去了重启等待。录制使用 RC2 之后的本地构建，文件名以实际下载为准。视频中 curl 使用的路由器证书已对照串口指纹核实。
+
 ## 路由器功能
 
 - 通过 DHCPv4 分配局域网地址。即使外网中断，也能解析本地租约中的主机名。
 - 通过 DHCP 获取 WAN 配置或使用静态地址，向上游转发 DNS 查询，并通过 NAT 转发 IPv4 流量。
 - 试用新的 LAN 设置，重新连接后确认。即使关闭管理页面，试用到期后路由器也会自动恢复原配置。
 - 重启后保留已确认的设置和仍有效的租约。恢复出厂设置时保留设备身份。
+
+<p align="center">
+  <img src="assets/demo/bpi-r3-zh-CN.gif" width="320" alt="在 390 像素宽的浏览器中访问 BPI-R3，滚动到系统信息时，OpenLepus Router 标志和状态栏仍然可见。">
+</p>
 
 ## 分层架构
 

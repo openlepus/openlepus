@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/brand/logo.svg" width="360" alt="OpenLepus">
+  <img src="assets/brand/router.svg" width="360" alt="OpenLepus Router">
 </p>
 
 <p align="center">
@@ -26,7 +26,7 @@ OpenLepus is an open-source home router OS written in MoonBit. Connect over Ethe
 
 ## Install on a BPI-R3
 
-On a BPI-R3, start with a spare TF card and follow [first use](docs/getting-started.md). Local builds passed installation on 256MB, 8GB and 32GB cards. We tested interrupted upgrades and rollback on 256MB and 32GB.
+Local builds passed installation on 256MB, 8GB and 32GB cards. We tested interrupted upgrades and rollback on 256MB and 32GB.
 
 1. [Verify the downloads](docs/getting-started.md), write the decompressed Rescue image to a spare TF card and boot with only the trusted LAN connected. Check each HTTPS fingerprint against the serial console.
 2. Open [Web Rescue](https://rescue.local). Select the matching unsigned package from a trusted source and check the BPI-R3 SD target and version. Check the box to confirm the disk write, then select **Install and restart**.
@@ -36,12 +36,20 @@ Both `.local` names resolve via mDNS on the wired LAN. Rescue assigns the client
 
 [Run the RC2 downloads in QEMU](docs/qemu.md) · [Compact SD layout and recovery](docs/bpi-r3-hardware.md#compact-sd)
 
+[Watch the BPI-R3 recording (MP4, 1:02)](assets/demo/bpi-r3.mp4) · [Web Rescue screenshot](assets/demo/bpi-r3-rescue.png)
+
+We recorded the browser against a physical BPI-R3 with a 256MB card. The video shows the checksum command, installation, a second build applied through Repair, and the HTTPS check. It skips boot waits. These local builds include changes after RC2. Use the filenames from your own download. The router certificate used by curl was checked against the serial console.
+
 ## What the router does
 
 - Assign LAN addresses with DHCPv4 and resolve local lease names even when the WAN is down.
 - Obtain WAN settings via DHCP or use a static address. Forward DNS queries upstream and route IPv4 traffic with NAT.
 - Try a LAN change and reconnect to confirm it. The router restores the previous settings if the trial expires, even with the dashboard closed.
 - Restart with confirmed settings and eligible leases, or reset the network while keeping the device identity.
+
+<p align="center">
+  <img src="assets/demo/bpi-r3-en.gif" width="320" alt="BPI-R3 dashboard in a 390 px browser viewport. The OpenLepus Router logo and status remain visible while scrolling to system information.">
+</p>
 
 ## Architecture
 
