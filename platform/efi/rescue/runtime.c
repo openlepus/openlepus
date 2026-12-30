@@ -9,6 +9,17 @@ static EFI_HANDLE image_handle;
 void rescue_console(CHAR16 *text) { st->ConOut->OutputString(st->ConOut, text); }
 EFI_BOOT_SERVICES *boot_services(void) { return st->BootServices; }
 EFI_HANDLE application_handle(void) { return image_handle; }
+#ifdef OPENLEPUS_RESCUE_FACTORY
+int rescue_boot_options(unsigned char *out) {
+  EFI_GUID guid = EFI_LOADED_IMAGE_PROTOCOL_GUID;
+  EFI_LOADED_IMAGE *image = NULL;
+  if (st->BootServices->HandleProtocol(image_handle, &guid, (void **)&image) ||
+      !image || !image->LoadOptions || image->LoadOptionsSize != 36)
+    return -1;
+  st->BootServices->CopyMem(out, image->LoadOptions, 36);
+  return 0;
+}
+#endif
 EFI_SIMPLE_TEXT_OUT_PROTOCOL *boot_console(void) { return st->ConOut; }
 // Native foreign libraries initialize the runtime and managed globals once.
 extern void moonbit_init(void);

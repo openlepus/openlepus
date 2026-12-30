@@ -138,6 +138,7 @@ or unfamiliar layouts and keep diagnostics available.
 | --- | --- | --- |
 | Installation receipt in p6 | 90112 | Rescue records the authorized package before writing either payload. |
 | Boot selection in p6 | 90113 | The boot policy serializes installation, trial consumption and confirmation across boots. |
+| Factory Rescue identity in p6 | 90116–90118 | On first boot only, Rescue writes its certificate and private key, then commits the identity header. |
 | FIT in p7 | 131072–163839 | Rescue writes the matching package’s kernel and device tree. |
 | SquashFS in p9 | 229376–262143 | Rescue writes the matching read-only root. |
 
@@ -158,6 +159,26 @@ root mounts and the wired controller and management service are ready.
 A reset before confirmation returns to Rescue. A valid Confirmed system
 boots directly. Losing a browser connection never changes boot selection
 or authorizes a reinstall.
+
+#### Factory identity on fresh Compact media
+
+Use a clean TF-local Rescue template from the build above. For a private
+hardware candidate run `moon run tools/showcase.mbtx -- factory board`.
+For an independent virtual test use `moon run tools/showcase.mbtx -- factory qemu`
+in a separate build directory. These replace the lab preparation and card
+steps. Never flash the QEMU image. The board outputs are
+`verification/bpi-r3-sd.img` and `verification/compact-1.olup`.
+
+Keep WAN disconnected and use a private wired link. The first boot enrolls
+Rescue on the card. Linux enrolls separately in p8 after installation.
+Compare each site's certificate fingerprint with its own SHA-256 value
+on the trusted serial console. Stop if either differs. Back up only to
+private storage. Never distribute a card that has been booted.
+
+The initial marker permits retry after an interrupted enrollment. A
+missing marker or damaged committed credential blocks HTTPS. Use another
+fresh card for recovery and preserve the failed card for diagnosis.
+The factory profile still requires physical qualification.
 
 ## Before physical use
 

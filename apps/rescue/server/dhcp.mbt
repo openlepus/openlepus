@@ -46,9 +46,6 @@ fn frame_bytes(input : Frame, size : Int32) -> Bytes {
 let address_service : Ref[@dhcp.Engine?] = Ref(None)
 
 ///|
-let device = b"\x52\x54\x00\x00\x03\x01"
-
-///|
 /// One volatile entry per candidate. No firmware buffers or pointers
 /// survive a pump call. The four checks share the existing lease slots.
 let checks : Array[@dhcp.Probe] = []
@@ -93,15 +90,15 @@ fn transmit(now : UInt64, action : @dhcp.Action) -> Unit {
   match action {
     Done(None) => ()
     Done(Some(pending)) =>
-      if pending.ethernet(now, device) is Some(data) {
+      if pending.ethernet(now, rescue_mac.val) is Some(data) {
         ignore(send_frame(data, data.length()))
       }
     Check(check) => {
       checks.retain(probe => probe.check.current())
       if checks.length() < @dhcp.MAX_CHECKS &&
-        check.arp_request(device) is Some(query) &&
+        check.arp_request(rescue_mac.val) is Some(query) &&
         send_frame(query, query.length()) == 0 {
-        checks.push(check.sent(device, milliseconds()))
+        checks.push(check.sent(rescue_mac.val, milliseconds()))
       } else {
         ignore(check.finish(now, Inconclusive))
       }
@@ -152,7 +149,7 @@ fn dhcp_receive(now : UInt64, input : Frame, size : Int32) -> Unit {
     return
   }
   let data = frame_bytes(input, size)
-  transmit(now, engine.begin_ethernet(now, device, data[:]))
+  transmit(now, engine.begin_ethernet(now, rescue_mac.val, data[:]))
 }
 
 ///|

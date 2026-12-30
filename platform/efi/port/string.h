@@ -6,3 +6,4 @@ int memcmp(const void *, const void *, size_t);
 size_t strlen(const char *);
 char *strchr(const char *, int);
 int strncmp(const char *, const char *, size_t);
+char *strncpy(char *, const char *, size_t);

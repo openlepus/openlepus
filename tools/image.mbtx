@@ -2106,11 +2106,17 @@ async fn main {
       | "Lab"
       | "Wired" as model,
     ] => execute(mode, task("Create identity", identity(path, model)))
-    ["compact-card", template, efi, source, dest] =>
+    ["compact-card" | "compact-factory" as action, template, efi, source, dest] =>
       execute(
         mode,
         task("Prepare blank Compact installation card", () => {
-          compact_card(template, efi, source, dest)
+          compact_card(
+            template,
+            efi,
+            source,
+            dest,
+            factory=action == "compact-factory",
+          )
         }),
       )
     ["provision-compact", source, output] =>
@@ -3022,6 +3028,7 @@ async fn compact_card(
   efi : String,
   source : String,
   dest : String,
+  factory~ : Bool,
 ) -> Unit {
   guard @fs.kind(template, follow_symlink=false) is Regular &&
     @fs.file_size(template) == 240L * 1048576L else {
@@ -3075,7 +3082,11 @@ async fn compact_card(
     "start_router=setenv bootargs console=ttyS0,115200 root=/dev/mmcblk0p9 rootwait rootfstype=squashfs ro init=/init OPENLEPUS_ROLE=router OPENLEPUS_WAN=wan OPENLEPUS_LAN=lan0 OPENLEPUS_MDNS=router ${trial} && bootm 0x58000000",
   ]
   let recovery = [
-    "setenv ethaddr 52:54:00:00:03:01",
+    if factory {
+      "setenv bootargs ${ethaddr}"
+    } else {
+      "setenv ethaddr 52:54:00:00:03:01"
+    },
     r3_read("0x60000000", 12, app.length().to_int64(), 4),
     "mmc read 0x4c000000 0xa000 0x1000",
     "bootefi 0x60000000:0x" + app.length().to_string(radix=16) + " 0x4c000000",
@@ -3094,7 +3105,31 @@ async fn compact_card(
     let base = start.to_int64() * 1048576L
     disk.at(base).write(input.at(base).read_exactly(length * MIB))
   }
-  let state = @fs.read_binary(source + "/state")
+  // Use the factory-marked p8 from the clean TF template. The private lab
+  // state contains an enrolled identity and must never enter this profile.
+  let state = if factory {
+    guard efi.has_suffix("-compact-factory.efi") else {
+      fail("Expected a factory Rescue build")
+    }
+    let dir = @fs.tmpdir(prefix="compact-state-")
+    defer @fs.remove(dir, recursive=true)
+    let image = dir + "/state"
+    let data = input.at(80L * 1048576L).read_exactly(32 * MIB)
+    @fs.write_binary(image, data, permission=0o600)
+    let marker = @process.run(
+      "debugfs",
+      ["-R", "cat /identity", image],
+      stdout=Collect,
+      stderr=Collect,
+    ).stdout_text()
+    guard marker == "OpenLepus TF fresh v1\n" else {
+      fail("Fresh TF identity required")
+    }
+    disk.at(90116L * 512L).write(b"OLR3INIT")
+    data
+  } else {
+    @fs.read_binary(source + "/state")
+  }
   guard state.length() == 32 * MIB else { fail("invalid Compact state size") }
   disk.at(80L * 1048576L).write(state)
   disk.at(12L * 1048576L).write(app)
