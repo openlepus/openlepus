@@ -192,7 +192,9 @@ async fn boot(
         )
       } else {
         ignore(
-          b.expect(["OpenLepus Rescue: SNP + lwIP listening 10.0.2.15:80"]),
+          b.expect([
+            "OpenLepus EFI: Web Rescue", "OpenLepus Rescue: SNP + lwIP listening 10.0.2.15:80",
+          ]),
         )
       }
     } else {

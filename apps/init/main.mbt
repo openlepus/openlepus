@@ -524,6 +524,15 @@ fn runtime_dirs() -> Int32 {
 }
 
 ///|
+fn Boot::hostname(self : Boot, device~ : Bool) -> Bytes {
+  if device && self.program is Router(_) {
+    b"openlepus-router"
+  } else {
+    b"openlepus-virt"
+  }
+}
+
+///|
 fn start(
   boot : Boot?,
   workers? : Workers,
@@ -560,7 +569,7 @@ fn start(
     halt("invalid boot profile")
     return
   }
-  let name = b"openlepus-virt"
+  let name = boot.hostname(device~)
   if sethostname(name, name.length().to_int64()) != 0 {
     halt("sethostname failed")
   }

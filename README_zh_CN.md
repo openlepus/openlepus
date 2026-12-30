@@ -36,9 +36,9 @@ OpenLepus 是用 MoonBit 编写的开源家用路由器操作系统。通过网�
 
 [用 QEMU 运行 RC2 下载包](docs/qemu_zh_CN.md) · [Compact SD 布局与恢复流程](docs/bpi-r3-hardware.md#compact-sd)
 
-[观看 BPI-R3 真机录屏（MP4，1 分 02 秒）](assets/demo/bpi-r3.mp4) · [Web Rescue 实机截图](assets/demo/bpi-r3-rescue.png)
+[观看 BPI-R3 真机录屏（MP4，2 分 16 秒）](assets/demo/bpi-r3.mp4) · [Web Rescue 实机截图](assets/demo/bpi-r3-rescue.png)
 
-录屏来自使用 256MB 卡的 BPI-R3 实板。视频展示校验命令、首次安装、通过修复功能写入第二个构建和 HTTPS 检查，略去了重启等待。录制使用 RC2 之后的本地构建，文件名以实际下载为准。视频中 curl 使用的路由器证书已对照串口指纹核实。
+实机使用 256MB 卡，从 U-Boot 启动，进入 UEFI Web Rescue 安装 Linux，再重启进入管理页。左侧是浏览器，右侧同步显示筛选后的串口日志和校验命令。中英文提示引导安装、切换语言和主题。录制使用 RC2 之后的本地构建，文件名以实际下载为准。
 
 ## 路由器功能
 
@@ -48,7 +48,7 @@ OpenLepus 是用 MoonBit 编写的开源家用路由器操作系统。通过网�
 - 重启后保留已确认的设置和仍有效的租约。恢复出厂设置时保留设备身份。
 
 <p align="center">
-  <img src="assets/demo/bpi-r3-zh-CN.gif" width="320" alt="在 390 像素宽的浏览器中访问 BPI-R3，滚动到系统信息时，OpenLepus Router 标志和状态栏仍然可见。">
+  <img src="assets/demo/bpi-r3-zh-CN.png" width="320" alt="在 390 像素宽的浏览器中访问 BPI-R3，滚动到系统信息时，OpenLepus Router 标志和状态栏仍然可见。">
 </p>
 
 ## 分层架构

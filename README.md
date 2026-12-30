@@ -36,9 +36,9 @@ Both `.local` names resolve via mDNS on the wired LAN. Rescue assigns the client
 
 [Run the RC2 downloads in QEMU](docs/qemu.md) · [Compact SD layout and recovery](docs/bpi-r3-hardware.md#compact-sd)
 
-[Watch the BPI-R3 recording (MP4, 1:02)](assets/demo/bpi-r3.mp4) · [Web Rescue screenshot](assets/demo/bpi-r3-rescue.png)
+[Watch the BPI-R3 recording (MP4, 2:16)](assets/demo/bpi-r3.mp4) · [Web Rescue screenshot](assets/demo/bpi-r3-rescue.png)
 
-We recorded the browser against a physical BPI-R3 with a 256MB card. The video shows the checksum command, installation, a second build applied through Repair, and the HTTPS check. It skips boot waits. These local builds include changes after RC2. Use the filenames from your own download. The router certificate used by curl was checked against the serial console.
+Follow a physical BPI-R3 from U-Boot through UEFI Web Rescue to Linux on a 256MB card. The browser runs alongside selected live serial output and verification commands. English and Chinese prompts guide you through installation, language and theme changes. This build includes changes after RC2. Use the filenames from your download.
 
 ## What the router does
 
@@ -48,7 +48,7 @@ We recorded the browser against a physical BPI-R3 with a 256MB card. The video s
 - Restart with confirmed settings and eligible leases, or reset the network while keeping the device identity.
 
 <p align="center">
-  <img src="assets/demo/bpi-r3-en.gif" width="320" alt="BPI-R3 dashboard in a 390 px browser viewport. The OpenLepus Router logo and status remain visible while scrolling to system information.">
+  <img src="assets/demo/bpi-r3-en.png" width="320" alt="BPI-R3 dashboard in a 390 px browser viewport. The OpenLepus Router logo and status remain visible while scrolling to system information.">
 </p>
 
 ## Architecture
