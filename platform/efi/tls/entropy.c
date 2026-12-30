@@ -4,33 +4,22 @@ extern EFI_BOOT_SERVICES *boot_services(void);
 
 int rescue_entropy(void *ctx, unsigned char *out, size_t len) {
 #ifdef OPENLEPUS_RESCUE_MT7986
-  // MT7986 v1 per Linux mtk-rng and clk-mt7986-infracfg. Gate 26
-  // uses write-one set/clear. Restore only the state changed here.
-  volatile UINT32 *infra = (volatile UINT32 *)0x10001000;
-  volatile UINT32 *rng = (volatile UINT32 *)0x1020f000;
-  const UINT32 gate = 1u << 26;
-  UINT32 gated = infra[0x48 / 4] & gate;
-  if (gated) {
-    infra[0x44 / 4] = gate;
-    __asm__ volatile("dsb sy" ::: "memory");
-    if (infra[0x48 / 4] & gate)
-      return -1;
-  }
-  UINT32 saved = rng[0] & 1u;
-  if (!saved)
-    rng[0] = 1;
-  __asm__ volatile("dsb sy" ::: "memory");
+  // MT7986 BL31 reserves the TRNG registers for secure access. Its
+  // MTK_SIP_TRNG_GET_RND service returns status in x0 and a word in x1.
   UINT32 previous = 0;
   int have_previous = 0;
   while (len) {
-    unsigned tries = 0;
-    while (!(rng[0] & (1u << 31)) && tries < 30) {
-      boot_services()->Stall(2);
-      ++tries;
-    }
-    if (!(rng[0] & (1u << 31)))
-      break;
-    UINT32 word = rng[2];
+    register UINT64 status __asm__("x0") = 0xc2000550;
+    register UINT64 value __asm__("x1") = 0;
+    __asm__ volatile("smc #0"
+                     : "+r"(status), "+r"(value)
+                     :
+                     : "x2", "x3", "x4", "x5", "x6", "x7", "x8", "x9",
+                       "x10", "x11", "x12", "x13", "x14", "x15", "x16",
+                       "x17", "memory", "cc");
+    if (status)
+      return -1;
+    UINT32 word = (UINT32)value;
     if (have_previous && previous == word)
       break;
     previous = word;
@@ -40,12 +29,6 @@ int rescue_entropy(void *ctx, unsigned char *out, size_t len) {
       word >>= 8;
     }
   }
-  if (!saved)
-    rng[0] = 0;
-  __asm__ volatile("dsb sy" ::: "memory");
-  if (gated)
-    infra[0x40 / 4] = gate;
-  __asm__ volatile("dsb sy" ::: "memory");
   return len ? -1 : 0;
 #elif defined(OPENLEPUS_RESCUE_QEMU_R3)
   // Only the pinned MT7986 QEMU machine implements these TRNG v2 offsets.
