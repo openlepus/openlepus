@@ -3,7 +3,6 @@ name: ARM64 system
 on:
   push:
     branches: [main]
-    paths-ignore: ['docs/**', '**.md']
   workflow_call:
     inputs:
       selection:

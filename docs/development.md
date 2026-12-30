@@ -209,9 +209,9 @@ Start with formatting, checks and tests for the affected packages. Inspect gener
 | --- | --- |
 | [CI](../.github/workflows/ci.yml) on pull requests, merge groups and `main` | Formatting, generated interfaces, Native and MoonBit JS tests and builds, [MoonBit coverage](#moonbit-coverage), tools, Chrome dashboard recovery and interface regressions |
 | [ARM64 system](../.github/workflows/guest.yml) on code pull requests and merge groups | Boot the native device and check LAN recovery. Add suites for affected targets. |
-| ARM64 system on code pushes to `main` | Complete device regression with 30-second trials, both EFI loaders, BPI-R3, Rescue and isolated lab fault tests |
+| ARM64 system on every push to `main` | Complete device regression with 30-second trials, both EFI loaders, BPI-R3, Rescue and isolated lab fault tests |
 
-The [rules for main](https://github.com/openlepus/openlepus/rules/29601417) require **dashboard** and **PR checks**. CI compares a PR test merge with its first parent. For a merge group it compares the group head with the event’s base SHA so ARM64 selection includes earlier queued changes. Both required checks run again on the group. Changes confined to Markdown and `docs/` skip the system tests. **PR checks** verifies that selection succeeded and that the dashboard and every selected workflow passed. An unexpected skip, cancellation or failure blocks merging.
+The [rules for main](https://github.com/openlepus/openlepus/rules/29601417) require **dashboard** and **PR checks**. CI compares a PR test merge with its first parent. For a merge group it compares the group head with the event’s base SHA so ARM64 selection includes earlier queued changes. Both required checks run again on the group. PR and merge group changes confined to Markdown and `docs/` skip the system tests. Every push to `main` runs the full ARM64 suite because [release verification](../.github/release/publish.sh) requires a successful push run for the exact candidate commit. **PR checks** verifies that selection succeeded and that the dashboard and every selected workflow passed. An unexpected skip, cancellation or failure blocks merging.
 
 The [guest plan](../.github/ci/guest-plan.sh) selects suites for each change. Keep the [selection tests](../tests/e2e/host/guest/plan_test.mbt) aligned with it.
 
