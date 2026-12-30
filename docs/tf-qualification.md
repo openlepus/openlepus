@@ -12,7 +12,7 @@ To try the installation in a VM, follow the [QEMU walkthrough](showcase.md). It 
 ## Prepare the card
 
 1. With power disconnected, record the original boot switches and set aside your working card. Check the board revision, SD boot positions and LAN jack against the board legend and [hardware guide](bpi-r3-hardware.md). Leave onboard storage and calibration data untouched.
-2. Match the image profile and exact card capacity to the manifest. The [compact layout](bpi-r3-hardware.md#compact-sd) requires exactly 491,520 sectors of 512 bytes (240 MiB). A nominal 256 MB label is insufficient. Check the archive checksum, decompress the disk image and verify its full length and SHA-256.
+2. Match the image profile and exact card capacity to the manifest. For a 256MB TF card, verify that it has exactly 491,520 sectors of 512 bytes each as required by the [Compact layout](bpi-r3-hardware.md#compact-sd). Check the archive checksum, decompress the disk image and verify its full length and SHA-256.
 3. Identify an expendable card by reader, device identity and capacity. Writing erases it. Disconnect other removable media. Write the entire image without skipping zero blocks, flush and verify a full readback and both GPT copies before first boot. Stop on interruption, uncertainty or mismatch. Never pad or truncate the image.
 4. Select SD boot and insert the TF card while powered off. Leave WAN unplugged. Connect one trusted computer to the LAN jack next to WAN on the verified layout. Enable automatic IPv4 and DNS. Start trusted serial capture and power on.
 

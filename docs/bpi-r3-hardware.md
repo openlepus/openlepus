@@ -103,9 +103,9 @@ against the boot environment before starting Linux. On failure the Rescue
 variant opens Web Rescue. This detects corruption without authenticating
 the publisher. Verify the complete image before writing a fresh card.
 
-These commands create regular files for exactly 491,520 sectors of
-512 bytes (240 MiB). The backup GPT uses the last sector. Do not truncate
-the image or assume that every nominal 256 MB card matches. The tests
+These commands create Compact images for 256MB TF cards. Before writing,
+verify that the card has exactly 491,520 sectors of 512 bytes each.
+The backup GPT uses the last sector. Never truncate the image. The tests
 inspect both images and boot a disposable copy of the Rescue variant
 in the BPI-R3 emulator. Only disposable emulator copies are expanded to 256 MiB.
 
@@ -162,7 +162,7 @@ and build the TF-local root, Linux kernel and Compact stages as above. Set
 for the disk build. Never transfer this emulator RNG profile to hardware.
 
 The Compact probe checks the protective MBR and both GPTs, including the
-partition arrays at their original locations in the 240 MiB image. Larger
+partition arrays at their original locations in the Compact image. Larger
 media work without relocating the backup GPT. The FIT and SquashFS magic
 checks identify candidate images only. They do not authorize installation.
 A missing root or failed root digest takes the independent EFI path. To
