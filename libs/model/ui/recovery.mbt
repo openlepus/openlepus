@@ -48,7 +48,7 @@ fn transfer_message(state : @rescue.Transfer) -> (String, String) {
       )
     Repaired =>
       (
-        "写入完成，重启后请核对运行版本", "Updated. Check the running version after restart.",
+        "修复完成，重启后请确认试用版本", "Repaired. Confirm the trial after restart.",
       )
     Denied =>
       (
@@ -74,7 +74,18 @@ fn transfer_message(state : @rescue.Transfer) -> (String, String) {
 }
 
 ///|
-pub fn Locale::transfer_text(self : Locale, state : @rescue.Transfer) -> String {
+pub fn Locale::transfer_text(
+  self : Locale,
+  state : @rescue.Transfer,
+  compact~ : Bool = false,
+) -> String {
+  if compact && state is (Repaired | Restarting) {
+    return if self == En {
+      "Updated. Check the running version after restart."
+    } else {
+      "写入完成，重启后请核对运行版本。"
+    }
+  }
   let (zh, en) = transfer_message(state)
   if self == En {
     en

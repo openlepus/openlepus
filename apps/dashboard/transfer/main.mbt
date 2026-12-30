@@ -90,8 +90,14 @@ let changed : Ref[(Bool) -> Unit] = Ref(lock)
 let receipt : Ref[(String) -> Unit] = Ref(_ => ())
 
 ///|
+/// Presentation only. The device independently verifies the upload.
+let compact_package : Ref[Bool] = Ref(false)
+
+///|
 fn show(state : @rescue.Transfer) -> Unit {
-  (present.val)(UpdateResult, lang => lang.transfer_text(state))
+  (present.val)(UpdateResult, lang => {
+    lang.transfer_text(state, compact=compact_package.val)
+  })
 }
 
 ///|
@@ -103,6 +109,7 @@ fn selected(name : String, size : Int32, buffer : @browser.Buffer?) -> Unit {
       name
     }
   })
+  compact_package.val = false
   text(upload.info, "")
   text(UpdateResult, "")
   progress(-1)
@@ -117,6 +124,7 @@ fn selected(name : String, size : Int32, buffer : @browser.Buffer?) -> Unit {
   }
   let header = Bytes::from_array(buf[:])
   let compact = @rescue.StreamPlan::parse(header, size, compact=true) is Some(_)
+  compact_package.val = compact
   let streaming = compact || @rescue.StreamPlan::parse(header, size) is Some(_)
   guard streaming || @rescue.Bundle::update(header, size) is Some(_) else {
     return
