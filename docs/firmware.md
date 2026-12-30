@@ -65,6 +65,12 @@ EDK II uses EFI RNG with a virtio RNG device. For the pinned BPI-R3
 `rescue-tls-qemu_r3.efi`. Its random register layout belongs to the
 emulator. Never put that application on physical media.
 
+On a physical BPI-R3, the [Compact Rescue build](bpi-r3-hardware.md#browser-installation-on-a-personalized-compact-card)
+uses the MT7986 BL31 service `MTK_SIP_TRNG_GET_RND` for both the
+MoonBit runtime and TLS. The Compact U-Boot build lacks EFI RNG, and
+BL31 restricts direct access to the hardware random number generator.
+If the service fails, Rescue cannot start HTTPS.
+
 The test trusts a certificate supplied offline through a separate channel.
 A fresh browser needs a trusted identity before first contact. Do not
 bypass a certificate warning. Address overrides in the test exercise TLS

@@ -131,6 +131,15 @@ EFI_STATUS efi_main(EFI_HANDLE h, EFI_SYSTEM_TABLE *t) {
 int moonbit_rt_get_random(moonbit_bytes_t p) {
   // Match the native runtime contract: zero means secure bytes were filled;
   // nonzero reports unavailable entropy. Callers decide whether it is required.
+#if defined(OPENLEPUS_RESCUE_MT7986) || defined(OPENLEPUS_RESCUE_QEMU_R3)
+  // The SD boot firmware may lack EFI_RNG_PROTOCOL. Use the same board
+  // source as TLS even when the runtime requests bytes before TLS starts.
+  extern int rescue_entropy(void *, unsigned char *, size_t);
+  if (rescue_entropy(NULL, p, Moonbit_array_length(p))) {
+    rescue_console(L"Rescue: board entropy unavailable\r\n");
+    return -1;
+  }
+#else
   EFI_GUID id = EFI_RNG_PROTOCOL_GUID;
   EFI_RNG_PROTOCOL *r = 0;
   if (st->BootServices->LocateProtocol(&id, 0, (void **)&r)) {
@@ -141,6 +150,7 @@ int moonbit_rt_get_random(moonbit_bytes_t p) {
     st->ConOut->OutputString(st->ConOut, L"Rescue: EFI RNG request failed\r\n");
     return -1;
   }
+#endif
   return 0;
 }
 
