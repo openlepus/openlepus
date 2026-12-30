@@ -5,7 +5,9 @@
 #include <mbedtls/platform.h>
 #include <mbedtls/ssl.h>
 #include <string.h>
+#ifndef OPENLEPUS_RESCUE_FACTORY
 #include "credentials.h"
+#endif
 
 extern int rescue_entropy(void *, unsigned char *, size_t);
 extern int rescue_send(void *, const unsigned char *, size_t);
@@ -22,6 +24,10 @@ struct tls_peer {
   size_t available;
 };
 
+#ifdef OPENLEPUS_RESCUE_FACTORY
+#include "factory.h"
+#endif
+
 int tls_start(void) {
   mbedtls_memory_buffer_alloc_init(arena, sizeof(arena));
   mbedtls_ctr_drbg_init(&random_source);
@@ -29,8 +35,14 @@ int tls_start(void) {
   mbedtls_x509_crt_init(&chain);
   mbedtls_pk_init(&key);
   if (mbedtls_ctr_drbg_seed(&random_source, rescue_entropy, NULL, NULL, 0) ||
+#ifdef OPENLEPUS_RESCUE_FACTORY
+      !cert_len || !key_len ||
+      mbedtls_x509_crt_parse_der(&chain, cert_der, cert_len) ||
+      mbedtls_pk_parse_key(&key, key_der, key_len, NULL, 0,
+#else
       mbedtls_x509_crt_parse_der(&chain, cert_der, sizeof(cert_der)) ||
       mbedtls_pk_parse_key(&key, key_der, sizeof(key_der), NULL, 0,
+#endif
                            mbedtls_ctr_drbg_random, &random_source) ||
       mbedtls_pk_check_pair(&chain.pk, &key, mbedtls_ctr_drbg_random, &random_source) ||
       mbedtls_ssl_config_defaults(&config, MBEDTLS_SSL_IS_SERVER,

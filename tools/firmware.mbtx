@@ -600,6 +600,7 @@ fn profile(target : String, read : (String) -> String?) -> Profile raise {
   for
     name in [
       "PROBE", "DHCP", "DNS", "MDNS", "METRICS", "TLS", "QEMU_R3", "MT7986", "COMPACT",
+      "FACTORY",
     ] {
     let key = "OPENLEPUS_RESCUE_" + name
     match read(key).unwrap_or("0") {
@@ -628,6 +629,14 @@ fn profile(target : String, read : (String) -> String?) -> Profile raise {
     (flags.contains("DHCP") && !flags.contains("DNS")) else {
     fail("mDNS requires isolated DHCP without unicast DNS")
   }
+  guard !flags.contains("FACTORY") ||
+    (
+      target == "recovery" &&
+      flags.contains("COMPACT") &&
+      (flags.contains("MT7986") || flags.contains("QEMU_R3"))
+    ) else {
+    fail("Factory credentials require writable Compact board recovery")
+  }
   guard !flags.contains("COMPACT") ||
     (flags.contains("TLS") && flags.contains("MDNS")) else {
     fail("Compact Rescue requires HTTPS and mDNS")
@@ -641,7 +650,7 @@ fn profile(target : String, read : (String) -> String?) -> Profile raise {
 }
 
 ///|
-fn Payload::tls(self : Payload, build : String) -> Plan raise {
+fn Payload::tls(self : Payload, build : String, factory : Bool) -> Plan raise {
   let out = self.out
   let mb = out + "/mbedtls"
   self.cc.push("-DOPENLEPUS_RESCUE_TLS")
@@ -664,6 +673,11 @@ fn Payload::tls(self : Payload, build : String) -> Plan raise {
     ] {
     self.source(mb + "/library/" + name + ".c", "tls_" + name, extra=options)
   }
+  if factory {
+    for name in ["pkwrite", "x509_create", "x509write", "x509write_crt"] {
+      self.source(mb + "/library/" + name + ".c", "tls_" + name, extra=options)
+    }
+  }
   self.source(
     "platform/efi/tls/server.c",
     "tls_server",
@@ -674,28 +688,32 @@ fn Payload::tls(self : Payload, build : String) -> Plan raise {
     sh["Create TLS directory"] <+ "mkdir -- \{mb}",
     sh["Unpack TLS sources"] <+
       "tar -C \{mb} -xjf \{self.cache}/mbedtls.tar.bz2 --strip-components=1",
-    task("Stage private Rescue credentials", () => {
-      let header = StringBuilder()
-      for name in ["cert", "key"] {
-        let path = build + "/rescue-tls/" + name + ".der"
-        let file = @fs.open(path, mode=ReadOnly)
-        defer file.close()
-        let len = file.size()
-        guard len > 0 && len <= 4096 else {
-          fail("Invalid Rescue credential size")
+    if factory {
+      @sh.seq([])
+    } else {
+      task("Stage private Rescue credentials", () => {
+        let header = StringBuilder()
+        for name in ["cert", "key"] {
+          let path = build + "/rescue-tls/" + name + ".der"
+          let file = @fs.open(path, mode=ReadOnly)
+          defer file.close()
+          let len = file.size()
+          guard len > 0 && len <= 4096 else {
+            fail("Invalid Rescue credential size")
+          }
+          header.write_string("static const unsigned char \{name}_der[] = {")
+          for byte in file.read_exactly(len.to_int()) {
+            header.write_string("\{byte.to_int()},")
+          }
+          header.write_string("};\n")
         }
-        header.write_string("static const unsigned char \{name}_der[] = {")
-        for byte in file.read_exactly(len.to_int()) {
-          header.write_string("\{byte.to_int()},")
-        }
-        header.write_string("};\n")
-      }
-      @fs.write_text(
-        out + "/credentials.h",
-        header.to_string(),
-        permission=0o600,
-      )
-    }),
+        @fs.write_text(
+          out + "/credentials.h",
+          header.to_string(),
+          permission=0o600,
+        )
+      })
+    },
   ])
 }
 
@@ -740,6 +758,12 @@ fn Payload::server(
     )
   }
   self.cc.push("-DOPENLEPUS_RESCUE")
+  if profile.flags.contains("FACTORY") {
+    steps.push(
+      sh["Stage Compact identity"] <+
+        "cp platform/efi/rescue/factory.mbt \{server}/",
+    )
+  }
   if profile.flags.contains("COMPACT") {
     steps.push(
       sh["Stage Compact probe"] <+
@@ -917,7 +941,11 @@ fn payload(
     p.cc.push("-DOPENLEPUS_RESCUE_QEMU_R3")
   }
   if profile.flags.contains("TLS") {
-    steps.push(p.tls(build))
+    let factory = profile.flags.contains("FACTORY")
+    if factory {
+      p.cc.push("-DOPENLEPUS_RESCUE_FACTORY")
+    }
+    steps.push(p.tls(build, factory))
   }
   if media || target == "recovery" {
     steps.push(p.installer(build, media, compact~))
@@ -1219,6 +1247,7 @@ async test "The DNS profile stages the same portable UDP service" {
       | "OPENLEPUS_RESCUE_TLS"
       | "OPENLEPUS_RESCUE_MDNS"
       | "OPENLEPUS_RESCUE_COMPACT"
+      | "OPENLEPUS_RESCUE_FACTORY"
       | "OPENLEPUS_RESCUE_MT7986"
       | "OPENLEPUS_RESCUE_QEMU_R3") {
       None
@@ -1253,6 +1282,28 @@ async test "Rescue TLS stages credentials only inside the private EFI build" {
       for step in steps {
         assert_true(link.requires(step))
       }
+    }
+  }
+}
+
+///|
+async test "Factory Rescue links the credential writer without staging keys" {
+  for board in ["MT7986", "QEMU_R3"] {
+    let flags = ["DHCP", "MDNS", "TLS", board, "COMPACT", "FACTORY"]
+    let read = key => {
+      if flags.any(name => key == "OPENLEPUS_RESCUE_" + name) {
+        Some("1")
+      } else {
+        None
+      }
+    }
+    let options = profile("recovery", read)
+    ignore(@test.expect_error(() => ignore(profile("rescue", read))))
+    let graph = pipeline(EfiOnly(options), "<build>", "<stage>").inspect()
+    assert_true(graph.find("Stage private Rescue credentials").is_empty())
+    let link = graph.find("Link EFI application")[0]
+    for step in ["Compile tls_x509write_crt", "Stage Compact identity"] {
+      assert_true(link.requires(graph.find(step)[0]))
     }
   }
 }

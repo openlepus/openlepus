@@ -94,6 +94,12 @@ extern "C" fn close() -> Unit = "release_peer"
 let inspect_compact : Ref[(() -> @rescue.Media)?] = Ref(None)
 
 ///|
+let prepare_identity : Ref[(() -> Bool)?] = Ref(None)
+
+///|
+let rescue_mac : Ref[Bytes] = Ref(b"\x52\x54\x00\x00\x03\x01")
+
+///|
 fn inspect_media(full~ : Bool = false) -> @rescue.Media {
   guard platform.block_io() else { return Unavailable }
   if platform.media(media_open()) is Some(outcome) {
@@ -258,13 +264,17 @@ fn Session::respond(self : Session) -> Unit {
 ///|
 #export_name("openlepus_main")
 pub fn run() -> Int32 {
+  if prepare_identity.val is Some(prepare) && !prepare() {
+    console("OpenLepus Rescue: identity unavailable\r\n\u0000")
+    return 1
+  }
   publish(Idle, media=inspect_media())
   // Writable and local service profiles must never fall back to WAN or LAN.
   let gateway = if platform.block_io() { 0x0a000202U } else { 0U }
   let port = listen(
     LISTEN_PORT,
     interactive() || dedicated.val,
-    b"\x52\x54\x00\x00\x03\x01",
+    rescue_mac.val,
     RESCUE_ADDRESS,
     0xffffff00U,
     gateway,

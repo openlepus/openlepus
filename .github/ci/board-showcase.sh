@@ -11,6 +11,7 @@ mkdir "$RUNNER_TEMP/mdns"
 )
 moon run tools/showcase.mbtx -- prepare
 moon run tools/showcase.mbtx -- qemu
+moon run tools/showcase.mbtx -- factory-check
 moon -C tests/e2e/browser build compact --target js --deny-warn
 # Only the disposable network and mount namespaces see this resolver.
 # The browser, emulator and MoonBit client run as the runner user.

@@ -24,11 +24,10 @@ async fn run(
 ///|
 /// Require private, new output directories. Never reuse a device key or
 /// write a host block device. Inputs come from the TF-local Compact build.
-async fn prepare(build : String) -> Unit {
+async fn prepare(build : String, factory~ : Bool = false) -> Unit {
   let provision = build + "/compact-install"
-  let tls = build + "/rescue-tls"
   let kit = build + "/verification"
-  for path in [provision, tls, kit] {
+  for path in [provision, kit] {
     @fs.mkdir(path, permission=0o700)
   }
   let disk = @fs.open(
@@ -48,6 +47,27 @@ async fn prepare(build : String) -> Unit {
     disk.at(64L * 1048576L).read_exactly(size),
     permission=0o600,
   )
+  run("moon", [
+    "run",
+    "tools/image.mbtx",
+    "--",
+    "pack-compact",
+    fit,
+    build + "/device-tf-local/root.sqfs",
+    "compact-1",
+    provision,
+  ])
+  run("install", [
+    "-m",
+    "600",
+    provision + "/compact-1.olup",
+    kit + "/compact-1.olup",
+  ])
+  if factory {
+    return
+  }
+  let tls = build + "/rescue-tls"
+  @fs.mkdir(tls, permission=0o700)
   let seed = provision + "/router"
   let sh = @sh.context()
   let @sh.Cmd(enroll) = sh <+
@@ -65,16 +85,6 @@ async fn prepare(build : String) -> Unit {
       state,
     ])
   }
-  run("moon", [
-    "run",
-    "tools/image.mbtx",
-    "--",
-    "pack-compact",
-    fit,
-    build + "/device-tf-local/root.sqfs",
-    "compact-1",
-    provision,
-  ])
   run("openssl", [
     "req",
     "-x509",
@@ -114,22 +124,26 @@ async fn prepare(build : String) -> Unit {
     "-out",
     tls + "/key.der",
   ])
-  run("install", [
-    "-m",
-    "600",
-    provision + "/compact-1.olup",
-    kit + "/compact-1.olup",
-  ])
 }
 
 ///|
-async fn card(build : String, board : Bool) -> Unit {
+async fn card(
+  build : String,
+  board : Bool,
+  factory~ : Bool = false,
+  test_image? : String,
+) -> Unit {
   let profile = if board { "mt7986" } else { "qemu_r3" }
   let flags = {
     "OPENLEPUS_RESCUE_DHCP": "1",
     "OPENLEPUS_RESCUE_MDNS": "1",
     "OPENLEPUS_RESCUE_TLS": "1",
     "OPENLEPUS_RESCUE_COMPACT": "1",
+    "OPENLEPUS_RESCUE_FACTORY": if factory {
+      "1"
+    } else {
+      "0"
+    },
     "OPENLEPUS_RESCUE_QEMU_R3": if board {
       "0"
     } else {
@@ -146,14 +160,23 @@ async fn card(build : String, board : Bool) -> Unit {
     ["run", "tools/firmware.mbtx", "--", "rescue", "--efi-only", "--recovery"],
     extra_env=flags,
   )
-  let efi = build + "/recovery-dhcp-mdns-tls-" + profile + "-compact.efi"
-  let dest = build +
-    (if board { "/verification/bpi-r3-sd.img" } else { "/qemu-only.img" })
+  let efi = build +
+    "/recovery-dhcp-mdns-tls-" +
+    profile +
+    (if factory { "-compact-factory.efi" } else { "-compact.efi" })
+  let dest = test_image.unwrap_or(
+    build +
+    (if board { "/verification/bpi-r3-sd.img" } else { "/qemu-only.img" }),
+  )
   run("moon", [
     "run",
     "tools/image.mbtx",
     "--",
-    "compact-card",
+    if factory {
+      "compact-factory"
+    } else {
+      "compact-card"
+    },
     build + "/bpi-r3/tf-local-rescue-disk/sd.img",
     efi,
     build + "/compact-install",
@@ -177,12 +200,17 @@ async fn main {
     ["retry"] => exercise(build, Retry)
     ["fallback"] => exercise(build, Fallback)
     ["prepare"] => prepare(build)
+    ["factory-check"] => factory_check(build)
+    ["factory", "board" | "qemu" as target] => {
+      prepare(build, factory=true)
+      card(build, target == "board", factory=true)
+    }
     ["peer"] => peer(build)
     ["qemu"] => card(build, false)
     ["board"] => card(build, true)
     _ =>
       fail(
-        "expected prepare, qemu, peer, manual, exercise, fault, retry, fallback or board",
+        "expected factory (board or qemu), factory-check, prepare, qemu, peer, manual, exercise, fault, retry, fallback or board",
       )
   }
 }
@@ -520,7 +548,80 @@ async fn peer(build : String) -> Unit {
 }
 
 ///|
-fn board_args(drive : String, link : String) -> Array[String] {
+async fn factory_check(build : String) -> Unit {
+  let dir = @fs.tmpdir(prefix="compact-factory-")
+  defer @fs.remove(dir, recursive=true)
+  let image = dir + "/fresh.img"
+  card(build, false, factory=true, test_image=image)
+  let disk = dir + "/card.img"
+  let log = dir + "/console"
+  async fn boot(fresh : Bool, damaged : Bool) -> String {
+    if fresh {
+      run("cp", ["--sparse=always", image, disk])
+      run("truncate", ["-s", "256M", disk])
+    }
+    @fs.write_text(log, "")
+    let mut fingerprint = ""
+    @async.with_timeout(60000, () => {
+      @async.with_task_group(group => {
+        let vm = @process.spawn(
+          group,
+          build + "/bpi-r3/qemu/qemu-system-aarch64",
+          board_args(
+            disk,
+            "socket,id=lan,listen=127.0.0.1:0",
+            serial="file:" + log,
+          ),
+          no_wait=true,
+        )
+        defer vm.cancel()
+        for ;; {
+          @async.sleep(250)
+          let serial = @fs.read_text(log)
+          if serial.contains("Rescue: identity unavailable") {
+            assert_true(damaged)
+            break
+          }
+          if serial.contains("lwIP listening") {
+            assert_false(damaged)
+            guard serial.split_once("Rescue certificate SHA256 ")
+              is Some((_, line)) &&
+              line.length() >= 64 else {
+              fail("missing certificate fingerprint")
+            }
+            fingerprint = line[:64].to_owned()
+            break
+          }
+        }
+      })
+    })
+    fingerprint
+  }
+  let first = boot(true, false)
+  let saved = output("sha256sum", [disk])
+  assert_eq(first, boot(false, false))
+  assert_eq(saved, output("sha256sum", [disk]))
+  assert_true(first != boot(true, false))
+  {
+    let file = @fs.open(disk, mode=ReadWrite, create_mode=OpenExisting)
+    defer file.close()
+    file.at(90118L * 512L).write(Bytes::make(512, 0))
+    file.sync()
+  }
+  let damaged = output("sha256sum", [disk])
+  ignore(boot(false, true))
+  assert_eq(damaged, output("sha256sum", [disk]))
+  println(
+    "Factory Rescue identities are distinct, stable and never silently replaced",
+  )
+}
+
+///|
+fn board_args(
+  drive : String,
+  link : String,
+  serial~ : String = "null",
+) -> Array[String] {
   [
     "-machine",
     "mt7986-router,flash-type=sd,ddr=ddr4,gmac0=mt7531,gmac1=none,switch-irq-gpio=66,ports=-:lan:-:-:-",
@@ -533,7 +634,7 @@ fn board_args(drive : String, link : String) -> Array[String] {
     "-display",
     "none",
     "-serial",
-    "null",
+    serial,
     "-monitor",
     "none",
     "-nic",
