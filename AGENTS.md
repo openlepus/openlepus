@@ -31,7 +31,11 @@ Prioritize networking. Keep addressing, forwarding, reconciliation and rollback 
 
 Target new boards and fresh media. Verify first wired Web access offline, without a synchronized clock or prior installation. Use OpenLepus DHCPv4 and DNS on the device. Keep dnsmasq as an isolated reference. Test recovery of confirmed settings and the same service’s leases across restarts. No cross-provider lease migration is required.
 
-Start with the operator's task. Before adding a service, setting or stored value, check whether the behavior can be omitted, derived or covered by an existing operation. Share a decision when callers agree on its meaning and failure cases. Review any change to published behavior separately, including remaining consumers, migration and rollback.
+Start with the operator's task. Before adding a service, setting or stored value, check whether the behavior can be omitted, derived or covered by an existing operation. Review any change to published behavior separately, including remaining consumers, migration and rollback.
+
+**Change locality.** Identify the rule that changes and the module that owns it. If several callers must change together, check for a decision they repeat or a domain concept the current model cannot express. Reuse or extend the owner when callers agree on meaning and failure cases. Keep distinct lifetimes, authority checks and platform constraints explicit.
+
+Review the diff by asking where the next change to that rule would land. For example, changing a watchdog threshold should leave process launch arguments and browser contracts alone. Keep unrelated fixes in separate PRs. Preserve independent tests, proofs, generated interfaces and required documentation regardless of file count.
 
 Treat the [UI as a projection of device state](docs/architecture.md#presentation). Verify the device first with no subscriber, then check state delivery, reconnect and essential Web actions. Keep visual design and localization work separate from OS changes.
 
