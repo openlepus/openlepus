@@ -1,4 +1,15 @@
 ///|
+/// Give firmware an explicit disk boot target when network peers are
+/// attached. Direct EFI starts from -kernel and uses the disk for state.
+pub fn installed_drive(direct~ : Bool) -> String {
+  if direct {
+    "virtio-blk-device,drive=state"
+  } else {
+    "virtio-blk-device,drive=state,bootindex=1"
+  }
+}
+
+///|
 pub struct MediaMonitor {
   socket : @socket.Tcp
 }

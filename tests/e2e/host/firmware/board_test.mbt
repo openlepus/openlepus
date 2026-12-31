@@ -182,11 +182,7 @@ async fn Board::boot(
       "-drive",
       file + ",format=raw,if=none,id=state",
       "-device",
-      if direct {
-        "virtio-blk-device,drive=state"
-      } else {
-        "virtio-blk-device,drive=state,bootindex=1"
-      },
+      @lab.installed_drive(direct~),
     ])
   }
   let vm = @lab.console(self.group, args, role~, on_chunk?, on_line=line => {
