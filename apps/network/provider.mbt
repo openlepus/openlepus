@@ -55,12 +55,11 @@ async fn Listeners::retire(self : Listeners, role : @service.Role) -> Unit {
 async fn Listeners::start_provider(
   self : Listeners,
   daemon : Daemon,
-  args : Array[String],
-  reservations : Array[@model.AddressReservation],
+  binding : ListenerPlan,
 ) -> Unit {
-  guard self.group is Some(group) && args is [_, lan, _, _, source, _] else {
-    fail("invalid foreground worker")
-  }
+  guard self.group is Some(group) else { fail("invalid foreground worker") }
+  let args = binding.arguments(daemon)
+  let extra_env = binding.environment()
   let dns = daemon is Dnsd(_)
   // A failed worker can already have been reaped by the controller group.
   // Finish its cleanup before reusing the role for a scoped repair.
@@ -69,16 +68,7 @@ async fn Listeners::start_provider(
     previous.stop()
   }
   let (path, prefix) = daemon.entry(shared=shared_workers())
-  // The DHCP worker requires an explicit list, even when empty. Its
-  // readiness byte verifies socket ownership, not durable lease recovery.
-  let extra_env = Map::from_array([("OPENLEPUS_LAN", lan)])
-  if daemon is Dhcpd(_) {
-    guard daemon is Dhcpd(Lan) || reservations.is_empty() else {
-      fail("unexpected radio reservations")
-    }
-    extra_env["OPENLEPUS_RESERVATIONS"] = @json.to_json(reservations).stringify()
-  }
-  let resolvers = if dns && source == "lease" {
+  let resolvers = if binding is NativeDns({ resolver: FromLease, .. }) {
     Some(self.desired)
   } else {
     None
@@ -178,4 +168,88 @@ async fn Listeners::reload_channel(
   channel.generation += 1UL
   channel.watch = Starting
   confirmed = true
+}
+
+///|
+/// Snapshot the reservation list with the pool. A change to either affects
+/// allocation even when the worker's public command line stays identical.
+priv struct DhcpBinding {
+  subnet : @service.Subnet
+  interface : String
+  address : String
+  mask : String
+  first : String
+  last : String
+  reservations : Array[@model.AddressReservation]
+}
+
+///|
+priv struct DnsBinding {
+  subnet : @service.Subnet
+  interface : String
+  address : String
+  lab : Bool
+  resolver : @service.Resolver
+  wan : String?
+}
+
+///|
+priv enum ListenerPlan {
+  NativeDhcp(DhcpBinding)
+  NativeDns(DnsBinding)
+  Reference(Array[String])
+}
+
+///|
+/// Keep the existing process ABI at the launch boundary.
+fn ListenerPlan::arguments(
+  self : ListenerPlan,
+  worker : Daemon,
+) -> Array[String] raise {
+  match (self, worker) {
+    (NativeDhcp(pool), Dhcpd(subnet)) if pool.subnet == subnet =>
+      [
+        "--pid-file=" + worker.pidfile(),
+        pool.interface,
+        pool.address,
+        pool.mask,
+        pool.first,
+        pool.last,
+      ]
+    (NativeDns(dns), Dnsd(subnet)) if dns.subnet == subnet => {
+      let source = match dns.resolver {
+        LocalOnly => "local"
+        FromLease => "lease"
+        Static(ip) => ip
+      }
+      [
+        "--pid-file=" + worker.pidfile(),
+        dns.interface,
+        dns.address,
+        if dns.lab {
+          "lab"
+        } else {
+          "board"
+        },
+        source,
+        dns.wan.unwrap_or("-"),
+      ]
+    }
+    (Reference(args), LanDhcp | LanDns | RadioDhcp | RadioDns) => args
+    _ => fail("listener binding mismatch")
+  }
+}
+
+///|
+fn ListenerPlan::environment(self : ListenerPlan) -> Map[String, String] raise {
+  match self {
+    NativeDhcp(pool) =>
+      // An empty list is explicit. Missing data must never open the pool.
+      Map::from_array([
+        ("OPENLEPUS_LAN", pool.interface),
+        ("OPENLEPUS_RESERVATIONS", @json.to_json(pool.reservations).stringify()),
+      ])
+    NativeDns(dns) => Map::from_array([("OPENLEPUS_LAN", dns.interface)])
+    Reference(_) => fail("expected native listener")
+  }
 }

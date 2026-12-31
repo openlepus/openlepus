@@ -24,7 +24,7 @@ fn Daemon::dns_marker(self : Daemon) -> String {
 /// RFC 2132 options 1, 3 and 6. Supply the mask on the range so dnsmasq
 /// emits its subnet mask before the router option. The upstream resolver
 /// is private to the forwarding daemon, never a client DNS option.
-fn dns_args(
+fn listener_plan(
   intent : @service.Intent,
   layout : @service.Layout,
   role : @service.Role,
@@ -34,36 +34,31 @@ fn dns_args(
   reservations~ : Array[@model.AddressReservation] = [],
   wan? : String,
   option~ : String? = @env.get_env_var("OPENLEPUS_SERVICES"),
-) -> Array[String] raise {
+) -> ListenerPlan raise {
   let daemon = daemon(intent.subnet, role, layout, option~)
-  if daemon is Dnsd(_) {
-    let source = match intent.resolver {
-      LocalOnly => "local"
-      FromLease => "lease"
-      Static(ip) => ip
-    }
-    return [
-      "--pid-file=" + daemon.pidfile(),
+  if daemon is Dnsd(subnet) {
+    return NativeDns({
+      subnet,
       interface,
-      intent.address,
-      if records.is_empty() {
-        "board"
-      } else {
-        "lab"
-      },
-      source,
-      wan.unwrap_or("-"),
-    ]
+      address: intent.address,
+      lab: !records.is_empty(),
+      resolver: intent.resolver,
+      wan,
+    })
   }
-  if daemon is Dhcpd(_) {
-    return [
-      "--pid-file=" + daemon.pidfile(),
+  if daemon is Dhcpd(subnet) {
+    guard subnet == Lan || reservations.is_empty() else {
+      fail("unexpected radio reservations")
+    }
+    return NativeDhcp({
+      subnet,
       interface,
-      intent.address,
-      intent.mask,
-      intent.first,
-      intent.last,
-    ]
+      address: intent.address,
+      mask: intent.mask,
+      first: intent.first,
+      last: intent.last,
+      reservations: reservations.copy(),
+    })
   }
   let dns = layout == Combined || role == Dns
   let dhcp = layout == Combined || role == Dhcp
@@ -110,7 +105,7 @@ fn dns_args(
   if intent.subnet == Radio {
     args.push("--except-interface=lo")
   }
-  args
+  Reference(args)
 }
 
 ///|
@@ -120,12 +115,12 @@ async fn start_dns(args : Array[String]) -> Unit {
 }
 
 ///|
-fn Wired::lan_dns_args(
+fn Wired::lan_plan(
   self : Wired,
   s : @model.Settings,
   role~ : @service.Role = Dns,
-) -> Array[String] raise {
-  dns_args(
+) -> ListenerPlan raise {
+  listener_plan(
     {
       subnet: Lan,
       address: s.lan,
@@ -187,11 +182,7 @@ async fn Wired::start_lan_dns(
   s : @model.Settings,
   repair~ : Bool = false,
 ) -> Unit {
-  self.services.launch(
-    role => self.lan_dns_args(s, role~),
-    repair~,
-    reservations=s.reservations,
-  )
+  self.services.launch(role => self.lan_plan(s, role~), repair~)
 }
 
 ///|
@@ -225,10 +216,9 @@ async fn Wired::replace_lan_listener(
     fail("listener replacement cancelled")
   }
   self.services.launch(
-    role => self.lan_dns_args(settings, role~),
+    role => self.lan_plan(settings, role~),
     replace=if retry { None } else { Some(instance) },
     retry=if retry { Some(instance) } else { None },
-    reservations=settings.reservations,
   )
 }
 
@@ -290,11 +280,11 @@ async fn Wired::request_lan_restart(
 }
 
 ///|
-fn Listeners::radio_args(
+fn Listeners::radio_plan(
   self : Listeners,
   role : @service.Role,
-) -> Array[String] raise {
-  dns_args(
+) -> ListenerPlan raise {
+  listener_plan(
     {
       subnet: Radio,
       address: lab_wireless.address,
@@ -321,7 +311,7 @@ async fn Listeners::resume_wireless_dns(self : Listeners) -> Unit {
     return
   }
   guard current == Drifted else { fail("wireless DNS unavailable") }
-  self.launch(role => self.radio_args(role), repair=true)
+  self.launch(role => self.radio_plan(role), repair=true)
   guard self.status(lab_wireless.address) == Ready else {
     fail("wireless services not ready")
   }

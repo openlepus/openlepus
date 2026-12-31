@@ -42,7 +42,7 @@ async fn prepare_radios(services : Listeners?) -> Unit {
   services.stop()
   peer_ip(["addr", "flush", "dev", "wlan0"])
   address("wlan0", lab_wireless.cidr())
-  services.launch(role => services.radio_args(role))
+  services.launch(role => services.radio_plan(role))
 }
 
 ///|

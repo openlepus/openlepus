@@ -441,3 +441,47 @@ async test "stale identities and cancellation cannot reuse an outstanding reload
     })
   })
 }
+
+///|
+fn Wired::lan_dns_args(
+  self : Wired,
+  s : @model.Settings,
+  role~ : @service.Role = Dns,
+) -> Array[String] raise {
+  self.lan_plan(s, role~).arguments(self.services.worker(role))
+}
+
+///|
+fn Listeners::radio_args(
+  self : Listeners,
+  role : @service.Role,
+) -> Array[String] raise {
+  self.radio_plan(role).arguments(self.worker(role))
+}
+
+///|
+test "native DHCP captures private reservations with its own LAN pool" {
+  let board = {
+    ..wired_ports(Some("eth1"), Some("eth0")),
+    services: Listeners::new(Lan, option=Some("native")),
+  }
+  let base = alternative_settings()
+  let saved = {
+    ..base,
+    reservations: [{ mac: "02:00:00:00:00:ab", address: base.first, }],
+  }
+  let expected = @json.to_json(saved.reservations).stringify()
+  let plan = board.lan_plan(saved, role=Dhcp)
+  saved.reservations.clear()
+  let empty = board.lan_plan(saved, role=Dhcp)
+  assert_eq(plan.arguments(Dhcpd(Lan)), empty.arguments(Dhcpd(Lan)))
+  assert_eq(plan.environment()["OPENLEPUS_RESERVATIONS"], expected)
+  assert_eq(empty.environment()["OPENLEPUS_RESERVATIONS"], "[]")
+  assert_eq(plan.environment()["OPENLEPUS_LAN"], "eth0")
+  assert_false(
+    board.lan_plan(base).environment().contains("OPENLEPUS_RESERVATIONS"),
+  )
+  for wrong in [Daemon::Dhcpd(Radio), Dnsd(Lan), LanDhcp] {
+    assert_true((Some(plan.arguments(wrong)) catch { _ => None }) is None)
+  }
+}
