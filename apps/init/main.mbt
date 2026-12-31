@@ -269,7 +269,6 @@ fn supervise(
     Peer(launch) => launch
     Router(_) | Demo => boot.manager
   }
-  let mut owner = Child::initial(0L)
   let onboard = @env.get_env_var("OPENLEPUS_SLOT") is Some(_)
   let tf = !onboard &&
     boot.program is Router(_) &&
@@ -298,7 +297,6 @@ fn supervise(
   }
   let status : FixedArray[Int32] = [0]
   let input = FixedArray::make(4096, b'\x00')
-  let mut service = Child::initial(0L)
   let mut control = if native_control &&
     boot.program is Router(_) &&
     @env.get_env_var("OPENLEPUS_SLOT") != Some("R") {
@@ -308,16 +306,11 @@ fn supervise(
   } else {
     None
   }
-  let mut shutdown : ExitAction? = None
-  let mut rescue : Child = if native_shell {
-    Child::initial(0L)
-  } else {
-    Shutdown(Retire)
+  let network = match boot.program {
+    Router(launch) => Some(launch)
+    Peer(_) | Demo => None
   }
-  let start = match workers {
-    Some(children) => children.start
-    None => launch => launch.spawn()
-  }
+  let supervisor = Supervisor::new(program, network, workers, native_shell~)
   for ;; {
     for ;; {
       let pid = reap(status)
@@ -328,89 +321,25 @@ fn supervise(
         break
       }
       println("init: reaped pid=\{pid} status=\{exit_status(status[0])}")
-      let now = monotonic_ms()
-      owner = supervised_reaped(owner, pid, now, shutdown)
-      service = supervised_reaped(service, pid, now, shutdown)
-      rescue = rescue.reaped(pid, now)
-      if workers is Some(children) {
-        (children.reaped)(pid, now)
-      }
+      supervisor.reaped(pid, monotonic_ms())
     }
     let now = monotonic_ms()
     if control is Some(endpoint) {
-      let (next, next_owner) = endpoint.poll(service, owner, now, allowed=() => {
+      supervisor.control(endpoint, now, allowed=() => {
         restart.due is None &&
         (!trial || proc_text(b"/run/confirmed\x00") == "yes") &&
         proc_text(b"/run/restarting\x00") != "yes"
       })
-      if service is Running(pid, _, _) && next is Stopping(_, _, Retire) {
-        signal(pid, Terminate)
-      }
-      if owner is Running(pid, _, _) && next_owner is Stopping(_, _, Retire) {
-        signal(pid, Terminate)
-      }
-      owner = next_owner
-      service = next
     }
-    let mut watch : Watch = match workers {
-      Some(children) => (children.poll)(now)
-      None => { fd: -1, timeout: -1, draining: false, }
+    let watch = supervisor.poll(now)
+    if supervisor.finished(watch) is Some(action) {
+      let restart = action is Reboot
+      println(if restart { "init: reboot" } else { "init: poweroff" })
+      sync_filesystems()
+      ignore(reboot(if restart { RB_AUTOBOOT } else { RB_POWER_OFF }))
+      halt("power control failed")
     }
-    // Reap before restarting. A stopped process is still the sole writer.
-    if boot.program is Router(launch) &&
-      owner.due(now) &&
-      !watch.draining &&
-      service is (Running(_, _, _) | Waiting(_, _)) {
-      owner = owner.start_due(launch, now, owner=true, start~)
-      // A successful controller launch just created a fresh inbox. Include
-      // it in this wait, even when all other children are already running.
-      if workers is Some(children) && owner is Running(_, _, _) {
-        watch = (children.poll)(now)
-      }
-    }
-    owner = owner.escalate(now)
-    service = service.escalate(now)
-    rescue = rescue.escalate(now)
-    if service is (Running(_, _, _) | Waiting(_, _)) && rescue is Waiting(_, _) {
-      rescue = rescue.start_due(
-        Launch::single("/bin/lsh"),
-        now,
-        owner=false,
-        worker="serial rescue",
-      )
-    }
-    match service {
-      Shutdown(_) if owner is Stopping(_, _, _) ||
-        rescue is Stopping(_, _, _) ||
-        watch.draining => ()
-      Shutdown(action) => {
-        let restart = action is Reboot
-        println(if restart { "init: reboot" } else { "init: poweroff" })
-        sync_filesystems()
-        ignore(reboot(if restart { RB_AUTOBOOT } else { RB_POWER_OFF }))
-        halt("power control failed")
-      }
-      Waiting(_, _) => service = service.start_due(program, now, owner=false)
-      _ => ()
-    }
-    let mut delay = service.next_timeout(
-      owner,
-      boot.program is Router(_) && !watch.draining,
-      monotonic_ms(),
-    )
-    if watch.draining && service is Shutdown(_) && owner is Shutdown(_) {
-      delay = watch.timeout
-    } else if watch.timeout >= 0 && (delay < 0 || watch.timeout < delay) {
-      delay = watch.timeout
-    }
-    if rescue is (Waiting(_, _) | Stopping(_, _, _)) {
-      let rescue_delay = rescue.timeout(monotonic_ms())
-      if delay < 0 || (service is Shutdown(_) && delay == 0) {
-        delay = rescue_delay
-      } else {
-        delay = delay.min(rescue_delay)
-      }
-    }
+    let mut delay = supervisor.timeout(watch, monotonic_ms())
     if watchdog is Some(timer) {
       let stamp = match progress {
         Some(observe) => observe()
@@ -418,7 +347,7 @@ fn supervise(
       }
       delay = timer.wait(delay, monotonic_ms(), stamp)
     }
-    let active = (onboard || tf) && shutdown is None
+    let active = (onboard || tf) && supervisor.shutdown is None
     if active {
       delay = restart.wait(delay, monotonic_ms(), trial=trial_pending)
     }
@@ -462,28 +391,17 @@ fn supervise(
       n if n > 0 && boot.serial is Some(handle) =>
         handle(
           @utf8.decode_lossy(Bytes::from_array(input[:n])).trim(),
-          service.pid(),
-          owner.pid(),
+          supervisor.service.pid(),
+          supervisor.owner.pid(),
         )
       _ => None
     }
-    if request is Some(action) && shutdown is None {
-      shutdown = Some(action)
+    if request is Some(action) && supervisor.shutdown is None {
       if control is Some(endpoint) {
         endpoint.close()
         control = None
       }
-      let now = monotonic_ms()
-      service = service.stop(action, now)
-      rescue = rescue.stop(action, now)
-      // The opt-in role profile drains both direct children. Their
-      // independent retries are disabled before waiting for either PID.
-      if boot.manager.role is Some(_) {
-        owner = owner.stop(action, now)
-      }
-      if workers is Some(children) {
-        (children.stop)(now)
-      }
+      supervisor.stop(action, monotonic_ms())
     }
   }
 }

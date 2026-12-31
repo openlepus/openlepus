@@ -135,3 +135,60 @@ test "retiring a manager cannot launch early or override power control" {
     supervised_reaped(retiring, 30, 102L, Some(Poweroff)) is Shutdown(Poweroff),
   )
 }
+
+///|
+test "supervisor waits for draining children and watches the new controller immediately" {
+  let mut draining = true
+  let mut fd = -1
+  let mut starts = 0
+  let mut stops = 0
+  let workers : Workers = {
+    start: _ => {
+      starts += 1
+      fd = 7
+      42
+    },
+    poll: _ => { fd, timeout: if draining { 25 } else { -1 }, draining, },
+    reaped: (pid, _) => if pid == 31 { draining = false },
+    stop: _ => {
+      stops += 1
+      draining = true
+      fd = -1
+    },
+  }
+  let manager : Launch = {
+    executable: "/sbin/lepus",
+    role: Some("manager"),
+    no_new_privs: true,
+  }
+  let network = { ..manager, role: Some("network"), }
+  let supervisor = Supervisor::new(
+    manager,
+    Some(network),
+    Some(workers),
+    native_shell=false,
+  )
+  supervisor.service = Waiting(1000L, 2000L)
+  let blocked = supervisor.poll(100L)
+  assert_eq(supervisor.timeout(blocked, 100L), 25)
+  assert_eq(starts, 0)
+  supervisor.reaped(31, 110L)
+  let live = supervisor.poll(110L)
+  assert_eq(live.fd, 7)
+  assert_eq(starts, 1)
+  assert_eq(supervisor.timeout(live, 110L), 890)
+  // Simulate an already retiring controller. No host signal is sent.
+  supervisor.owner = supervisor.owner.request(Retire, 120L)
+  supervisor.stop(Poweroff, 121L)
+  supervisor.stop(Reboot, 122L)
+  assert_eq(stops, 1)
+  supervisor.reaped(43, 130L)
+  assert_eq(supervisor.owner.pid(), 42)
+  supervisor.reaped(42, 140L)
+  let closing = supervisor.poll(140L)
+  assert_true(supervisor.finished(closing) is None)
+  assert_eq(supervisor.timeout(closing, 140L), 25)
+  supervisor.reaped(31, 150L)
+  assert_true(supervisor.finished(supervisor.poll(150L)) is Some(Poweroff))
+  assert_eq(starts, 1)
+}

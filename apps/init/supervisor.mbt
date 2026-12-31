@@ -180,3 +180,157 @@ fn supervised_reaped(
     other => other
   }
 }
+
+///|
+/// One owner for unreaped children and their restart deadlines. PID 1 supplies
+/// waitpid events, monotonic time and power requests. Boot and watchdog policy
+/// stay in the outer loop.
+priv struct Supervisor {
+  program : Launch
+  network : Launch?
+  workers : Workers?
+  mut service : Child
+  mut owner : Child
+  mut rescue : Child
+  mut shutdown : ExitAction?
+}
+
+///|
+fn Supervisor::new(
+  program : Launch,
+  network : Launch?,
+  workers : Workers?,
+  native_shell~ : Bool,
+) -> Supervisor {
+  {
+    program,
+    network,
+    workers,
+    service: Child::initial(0L),
+    owner: Child::initial(0L),
+    rescue: if native_shell {
+      Child::initial(0L)
+    } else {
+      Shutdown(Retire)
+    },
+    shutdown: None,
+  }
+}
+
+///|
+fn Supervisor::reaped(self : Supervisor, pid : Int32, now : Int64) -> Unit {
+  self.owner = supervised_reaped(self.owner, pid, now, self.shutdown)
+  self.service = supervised_reaped(self.service, pid, now, self.shutdown)
+  self.rescue = self.rescue.reaped(pid, now)
+  if self.workers is Some(children) {
+    (children.reaped)(pid, now)
+  }
+}
+
+///|
+fn Supervisor::control(
+  self : Supervisor,
+  endpoint : SupervisorControl,
+  now : Int64,
+  allowed~ : () -> Bool,
+) -> Unit {
+  let (service, owner) = endpoint.poll(self.service, self.owner, now, allowed~)
+  if self.service is Running(pid, _, _) && service is Stopping(_, _, Retire) {
+    signal(pid, Terminate)
+  }
+  if self.owner is Running(pid, _, _) && owner is Stopping(_, _, Retire) {
+    signal(pid, Terminate)
+  }
+  self.owner = owner
+  self.service = service
+}
+
+///|
+fn Supervisor::poll(self : Supervisor, now : Int64) -> Watch {
+  let mut watch = match self.workers {
+    Some(children) => (children.poll)(now)
+    None => Watch::{ fd: -1, timeout: -1, draining: false, }
+  }
+  // A stopped process is still the sole writer until reaped.
+  if self.network is Some(launch) &&
+    self.owner.due(now) &&
+    !watch.draining &&
+    self.service is (Running(_, _, _) | Waiting(_, _)) {
+    let start = match self.workers {
+      Some(children) => children.start
+      None => launch => launch.spawn()
+    }
+    self.owner = self.owner.start_due(launch, now, owner=true, start~)
+    // Include the newly created inbox in this same wait.
+    if self.workers is Some(children) && self.owner is Running(_, _, _) {
+      watch = (children.poll)(now)
+    }
+  }
+  self.owner = self.owner.escalate(now)
+  self.service = self.service.escalate(now)
+  self.rescue = self.rescue.escalate(now)
+  if self.service is (Running(_, _, _) | Waiting(_, _)) &&
+    self.rescue is Waiting(_, _) {
+    self.rescue = self.rescue.start_due(
+      Launch::single("/bin/lsh"),
+      now,
+      owner=false,
+      worker="serial rescue",
+    )
+  }
+  self.service = self.service.start_due(self.program, now, owner=false)
+  watch
+}
+
+///|
+fn Supervisor::finished(self : Supervisor, watch : Watch) -> ExitAction? {
+  guard self.service is Shutdown(action) else { return None }
+  if self.owner is Stopping(_, _, _) ||
+    self.rescue is Stopping(_, _, _) ||
+    watch.draining {
+    None
+  } else {
+    Some(action)
+  }
+}
+
+///|
+fn Supervisor::timeout(self : Supervisor, watch : Watch, now : Int64) -> Int32 {
+  let mut delay = self.service.next_timeout(
+    self.owner,
+    self.network is Some(_) && !watch.draining,
+    now,
+  )
+  if watch.draining && self.service is Shutdown(_) && self.owner is Shutdown(_) {
+    delay = watch.timeout
+  } else if watch.timeout >= 0 && (delay < 0 || watch.timeout < delay) {
+    delay = watch.timeout
+  }
+  if self.rescue is (Waiting(_, _) | Stopping(_, _, _)) {
+    let rescue_delay = self.rescue.timeout(now)
+    if delay < 0 || (self.service is Shutdown(_) && delay == 0) {
+      delay = rescue_delay
+    } else {
+      delay = delay.min(rescue_delay)
+    }
+  }
+  delay
+}
+
+///|
+fn Supervisor::stop(
+  self : Supervisor,
+  action : ExitAction,
+  now : Int64,
+) -> Unit {
+  guard self.shutdown is None else { return }
+  self.shutdown = Some(action)
+  self.service = self.service.stop(action, now)
+  self.rescue = self.rescue.stop(action, now)
+  if self.program.role is Some(_) {
+    self.owner = self.owner.stop(action, now)
+  }
+  if self.workers is Some(children) {
+    (children.stop)(now)
+  }
+}
