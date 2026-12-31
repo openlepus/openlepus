@@ -44,13 +44,17 @@ test "real profiles can only observe and interrupt their own workers" {
       assert_eq(plan.command(cmd) is Some(Interrupt(DNS)), name == "native")
     }
     assert_eq(
+      plan.command(b"kill-owner") is Some(Interrupt(NETWORK)),
+      name == "native",
+    )
+    assert_eq(
       plan.command(b"kill-httpd") is Some(Interrupt(HTTPS)),
       name == "native",
     )
     for
       line in [
-        b"restart", b"kill-owner", b"reboot", b"disable-dhcp", b"snapshot-disabled",
-        b"kill-dns\x00", b"wan-status",
+        b"restart", b"reboot", b"disable-dhcp", b"snapshot-disabled", b"kill-dns\x00",
+        b"wan-status",
       ] {
       assert_true(plan.command(line) is None)
     }

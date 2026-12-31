@@ -275,6 +275,83 @@ async test "independent workers preserve the wired lease and local DNS" {
       before.compare(census(vm))
       dns()
       renew()
+      // The upstream replies only to sequences translated to the WAN IP.
+      // Keep the same UDP flow alive across the actual owner exit.
+      let peer = @lab.qemu(
+        @lab.artifact("lab.sqfs"),
+        "OPENLEPUS_STATION=verify OPENLEPUS_ROLE=upstream OPENLEPUS_FORWARDING=1",
+      )
+      @lab.link(
+        peer,
+        "wan",
+        "11:02",
+        "server=off,addr.type=unix,addr.path=" + dir + "/wan",
+      )
+      let upstream = @lab.console(group, peer)
+      defer @async.protect_from_cancel(() => upstream.machine.stop())
+      ignore(upstream.until("^forwarding upstream ready$"))
+      let target = b"\xc0\x00\x02\x01"
+      async fn exchange(sequence : UInt64) {
+        let body = sequence.to_be_bytes()
+        @network.udp(
+          socket,
+          @network.client(10),
+          link.gateway,
+          ip,
+          target,
+          49156,
+          9000,
+          body,
+        )
+        assert_eq(link.receive(10, ip, 9000, src=target), body)
+      }
+      exchange(0UL)
+      let owner = before.children["network"]["pid"]
+      vm.send("kill-owner")
+      ignore(vm.until("^init: kill-owner pid=" + owner + "$"))
+      let mut ready = false
+      @async.with_task_group(tasks => {
+        let observer = tasks.spawn(() => {
+          ignore(vm.until("^MC1 reaped role=network pid=" + owner + "$"))
+          ignore(vm.until("^retained static forwarding$"))
+          ignore(vm.until("^routing ready wan=eth1 lan=eth0$"))
+          ready = true
+        })
+        let mut sent = 0UL
+        let mut delayed = 0
+        while !ready {
+          let started = @async.now()
+          sent += 1UL
+          exchange(sent)
+          let wait = 100L - (@async.now() - started)
+          if wait > 0L {
+            @async.sleep(wait.to_int())
+          } else {
+            delayed += 1
+          }
+        }
+        observer.wait()
+        assert_true(sent > 0UL)
+        exchange(sent + 1UL)
+        println(
+          "takeover NAT replies=\{sent} delayed at least 100 ms=\{delayed}",
+        )
+      })
+      let replacement = census(vm)
+      assert_not_eq(replacement.children["network"]["pid"], owner)
+      for role in ["init", "manager"] {
+        assert_eq(
+          replacement.children[role]["pid"],
+          before.children[role]["pid"],
+        )
+        assert_eq(
+          replacement.children[role]["start"],
+          before.children[role]["start"],
+        )
+      }
+      renew()
+      dns()
+      before = replacement
       let pid = before.children["dns"]["pid"]
       vm.send("brief-dns")
       ignore(vm.until("^init: brief-dns pid=" + pid + "$", timeout=16000))
