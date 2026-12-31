@@ -48,13 +48,15 @@ test "WAN route cleanup rejects unfamiliar routes before any write" {
     @core_netlink.DeleteDefaultRoute(7, gateway),
   ])
   assert_eq(route_cleanup([default], 8), [])
-  check_gateway_replacement([default], 7)
+  assert_true(gateway_matches([default], 7, gateway))
+  assert_false(gateway_matches([], 7, gateway))
+  assert_false(gateway_matches([default], 7, b"\xc0\x00\x02\xfe"))
   let other_default = @route.decode(
     @core_netlink.ReplaceDefaultRoute(8, gateway).request(2U),
   )
   assert_true(
     try {
-      check_gateway_replacement([other_default], 7)
+      ignore(gateway_matches([other_default], 7, gateway))
       false
     } catch {
       _ => true
@@ -179,7 +181,7 @@ test "WAN route cleanup rejects unfamiliar routes before any write" {
     assert_eq(route_cleanup([disconnected], 7), [
       @core_netlink.DeleteDefaultRoute(7, gateway),
     ])
-    check_gateway_replacement([disconnected], 7)
+    assert_true(gateway_matches([disconnected], 7, gateway))
   } else {
     fail("expected default route")
   }

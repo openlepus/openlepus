@@ -193,21 +193,28 @@ fn Listeners::upstreams(
 ///|
 /// Never cycle a LAN listener on a WAN event. On a partial application the
 /// next iteration removes every remaining WAN resource before retrying.
-async fn WanClient::install(self : WanClient, plan : WanPlan) -> Unit {
+async fn WanClient::install(
+  self : WanClient,
+  plan : WanPlan,
+  ensure_gateway~ : async (Wired, String) -> Unit = Wired::set_gateway,
+) -> Unit {
   let next = plan.link
   let change_address = self.dirty || self.plan.link.address != next.address
   let change_route = change_address || self.plan.link.gateway != next.gateway
   let change_ntp = self.dirty || self.plan.ntp != plan.ntp
-  self.dirty = true
+  // A repeated grant is not evidence that the kernel kept its route.
+  // An inconclusive probe alone must not schedule removal of a live address.
   if change_address {
+    self.dirty = true
     self.ports.clear_wan()
     if next.address is Some(port) {
       @netlink.configure_ipv4(self.ports.wan, port)
     }
   }
-  if change_route && next.gateway is Some(gateway) {
-    self.ports.set_gateway(gateway)
+  if next.gateway is Some(gateway) {
+    ensure_gateway(self.ports, gateway)
   }
+  self.dirty = true
   let servers = self.ports.services.upstreams(next, plan.alternate)
   if change_route || (self.plan.link.resolver, self.plan.alternate) != servers {
     self.ports.set_resolver(servers.0, alternate=servers.1, reload=true)
