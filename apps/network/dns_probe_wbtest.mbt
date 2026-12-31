@@ -107,7 +107,7 @@ async test "a DNS probe loses authority across reload, cancellation and replacem
       services.dns.start()
       let old = test_channel(group, services)
       services.channel = Some(old)
-      let pid = old.process.pid
+      let pid = old.owner.child().pid
       let generation = old.generation
       fn accepted(revision : UInt64) -> Bool raise {
         services.accepts_dns_probe(old, revision, Some(pid), cancelled=false)
@@ -138,7 +138,7 @@ async test "a DNS probe loses authority across reload, cancellation and replacem
       let next = test_channel(group, services)
       services.channel = Some(next)
       assert_false(accepted(old.generation))
-      assert_true(next.process.try_wait() is None)
+      assert_true(next.owner.child().try_wait() is None)
       services.retire(Dns)
     })
   })

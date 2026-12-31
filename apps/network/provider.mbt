@@ -1,8 +1,33 @@
 ///|
-/// Both ends of this control exchange belong to one foreground DNS worker.
-/// No path lookup can redirect a delayed acknowledgement to a new child.
+priv enum DnsOwner {
+  Child(@process.Process)
+  Supervised(Int32, String, Int64)
+}
+
+///|
+fn DnsOwner::pid(self : DnsOwner) -> Int32 {
+  match self {
+    Child(process) => process.pid
+    Supervised(pid, _, _) => pid
+  }
+}
+
+///|
+/// The caller independently checked the PID file, executable and parent.
+/// Only a direct child has a wait handle in Network.
+fn DnsOwner::matches(self : DnsOwner, observed : Int32?) -> Bool raise {
+  guard observed == Some(self.pid()) else { return false }
+  match self {
+    Child(process) => process.try_wait() is None
+    Supervised(_, _, _) => true
+  }
+}
+
+///|
+/// A direct child has private pipes. A supervised static worker has a
+/// PID and a token from the last acknowledged supervisor exchange.
 priv struct DnsChannel {
-  process : @process.Process
+  owner : DnsOwner
   instance : @service.Instance
   mut generation : UInt64
   mut installed : @router.Resolvers?
@@ -15,8 +40,10 @@ fn Listeners::attach(self : Listeners, group : @async.TaskGroup) -> Unit {
   // The group cancels and joins foreground workers before this finalizer.
   group.add_defer(() => {
     if self.channel is Some(channel) {
-      channel.process.stdin.close()
-      channel.process.stdout.close()
+      if channel.owner is Child(child) {
+        child.stdin.close()
+        child.stdout.close()
+      }
       self.channel = None
     }
     self.group = None
@@ -28,7 +55,7 @@ fn Listeners::attach(self : Listeners, group : @async.TaskGroup) -> Unit {
 /// failed control exchange cannot outlive the owner of its two pipes.
 async fn DnsChannel::stop(self : DnsChannel) -> Unit {
   @async.protect_from_cancel(() => {
-    let child = self.process
+    guard self.owner is Child(child) else { return }
     child.stdin.close()
     defer child.stdout.close()
     if @async.with_timeout_opt(250, () => child.wait()) is None {
@@ -40,8 +67,13 @@ async fn DnsChannel::stop(self : DnsChannel) -> Unit {
 
 ///|
 async fn Listeners::retire(self : Listeners, role : @service.Role) -> Unit {
-  if role == Dhcp && self.subnet == Lan && @roles.supervised_dhcp() is Some(fd) {
+  if role == Dhcp && self.subnet == Lan && @roles.supervised_lan() is Some(fd) {
     self.select_dhcp(fd, None)
+  } else if role == Dns &&
+    self.subnet == Lan &&
+    @roles.supervised_lan() is Some(fd) {
+    self.channel = None
+    self.select_dns(fd, None)
   } else if role == Dns && self.channel is Some(channel) {
     self.channel = None
     channel.stop()
@@ -62,8 +94,13 @@ async fn Listeners::start_provider(
   guard self.group is Some(group) else { fail("invalid foreground worker") }
   if daemon is Dhcpd(Lan) &&
     binding is NativeDhcp(Lan, pool) &&
-    @roles.supervised_dhcp() is Some(fd) {
+    @roles.supervised_lan() is Some(fd) {
     return self.select_dhcp(fd, Some(pool))
+  }
+  if daemon is Dnsd(Lan) &&
+    binding is NativeDns(dns) &&
+    @roles.supervised_lan() is Some(fd) {
+    return self.select_dns(fd, Some(dns))
   }
   let args = binding.arguments(daemon)
   let extra_env = binding.environment()
@@ -89,7 +126,7 @@ async fn Listeners::start_provider(
   )
   if dns {
     self.channel = Some({
-      process: child,
+      owner: Child(child),
       instance: @service.capture(self.dns),
       generation: 1UL,
       installed: resolvers,
@@ -151,7 +188,7 @@ async fn Listeners::reload_channel(
     }
   })
   self.invalidate_dns()
-  let child = channel.process
+  guard channel.owner is Child(child) else { return }
   let desired = self.desired
   @async.with_timeout(750, () => {
     guard child.try_wait() is None &&
@@ -228,16 +265,19 @@ async fn Listeners::select_dhcp(
   fd : Int32,
   plan : @roles.DhcpPlan?,
 ) -> Unit {
+  self.supervisor.acquire()
+  defer self.supervisor.release()
   self.dhcp_generation += 1L
   let generation = self.dhcp_generation
-  let request : @roles.DhcpMessage = match plan {
+  let request : @roles.NativeMessage = match plan {
     Some(pool) => Apply(generation, pool)
     None => Disable(generation)
   }
   guard request.send(fd) else { fail("DHCP supervisor busy") }
   for ;; {
-    match @roles.DhcpMessage::receive(fd) {
+    match @roles.NativeMessage::receive(fd) {
       Idle => @async.sleep(10)
+      Resolved(g, _, _) | DisableDns(g) if g <= self.dns_generation => continue
       Observed(g, _) if g < generation => continue
       Observed(g, pid) if g == generation => {
         if plan is Some(_) {
@@ -250,6 +290,56 @@ async fn Listeners::select_dhcp(
         return
       }
       _ => fail("invalid DHCP supervisor reply")
+    }
+  }
+}
+
+///|
+/// Serialize the two stop requests on the controller socket. Cancellation
+/// can leave either role's previous reply in the receive queue.
+async fn Listeners::select_dns(
+  self : Listeners,
+  fd : Int32,
+  plan : @roles.DnsPlan?,
+  refresh~ : DnsChannel? = None,
+) -> Unit {
+  self.supervisor.acquire()
+  defer self.supervisor.release()
+  self.dns_generation += 1L
+  let g = self.dns_generation
+  let (request, expected) : (@roles.NativeMessage, String?) = match
+    (plan, refresh) {
+    (Some({ resolver: Static(ip), .. } as binding), None) =>
+      (Serve(g, binding), Some(ip))
+    (None, Some({ owner: Supervised(_, ip, _), .. })) =>
+      (SnapshotDns(g), Some(ip))
+    (None, None) => (DisableDns(g), None)
+    _ => fail("unsupported supervised DNS binding")
+  }
+  guard request.send(fd) else { fail("DNS supervisor busy") }
+  for ;; {
+    match @roles.NativeMessage::receive(fd) {
+      Idle => @async.sleep(10)
+      Observed(n, _) if n <= self.dhcp_generation => continue
+      Resolved(n, _, _) | DisableDns(n) if n < g => continue
+      DisableDns(n) if n == g && expected is None => return
+      Resolved(n, pid, ip) if n == g && expected == Some(ip) => {
+        guard Daemon::Dnsd(Lan).pid() == Some(pid) else {
+          fail("unexpected DNS worker")
+        }
+        if refresh is Some(old) && (!self.current(old) || self.writing) {
+          return
+        }
+        self.channel = Some({
+          owner: Supervised(pid, ip, g),
+          instance: @service.capture(self.dns),
+          generation: 1UL,
+          installed: None,
+          watch: Starting,
+        })
+        return
+      }
+      _ => fail("invalid DNS supervisor reply")
     }
   }
 }

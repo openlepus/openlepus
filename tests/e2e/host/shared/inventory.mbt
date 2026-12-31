@@ -279,7 +279,7 @@ pub fn check_provider_image(
     items.get("/etc/lepus-layout") is Some(layout) &&
     layout.mode == 0o100444 &&
     layout.data ==
-    (if supervised { b"single-dhcp\n"[:] } else { b"single\n"[:] }) else {
+    (if supervised { b"single-lan\n"[:] } else { b"single\n"[:] }) else {
     fail("unexpected provider layout")
   }
   for name, _ in items {

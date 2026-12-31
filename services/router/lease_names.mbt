@@ -170,7 +170,7 @@ async fn State::wired_leases(
     let command = @fs.read_text("/proc/\{owner.pid}/cmdline")
     let recovered = if command == "/sbin/lepus\u0000dhcpd\u0000" {
       guard source.native &&
-        @roles.Layout::read() == Some(NativeDhcp) &&
+        @roles.Layout::read() == Some(NativeLan) &&
         @fs.realpath("/proc/\{owner.pid}/exe") == "/sbin/lepus" &&
         @fs.read_text("/proc/\{owner.pid}/status")
         .split("\n")

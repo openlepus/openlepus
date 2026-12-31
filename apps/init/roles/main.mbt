@@ -13,7 +13,7 @@ fn main {
   let pair = layout.map(value => {
     (launch(value.spec(Network)), launch(value.spec(Manager)))
   })
-  if layout is Some(NativeDhcp) {
+  if layout is Some(NativeLan) {
     @init.run_roles(pair, workers=native_workers())
   } else if layout is Some(profile) && profile.direct_workers() {
     @init.run_roles(pair, workers=workers(profile))

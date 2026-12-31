@@ -69,15 +69,17 @@ fn Layout::identify(
     [_, "ntpd", "--pid-file=/run/ntp.pid", "10.42.0.1", "-"] if self.profile
       is (Dhcp | Dns | Native) => NTP
     [_, "dhcpd"] if self.profile is (Fixtures | Direct) ||
-      self.name == "single-dhcp" => DHCP
-    [_, "dnsd"] if self.profile is (Fixtures | Direct) => DNS
+      self.name == "single-lan" => DHCP
+    [_, "dnsd"] if self.profile is (Fixtures | Direct) ||
+      self.name == "single-lan" => DNS
     [_, "dhcpd", "--pid-file=/run/dhcp.pid", lan, ip, mask, first, last] if self.profile
       is (Dhcp | Native) &&
-      self.name != "single-dhcp" &&
+      self.name != "single-lan" &&
       lan == self.lan &&
       [ip, mask, first, last].all(ipv4) => DHCP
     [_, "dnsd", "--pid-file=/run/dns.pid", lan, ip, "board", src, wan] if self.profile
       is (Dns | Native) &&
+      self.name != "single-lan" &&
       lan == self.lan &&
       wan == self.wan &&
       ipv4(ip) &&
@@ -287,7 +289,7 @@ fn Layout::census(self : Layout, disabled : Bool) -> Sample raise {
     let parent = if r == 0 {
       0
     } else if r < DHCP ||
-      (r == DHCP && self.name == "single-dhcp") ||
+      (r is (DHCP | DNS) && self.name == "single-lan") ||
       (r is (DHCP | DNS) && self.profile == Direct) {
       1
     } else {

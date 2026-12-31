@@ -1,10 +1,10 @@
 ///|
-let dhcp_channel : Ref[Int32?] = Ref(None)
+let lan_channel : Ref[Int32?] = Ref(None)
 
 ///|
-/// Set only for an admitted controller or DHCP worker with a private PID 1 peer.
-pub fn supervised_dhcp() -> Int32? {
-  dhcp_channel.val
+/// Set only for an admitted controller or wired worker with a private PID 1 peer.
+pub fn supervised_lan() -> Int32? {
+  lan_channel.val
 }
 
 ///|
@@ -22,8 +22,13 @@ pub(all) struct DhcpPlan {
 
 ///|
 #derive(Eq, Debug)
-pub(all) enum DhcpMessage {
+pub(all) enum NativeMessage {
   Apply(Int64, DhcpPlan)
+  Serve(Int64, DnsPlan)
+  SnapshotDns(Int64)
+  StalledDns(Int64, Int32)
+  DisableDns(Int64)
+  Resolved(Int64, Int32, String)
   Disable(Int64)
   Observed(Int64, Int32)
   Idle
@@ -62,8 +67,31 @@ fn mac_text(value : Int64) -> String {
 ///|
 /// Word 0 identifies the operation. Word 1 belongs to this socket only.
 /// A disable has no pool. An apply always has a count, including zero.
-pub fn DhcpMessage::send(self : DhcpMessage, fd : Int32) -> Bool {
+pub fn NativeMessage::send(self : NativeMessage, fd : Int32) -> Bool {
   match self {
+    Serve(g, plan) => {
+      guard g > 0L &&
+        plan.subnet == Lan &&
+        plan.interface == "eth0" &&
+        plan.wan == Some("eth1") &&
+        !plan.lab &&
+        plan.resolver is Static(ip) &&
+        ip_word(ip) is Some(upstream) &&
+        ip_word(plan.address) is Some(address) else {
+        return false
+      }
+      send_frame(fd, [4L, g, address, upstream])
+    }
+    StalledDns(g, pid) =>
+      g > 0L && pid > 1 && send_frame(fd, [8L, g, pid.to_int64()])
+    SnapshotDns(g) => g > 0L && send_frame(fd, [7L, g])
+    DisableDns(g) => g > 0L && send_frame(fd, [5L, g])
+    Resolved(g, pid, ip) => {
+      guard g > 0L && pid > 1 && ip_word(ip) is Some(upstream) else {
+        return false
+      }
+      send_frame(fd, [6L, g, pid.to_int64(), upstream])
+    }
     Disable(g) => g > 0L && send_frame(fd, [1L, g])
     Observed(g, pid) =>
       g > 0L && (pid == 0 || pid > 1) && send_frame(fd, [2L, g, pid.to_int64()])
@@ -101,7 +129,7 @@ pub fn DhcpMessage::send(self : DhcpMessage, fd : Int32) -> Bool {
 }
 
 ///|
-pub fn DhcpMessage::receive(fd : Int32) -> DhcpMessage {
+pub fn NativeMessage::receive(fd : Int32) -> NativeMessage {
   let words = FixedArray::make(8 + 2 * @model.MAX_RESERVATIONS, 0L)
   let size = receive_packet(
     fd,
@@ -115,6 +143,23 @@ pub fn DhcpMessage::receive(fd : Int32) -> DhcpMessage {
   let g = words[1]
   guard g > 0L else { return Closed }
   match (words[0], size) {
+    (4L, 32L) if words[2] is (0L..<=4294967295L) &&
+      words[3] is (0L..<=4294967295L) =>
+      Serve(g, {
+        subnet: Lan,
+        interface: "eth0",
+        address: dotted(words[2]),
+        lab: false,
+        resolver: Static(dotted(words[3])),
+        wan: Some("eth1"),
+      })
+    (8L, 24L) if words[2] is (2L..<=2147483647L) =>
+      StalledDns(g, words[2].to_int())
+    (7L, 16L) => SnapshotDns(g)
+    (5L, 16L) => DisableDns(g)
+    (6L, 32L) if words[2] is (2L..<=2147483647L) &&
+      words[3] is (0L..<=4294967295L) =>
+      Resolved(g, words[2].to_int(), dotted(words[3]))
     (1L, 16L) => Disable(g)
     (2L, 24L) if words[2] is (0L | 2L..<=2147483647L) =>
       Observed(g, words[2].to_int())
@@ -151,4 +196,12 @@ pub fn DhcpMessage::receive(fd : Int32) -> DhcpMessage {
     }
     _ => Closed
   }
+}
+
+///|
+/// A single outstanding readback on the private worker socket. The
+/// controller cannot choose the sequence or redirect the acknowledgement.
+pub fn inspect_dns(fd : Int32, sequence : Int64) -> Bool {
+  sequence > 1L &&
+  control_write(fd, sequence.reinterpret_as_uint64().to_be_bytes()) == 8L
 }

@@ -140,9 +140,8 @@ fn Listeners::accepts_dns_probe(
   !cancelled &&
   !self.writing &&
   channel.generation == generation &&
-  pid == Some(channel.process.pid) &&
   self.current(channel) &&
-  channel.process.try_wait() is None
+  channel.owner.matches(pid)
 }
 
 ///|
@@ -151,6 +150,15 @@ async fn Listeners::dns_status(
   address : String,
 ) -> (@model.Condition, @model.Condition) {
   let daemon = self.worker(Dns)
+  let before = daemon.pid()
+  if !self.writing &&
+    self.channel is Some(old) &&
+    old.owner is Supervised(pid, _, _) &&
+    before is Some(actual) &&
+    actual != pid &&
+    @roles.supervised_lan() is Some(fd) {
+    @async.with_timeout(250, () => self.select_dns(fd, None, refresh=Some(old)))
+  }
   let active = self.channel
   let (watch, generation) = match active {
     Some(channel) => {
@@ -160,7 +168,6 @@ async fn Listeners::dns_status(
     }
     None => (Starting, 0UL)
   }
-  let before = daemon.pid()
   let target = @socket.Addr(@socket.IpAddr(address[:]), 53)
   let start = @monotonic.now_ms()
   let result = @async.with_timeout_opt(500, () => {
@@ -178,7 +185,7 @@ async fn Listeners::dns_status(
     if result is Some(Ready) {
       channel.watch = Armed
     } else if result is None && !(watch is Starting) {
-      let pid = channel.process.pid
+      let pid = channel.owner.pid()
       let stat = @fs.read_text("/proc/\{pid}/stat")
       guard probe_process(stat, pid) is Some((started, stopped)) else {
         return (TimedOut, Ready)
@@ -201,9 +208,15 @@ async fn Listeners::dns_status(
           watch.backlog(started, queue, now)
         }
         if channel.watch is (Paused(_, _, 3) | Queued(_, _, _, _, 3)) {
-          // Reap the pinned child before the normal reconciliation path
-          // can launch its successor. Keep the DHCP observation separate.
-          self.retire(Dns)
+          match channel.owner {
+            Child(_) => self.retire(Dns)
+            Supervised(pid, _, token) => {
+              guard @roles.supervised_lan() is Some(fd) &&
+                @roles.NativeMessage::StalledDns(token, pid).send(fd) else {
+                return (TimedOut, Ready)
+              }
+            }
+          }
           return (Drifted, Drifted)
         }
       }

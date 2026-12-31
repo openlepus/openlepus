@@ -30,6 +30,11 @@ fn config(
     lan == Some(binding.interface) else {
     fail("invalid DNS worker")
   }
+  admitted(binding)
+}
+
+///|
+fn admitted(binding : @roles.DnsPlan) -> Config raise {
   let pidfile = @roles.dns_pidfile(binding.subnet)
   let marker = match binding.subnet {
     Lan => b"wired"
@@ -97,12 +102,24 @@ async fn Config::claim(self : Config) -> @fs.File {
 /// The controller checks process identity before acting on a PID file.
 pub async fn run(args : Array[String]) -> Unit {
   @runtime.require_provider(Dns)
-  let plan = config(
-    args,
-    @env.get_env_var("OPENLEPUS_LAN"),
-    uplink=@env.get_env_var("OPENLEPUS_WAN"),
-    virt=@roles.installed_virt(),
-  )
+  let supervisor = @roles.supervised_lan()
+  let plan = match supervisor {
+    Some(fd) => {
+      guard @roles.NativeMessage::receive(fd) is Serve(1L, binding) &&
+        @env.get_env_var("OPENLEPUS_LAN") == Some(binding.interface) &&
+        @env.get_env_var("OPENLEPUS_WAN") == binding.wan else {
+        fail("missing DNS binding")
+      }
+      admitted(binding)
+    }
+    None =>
+      config(
+        args,
+        @env.get_env_var("OPENLEPUS_LAN"),
+        uplink=@env.get_env_var("OPENLEPUS_WAN"),
+        virt=@roles.installed_virt(),
+      )
+  }
   let lock = plan.claim()
   defer lock.close()
   let (initial, alternate) = match plan.binding.resolver {
@@ -129,6 +146,9 @@ pub async fn run(args : Array[String]) -> Unit {
           })
         }
         group.spawn_bg(no_wait=true, () => plan.monitor(server))
+        if supervisor is Some(fd) {
+          return readback(fd, server)
+        }
         @stdio.stdout.write(
           if plan.binding.resolver == FromLease {
             installed(server)
@@ -148,4 +168,31 @@ pub async fn run(args : Array[String]) -> Unit {
       })
     },
   )
+}
+
+///|
+fn descriptor(value : Int32) -> @types.Fd = "%identity"
+
+///|
+/// The guest accepts only immutable static forwarding. Every takeover
+/// rechecks both upstream slots and the cache generation on this instance.
+async fn readback(fd : Int32, server : Server) -> Unit {
+  let channel = @raw_fd.RawFd(descriptor(fd))
+  defer channel.close()
+  let request = FixedArray::make(9, b'\x00')
+  for sequence = 1L; ; sequence = sequence + 1L {
+    if sequence > 1L {
+      guard channel.read_into_once(request.mut_view()) == 8 &&
+        Bytes::from_array(request[:8].to_owned()) ==
+        sequence.reinterpret_as_uint64().to_be_bytes() else {
+        fail("invalid DNS inspection")
+      }
+    }
+    let actual = @router.Resolvers::decode(installed(server), 1UL)
+    guard actual.primary is Some(ip) &&
+      actual.alternate is None &&
+      @roles.NativeMessage::Resolved(sequence, @linux.process_id(), ip).send(fd) else {
+      fail("DNS readback unavailable")
+    }
+  }
 }

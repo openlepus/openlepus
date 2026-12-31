@@ -32,11 +32,13 @@ pub fn httpd_executable() -> String raise
 
 pub fn httpd_requested() -> Bool
 
+pub fn inspect_dns(Int32, Int64) -> Bool
+
 pub fn installed_virt() -> Bool
 
 pub fn read_boot_context(Layout?, (String) -> String?) -> @model.BootContext?
 
-pub fn supervised_dhcp() -> Int32?
+pub fn supervised_lan() -> Int32?
 
 pub fn worker_stat(String) -> (Int32, String)?
 
@@ -91,17 +93,6 @@ pub(all) enum Delivery {
 }
 
 #derive(Eq, @debug.Debug)
-pub(all) enum DhcpMessage {
-  Apply(Int64, DhcpPlan)
-  Disable(Int64)
-  Observed(Int64, Int32)
-  Idle
-  Closed
-}
-pub fn DhcpMessage::receive(Int32) -> Self
-pub fn DhcpMessage::send(Self, Int32) -> Bool
-
-#derive(Eq, @debug.Debug)
 pub(all) struct DhcpPlan {
   interface : String
   address : String
@@ -154,7 +145,7 @@ pub(all) enum Layout {
   SeparateInit
   FamilyInit
   SingleInit
-  NativeDhcp
+  NativeLan
   Board
   Installed
 }
@@ -162,6 +153,22 @@ pub fn Layout::accepts_boot(Self, @model.BootContext?) -> Bool
 pub fn Layout::direct_workers(Self) -> Bool
 pub fn Layout::read() -> Self?
 pub fn Layout::spec(Self, Role) -> Spec
+
+#derive(Eq, @debug.Debug)
+pub(all) enum NativeMessage {
+  Apply(Int64, DhcpPlan)
+  Serve(Int64, DnsPlan)
+  SnapshotDns(Int64)
+  StalledDns(Int64, Int32)
+  DisableDns(Int64)
+  Resolved(Int64, Int32, String)
+  Disable(Int64)
+  Observed(Int64, Int32)
+  Idle
+  Closed
+}
+pub fn NativeMessage::receive(Int32) -> Self
+pub fn NativeMessage::send(Self, Int32) -> Bool
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Role {

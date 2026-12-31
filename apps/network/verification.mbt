@@ -165,7 +165,8 @@ async fn report_wan(services : Listeners) -> Unit {
       channel.installed is Some(pair) &&
       services.current(channel) &&
       !services.writing &&
-      channel.process.try_wait() is None {
+      channel.owner is Child(process) &&
+      process.try_wait() is None {
       for address in [pair.primary, pair.alternate] {
         if address is Some(ip) {
           println("owner: wan server=\{ip}@\{wan}")

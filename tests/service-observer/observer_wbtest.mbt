@@ -22,6 +22,10 @@ test "only single admits a real provider and only Direct admits fixture intent" 
   assert_true(Direct.command(b"snapshot-disabled") is Some(Snapshot(true)))
   assert_true(Fixtures.command(b"snapshot-disabled") is None)
   assert_true(Direct.command(b"kill-manager") is None)
+  assert_true(
+    Native.command(b"restart", supervised=true) is Some(Interrupt(MANAGER)),
+  )
+  assert_true(Native.command(b"reboot", supervised=true) is Some(Reboot))
   assert_true(Fixtures.command(b"restart") is Some(Interrupt(MANAGER)))
 }
 

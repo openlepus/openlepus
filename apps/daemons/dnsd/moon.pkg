@@ -2,6 +2,7 @@ import {
   "openlepus/daemons/dnsd/server",
   "moonbitlang/core/async",
   "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/raw_fd",
   "moonbitlang/core/async/socket",
   "moonbitlang/core/async/types",
   "moonbitlang/core/async/stdio",
