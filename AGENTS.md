@@ -37,6 +37,8 @@ Start with the operator's task. Before adding a service, setting or stored value
 
 Review the diff by asking where the next change to that rule would land. For example, changing a watchdog threshold should leave process launch arguments and browser contracts alone. Keep unrelated fixes in separate PRs. Preserve independent tests, proofs, generated interfaces and required documentation regardless of file count.
 
+Treat configuration as a control-plane operation. A request expresses intent. The resource owner applies it and reads back effective state from the device or service before reporting success. A saved file, cached intent or successful command alone cannot establish readiness. Distinguish pending changes, observed drift and unavailable evidence. Recheck after repair or owner replacement. Keep confirmed settings for recovery and preserve trial deadlines and rollback.
+
 Treat the [UI as a projection of device state](docs/architecture.md#presentation). Verify the device first with no subscriber, then check state delivery, reconnect and essential Web actions. Keep visual design and localization work separate from OS changes.
 
 - **Full-stack MoonBit.** Share [typed models](libs/model/), messages and validation across Native programs (C backend) and MoonBit JS. Write browser logic in MoonBit and compile it to JS. Reuse browser bindings for platform APIs. Avoid handwritten JS, including inline snippets. Prefer exhaustive matches. Keep wire names in codecs and private fields server-side.
@@ -52,7 +54,7 @@ Treat the [UI as a projection of device state](docs/architecture.md#presentation
 - **[Publish–Subscribe and fine-grained reactivity](docs/architecture.md#presentation).** Components subscribe to observed state through the shared feed. Reconnect from snapshots without replaying commands. Bound queues and history. Keep connection, controller and service health distinct.
 - **[Presentation](docs/architecture.md#presentation).** Build views from authorized snapshots, events and typed results. Keep drafts, focus and selection local. Never let a view extend a deadline, authorize a write or replay a command on reconnect. Follow the [interface guidelines](docs/interface.md) when changing layout.
 - **[Internationalization](docs/i18n.md#acceptance-criteria).** Keep language selection and formatting in presentation adapters. Use typed messages with public arguments. Design for offline resource bundles or equivalent generated tables. Test resource selection, fallback and representative usage. Avoid repeating device scenarios per language or asserting every translated field.
-- **[In-process integration](docs/architecture.md#application-services).** Prefer embedded library APIs over CLIs or generated configuration. Preserve privilege and fault isolation.
+- **[In-process integration](docs/architecture.md#application-services).** Prefer typed kernel or library APIs and bounded service protocols. Keep existing operator workflows free of interactive configuration prompts and raw rule editors. Isolate unavoidable file or command adapters, verify their effects independently and preserve privilege and fault isolation.
 
 Reuse metric definitions, including units, sampling windows and missing-data semantics. [Choose tools by task](docs/development.md#choosing-a-build-tool).
 
