@@ -2,17 +2,33 @@
 const IP_FORWARD = "/proc/sys/net/ipv4/ip_forward"
 
 ///|
-/// Failure to observe the kernel propagates as Unknown. Only observed
-/// differences permit the reconciler to install a replacement.
+/// Both observations must succeed before either resource may be repaired.
+priv struct Forwarding {
+  policy : Bool
+  enabled : Bool
+}
+
+///|
+async fn Wired::forwarding(self : Wired, s : @model.Settings) -> Forwarding {
+  let policy = self.rules(s).installed()
+  let enabled = match @fs.read_text(IP_FORWARD).trim() {
+    "1" => true
+    "0" => false
+    _ => fail("unknown forwarding switch")
+  }
+  { policy, enabled, }
+}
+
+///|
 async fn Wired::forwarding_status(
   self : Wired,
   s : @model.Settings,
 ) -> @model.Condition {
-  guard self.rules(s).installed() else { return Drifted }
-  match @fs.read_text(IP_FORWARD).trim() {
-    "1" => Ready
-    "0" => Drifted
-    _ => Unknown
+  let observed = self.forwarding(s)
+  if observed.policy && observed.enabled {
+    Ready
+  } else {
+    Drifted
   }
 }
 
@@ -137,8 +153,13 @@ async fn Wired::install_policy(self : Wired, s : @model.Settings) -> Unit {
 
 ///|
 async fn Wired::enable_forwarding(self : Wired, s : @model.Settings) -> Unit {
-  self.install_policy(s)
-  self.activate_forwarding(s)
+  let observed = self.forwarding(s)
+  if !observed.policy {
+    self.install_policy(s)
+  }
+  if !observed.enabled {
+    self.activate_forwarding(s)
+  }
 }
 
 ///|

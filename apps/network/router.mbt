@@ -66,7 +66,32 @@ async fn router(
         ),
       )
     }
-    client.activate(initial, if restarting { Takeover } else { Boot })
+    // A new inbox generation rejects work from the previous owner.
+    // Retain a trial only after checking the installed path. If it no
+    // longer matches, reconcile from the last confirmed value instead.
+    let pilot = @roles.supervised_lan() is Some(_)
+    let mode : Activation = if !restarting {
+      Boot
+    } else if pilot &&
+      owner.can_apply() &&
+      @router.interrupted_wired(initial, now=uptime()) is Some(trial) &&
+      trial is Pending(candidate, _, deadline, _) &&
+      ports.retains(candidate) &&
+      uptime() < deadline {
+      owner.trial = trial
+      Retain
+    } else if ports.retains(initial, repair_forwarding=pilot) {
+      Retain
+    } else {
+      Restore
+    }
+    client.activate(owner.trial.status().0, mode)
+    // A slow handshake must not publish an expired trial as confirmable.
+    if owner.trial is Pending(_, _, deadline, _) && uptime() >= deadline {
+      guard owner.rollback(reapply) is Restore(_) else {
+        fail("expired trial recovery failed")
+      }
+    }
     @router.publish(Ports(wan~, lan~, wireless_subnet~))
     publish_active()
     @router.publish(Storage(Wired, owner.state))
@@ -130,6 +155,15 @@ async fn router(
       }
       owner.poll(
         @router.wired,
+        // Periodic repair is suspended during trials. The confirmation
+        // must observe the path again before the final deadline check.
+        ready=candidate => {
+          !pilot ||
+          (ports.retains(candidate) catch {
+            err if @async.is_being_cancelled() => raise err
+            _ => false
+          })
+        },
         apply=value => {
           if board.lab_control is Some(inspect) {
             inspect(Rollback)

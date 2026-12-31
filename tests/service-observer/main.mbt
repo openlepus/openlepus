@@ -46,6 +46,8 @@ const NTP = 6
 priv enum Command {
   Snapshot(Bool)
   WiredPath
+  Trial
+  DisableForwarding
   Interrupt(Int32)
   Intent
   Reboot
@@ -61,6 +63,8 @@ fn Profile::command(
   supervised~ : Bool = false,
 ) -> Command? {
   match (self, line) {
+    (Native, b"disable-forwarding") if supervised => Some(DisableForwarding)
+    (Native, b"trial") if supervised => Some(Trial)
     (Native, b"wired-path") if supervised => Some(WiredPath)
     (_, b"snapshot") => Some(Snapshot(false))
     (Native, b"snapshot-wakes") => Some(Snapshot(false))
@@ -93,6 +97,35 @@ fn Layout::execute(self : Layout, line : Bytes) -> Bool {
   let cmd = match
     self.profile.command(line, supervised=self.name == "single-lan") {
     None => return false
+    Some(DisableForwarding) => {
+      guard disable_forwarding() == 0 &&
+        @proc.text("/proc/sys/net/ipv4/ip_forward", 32) == Some("0\n") else {
+        return false
+      }
+      println("MC1 forwarding disabled")
+      return true
+    }
+    Some(Trial) => {
+      guard @proc.text("/run/active", 16384) is Some(text) &&
+        (Some(@json.parse(text, reject_duplicate_keys=true)) catch {
+          _ => None
+        })
+        is Some(active) &&
+        active
+        is {
+          "settings": { "last": String(last), .. },
+          "deadline": deadline,
+          ..
+        } else {
+        return false
+      }
+      let token = match active {
+        { "trial_id": String(id), .. } => id
+        _ => "-"
+      }
+      println("MC1 trial \{last} \{deadline.stringify()} \{token}")
+      return true
+    }
     Some(WiredPath) => {
       println("MC1 path " + wired_path())
       return true
@@ -130,7 +163,7 @@ fn Layout::execute(self : Layout, line : Bytes) -> Bool {
     Duplicate =>
       return duplicate_owner(@utf8.encode(self.paths[NETWORK] + "\u0000")) == 0
     Interrupt(role) => return self.interrupt(s, role, line)
-    WiredPath | Intent | Reboot => return false
+    DisableForwarding | Trial | WiredPath | Intent | Reboot => return false
   }
   true
 }
