@@ -21,7 +21,7 @@ async fn Fixtures::clear(self : Fixtures) -> Unit {
 
 ///|
 /// Both workers depend on wired readiness. A publication failure ends
-/// the whole session so PID 1 retires any partially enabled pair.
+/// the session. Only PID 1 can retain an already running fixture.
 fn Fixtures::enable(self : Fixtures) -> Unit raise {
   guard self.dhcp_generation == 0L else { fail("fixtures already started") }
   for role in [@roles.Dhcp, Dns] {

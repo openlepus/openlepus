@@ -84,3 +84,31 @@ test "a malformed frame cannot select a role or a generation" {
     assert_eq(inbox.receive(), Closed)
   }
 }
+
+///|
+extern "C" fn duplicate_writer(fd : Int32) -> Int32 = "dup"
+
+///|
+test "a surviving writer cannot disable the next session's worker" {
+  guard Inbox::open() is Some(old) else { fail("socketpair failed") }
+  defer old.close()
+  let writer = duplicate_writer(old.sender())
+  guard writer >= 0 else { fail("dup failed") }
+  defer ignore(@linux.close_fd(writer))
+  old.seal()
+  let stale : Intent = {
+    role: Dhcp,
+    subnet: Lan,
+    generation: 2L,
+    enabled: false,
+  }
+  assert_true(stale.send(writer))
+  old.close()
+  guard Inbox::open() is Some(next) else { fail("socketpair failed") }
+  defer next.close()
+  let enable = { ..stale, generation: 1L, enabled: true, }
+  assert_true(enable.send(next.sender()))
+  assert_false(stale.send(writer))
+  assert_eq(next.receive(), Update(enable))
+  assert_eq(next.receive(), Idle)
+}

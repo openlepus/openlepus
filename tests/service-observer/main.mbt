@@ -115,7 +115,7 @@ fn Layout::execute(self : Layout, line : Bytes) -> Bool {
     }
     Duplicate =>
       return duplicate_owner(@utf8.encode(self.paths[NETWORK] + "\u0000")) == 0
-    Interrupt(role) => return interrupt(s, role, line)
+    Interrupt(role) => return self.interrupt(s, role, line)
     Intent | Reboot => return false
   }
   true
@@ -137,7 +137,12 @@ fn wait_dns_check(condition : String) -> Bool {
 
 ///|
 /// Pin the observed task and recheck its start time before signalling.
-fn interrupt(s : Sample, role : Int32, line : Bytes) -> Bool {
+fn Layout::interrupt(
+  self : Layout,
+  s : Sample,
+  role : Int32,
+  line : Bytes,
+) -> Bool {
   guard s.tasks.get(role) is Some(t) && t.pid > 1 else { return false }
   let fd = pidfd(t.pid)
   guard fd >= 0 else { return false }
@@ -175,7 +180,8 @@ fn interrupt(s : Sample, role : Int32, line : Bytes) -> Bool {
   // Exit is insufficient. Require reaping, including the owner's adopted workers.
   let end = @proc.now() + (if pause { 30000000L } else { 4000000L })
   for r, child in s.tasks {
-    if r != role && !(role == NETWORK && r >= DHCP) {
+    let retained = self.profile == Direct && r is (DHCP | DNS)
+    if r != role && !(role == NETWORK && r >= DHCP && !retained) {
       continue
     }
     let path = @utf8.encode("/proc/\{child.pid}\u0000")

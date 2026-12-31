@@ -65,7 +65,7 @@ extern "C" fn send(
   frame : FixedArray[Int64],
   size : UInt64,
   flags : Int32,
-) -> Int64 = "send"
+) -> Int64 = "lepus_intent_send"
 
 ///|
 #borrow(frame)
@@ -74,7 +74,7 @@ extern "C" fn receive_packet(
   frame : FixedArray[Int64],
   capacity : UInt64,
   flags : Int32,
-) -> Int64 = "recv"
+) -> Int64 = "lepus_intent_receive"
 
 ///|
 // Return the full datagram length so neither reader accepts a truncated prefix.

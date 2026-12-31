@@ -88,3 +88,64 @@ test "shutdown cancels a failed spawn and rejects any further generation" {
   assert_eq(child.poll(9000L, ready=true), -1)
   assert_eq(child.pid(), 0)
 }
+
+///|
+async test "only a fresh first enable before expiry retains the same direct child" {
+  for
+    event in [
+      "match", "disable", "changed", "late", "expired", "shutdown", "death",
+    ] {
+    let original = host_worker()
+    assert_true(original.select(1L, true, 0L))
+    ignore(original.poll(0L, ready=true))
+    let pid = original.pid()
+    guard pid > 1 else { fail("fixture did not start") }
+    let mut collected = false
+    defer (if !collected { ignore(stop_test_child(pid)) })
+    check_child(pid, "20", restricted=true)
+    original.disconnect(100L)
+    assert_false(original.select(2L, false, 101L))
+    assert_false(original.draining())
+    assert_eq(original.poll(200L, ready=false), 9900)
+    let failed = original.successor()
+    assert_eq(original.pid(), 0)
+    original.retire(300L)
+    assert_true(failed.select(1L, true, 400L))
+    // EOF before the new inbox drains cannot extend the first deadline.
+    failed.disconnect(401L)
+    assert_eq(failed.poll(500L, ready=false), 9600)
+    let next = failed.successor()
+    assert_eq(next.pid(), pid)
+    assert_eq(failed.pid(), 0)
+    if event == "death" {
+      assert_eq(stop_test_child(pid), pid)
+      collected = true
+      next.reaped(pid, 600L)
+      assert_eq(next.poll(15000L, ready=true), -1)
+      assert_eq(next.pid(), 0)
+      continue
+    }
+    match event {
+      "shutdown" => next.retire(600L)
+      "expired" => {
+        assert_eq(next.poll(10099L, ready=true), 1)
+        assert_eq(next.poll(10100L, ready=true), 2000)
+      }
+      "late" => assert_true(next.select(1L, true, 10100L))
+      "changed" => assert_true(next.select(2L, true, 600L))
+      "disable" => assert_true(next.select(1L, false, 600L))
+      _ => {
+        assert_true(next.select(1L, true, 10099L))
+        assert_eq(next.poll(10099L, ready=true), -1)
+        assert_false(next.select(1L, false, 10100L))
+        assert_eq(next.poll(10101L, ready=true), -1)
+        assert_eq(next.pid(), pid)
+        check_child(pid, "20", restricted=true)
+        continue
+      }
+    }
+    assert_true(next.draining())
+    assert_true(next.child is Stopping(_, _, Retire))
+    assert_eq(next.pid(), pid)
+  }
+}
