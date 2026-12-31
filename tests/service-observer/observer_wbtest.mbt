@@ -37,6 +37,10 @@ test "real profiles can only observe and interrupt their own workers" {
     )
     assert_eq(plan.command(b"kill-dns") is Some(Interrupt(DNS)), name != "dhcp")
     assert_eq(
+      plan.command(b"pause-dns") is Some(Interrupt(DNS)),
+      name == "native",
+    )
+    assert_eq(
       plan.command(b"kill-httpd") is Some(Interrupt(HTTPS)),
       name == "native",
     )

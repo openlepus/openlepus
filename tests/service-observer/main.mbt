@@ -62,6 +62,7 @@ fn Profile::command(self : Profile, line : Bytes) -> Command? {
       Some(Intent)
     (Dhcp | Native | Fixtures | Direct, b"kill-dhcp") => Some(Interrupt(DHCP))
     (Dns | Native | Fixtures | Direct, b"kill-dns") => Some(Interrupt(DNS))
+    (Native, b"pause-dns") => Some(Interrupt(DNS))
     (Native, b"kill-httpd") => Some(Interrupt(HTTPS))
     (Dhcp | Dns | Native, b"kill-ntp") => Some(Interrupt(NTP))
     (Dhcp | Dns | Native, _) => None
@@ -128,12 +129,32 @@ fn interrupt(s : Sample, role : Int32, line : Bytes) -> Bool {
   guard (same_process(t.pid, t.start) catch { _ => false }) else {
     return false
   }
-  println("init: \{@utf8.decode_lossy(line)} pid=\{t.pid}")
-  guard send_signal(fd, if role == MANAGER { 15 } else { 9 }) == 0 else {
+  let pause = line == b"pause-dns"
+  if pause {
+    // A cold guest has no prior check. Let the controller probe the
+    // worker before suspending it, even if the client was ready first.
+    let until = @proc.now() + 5000000L
+    while @proc.text("/run/dns/lan.check", 1024) is None {
+      guard @proc.now() < until else { return false }
+      @proc.sleep_us(20000)
+    }
+  }
+  guard send_signal(
+      fd,
+      if pause {
+        19
+      } else if role == MANAGER {
+        15
+      } else {
+        9
+      },
+    ) ==
+    0 else {
     return false
   }
+  println("init: \{@utf8.decode_lossy(line)} pid=\{t.pid}")
   // Exit is insufficient. Require reaping, including the owner's adopted workers.
-  let end = @proc.now() + 4000000
+  let end = @proc.now() + (if pause { 30000000L } else { 4000000L })
   for r, child in s.tasks {
     if r != role && !(role == NETWORK && r >= DHCP) {
       continue
