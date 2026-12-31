@@ -50,8 +50,8 @@ fn listener_plan(
     guard subnet == Lan || reservations.is_empty() else {
       fail("unexpected radio reservations")
     }
-    return NativeDhcp({
-      subnet,
+    // Snapshot private reservations with the pool, before any await.
+    return NativeDhcp(subnet, {
       interface,
       address: intent.address,
       mask: intent.mask,

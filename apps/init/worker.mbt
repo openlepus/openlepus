@@ -39,8 +39,7 @@ pub fn Worker::new(launch : Launch) -> Worker {
 }
 
 ///|
-/// The direct fixtures have one immutable launch plan per slot. Only a live
-/// child can bridge a session gap. A failed replacement cannot buy more time.
+/// Only a live child can bridge a session gap. A failed replacement cannot buy more time.
 pub fn Worker::disconnect(self : Worker, now : Int64) -> Unit {
   if self.child is Running(_, _, _) &&
     (self.enabled == Some(true) || self.hold_until is Some(_)) {
@@ -79,6 +78,7 @@ pub fn Worker::select(
   generation : Int64,
   enabled : Bool,
   now : Int64,
+  matching~ : Bool = true,
 ) -> Bool {
   guard self.enabled is Some(_) &&
     self.launch.role is Some(_) &&
@@ -89,6 +89,7 @@ pub fn Worker::select(
   self.enabled = Some(enabled)
   if self.hold_until is Some(deadline) &&
     now < deadline &&
+    matching &&
     generation == 1L &&
     enabled {
     // Commit only when the entire batch has drained on a live channel.
@@ -119,12 +120,31 @@ pub fn Worker::reaped(self : Worker, pid : Int32, now : Int64) -> Unit {
 }
 
 ///|
+/// Keep the failed launch owned until waitpid, including the normal
+/// failure backoff. Retire would treat a failed handshake as a planned exit.
+pub fn Worker::failed_start(self : Worker) -> Unit {
+  if self.child is Running(pid, _, _) {
+    signal(pid, Kill)
+  }
+}
+
+///|
+pub fn Worker::running(self : Worker) -> Bool {
+  self.child is Running(_, _, _)
+}
+
+///|
 pub fn Worker::pid(self : Worker) -> Int32 {
   self.child.pid()
 }
 
 ///|
-pub fn Worker::poll(self : Worker, now : Int64, ready~ : Bool) -> Int32 {
+pub fn Worker::poll(
+  self : Worker,
+  now : Int64,
+  ready~ : Bool,
+  start~ : (Launch) -> Int32 = launch => launch.spawn(),
+) -> Int32 {
   if self.hold_until is Some(deadline) {
     if now >= deadline {
       self.child = self.child.stop(Retire, now)
@@ -145,6 +165,7 @@ pub fn Worker::poll(self : Worker, now : Int64, ready~ : Bool) -> Int32 {
         now,
         owner=false,
         worker=label,
+        start~,
       )
     }
   }

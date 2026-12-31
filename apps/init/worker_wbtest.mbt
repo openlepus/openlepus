@@ -51,7 +51,15 @@ async test "an exited worker retries only while its controller and generation re
     let pid = worker.pid()
     guard pid > 1 else { fail("worker missing") }
     check_child(pid, "20", restricted=true)
-    assert_eq(stop_test_child(pid), pid)
+    if i == 0 {
+      assert_eq(stop_test_child(pid), pid)
+    } else {
+      worker.failed_start()
+      assert_eq(worker.pid(), pid)
+      let status : FixedArray[Int32] = [0]
+      assert_eq(wait_for_child(pid, status, 0), pid)
+      assert_eq(exit_status(status[0]), 137)
+    }
     let now = 1L + i.to_int64() * 2100L
     worker.reaped(pid, now)
     assert_eq(worker.poll(now, ready=true), 2000 << i)
@@ -93,7 +101,7 @@ test "shutdown cancels a failed spawn and rejects any further generation" {
 async test "only a fresh first enable before expiry retains the same direct child" {
   for
     event in [
-      "match", "disable", "changed", "late", "expired", "shutdown", "death",
+      "match", "disable", "changed", "mismatch", "late", "expired", "shutdown", "death",
     ] {
     let original = host_worker()
     assert_true(original.select(1L, true, 0L))
@@ -131,6 +139,7 @@ async test "only a fresh first enable before expiry retains the same direct chil
         assert_eq(next.poll(10099L, ready=true), 1)
         assert_eq(next.poll(10100L, ready=true), 2000)
       }
+      "mismatch" => assert_true(next.select(1L, true, 600L, matching=false))
       "late" => assert_true(next.select(1L, true, 10100L))
       "changed" => assert_true(next.select(2L, true, 600L))
       "disable" => assert_true(next.select(1L, false, 600L))

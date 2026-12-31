@@ -36,14 +36,23 @@ fn config(
       last == "10.43.0.80" => radio
     _ => fail("invalid DHCP authority")
   }
+  (owner, dev, address_pool(address, mask, first, last))
+}
+
+///|
+fn address_pool(
+  address : String,
+  mask : String,
+  first : String,
+  last : String,
+) -> @dhcp.Pool raise {
   let server_id = ipv4(address)
-  let pool : @dhcp.Pool = {
+  {
     network: { server_id, mask: ipv4(mask), router: server_id, dns: server_id, },
     first: ipv4(first),
     last: ipv4(last),
     lease_seconds: 3600U,
   }
-  (owner, dev, pool)
 }
 
 ///|
@@ -56,6 +65,13 @@ fn reservations(data : String?) -> Array[@dhcp.Reservation] raise {
   let entries : Array[@model.AddressReservation] = @json.from_json(
     @json.parse(text, reject_duplicate_keys=true),
   )
+  fixed_addresses(entries)
+}
+
+///|
+fn fixed_addresses(
+  entries : Array[@model.AddressReservation],
+) -> Array[@dhcp.Reservation] raise {
   guard entries.length() <= @model.MAX_RESERVATIONS else {
     fail("too many DHCP reservations")
   }
@@ -94,11 +110,23 @@ async fn claim(path : String) -> @fs.File {
 /// leaves a committed lease. Neither case can produce two active owners.
 pub async fn run(args : Array[String]) -> Unit {
   @runtime.require_provider(Dhcp)
-  let (owner, dev, pool) = config(
-    args,
-    uplink=@env.get_env_var("OPENLEPUS_WAN"),
-    virt=@roles.installed_virt(),
-  )
+  let supervisor = @roles.supervised_dhcp()
+  let uplink = @env.get_env_var("OPENLEPUS_WAN")
+  let ((owner, dev, pool), fixed) = match supervisor {
+    Some(fd) => {
+      guard @roles.DhcpMessage::receive(fd) is Apply(1L, plan) &&
+        @ports.accepts_lan(plan.interface, uplink) else {
+        fail("missing supervisor binding")
+      }
+      let pool = address_pool(plan.address, plan.mask, plan.first, plan.last)
+      ((lan, plan.interface, pool), fixed_addresses(plan.reservations))
+    }
+    None =>
+      (
+        config(args, uplink~, virt=@roles.installed_virt()),
+        reservations(@env.get_env_var("OPENLEPUS_RESERVATIONS")),
+      )
+  }
   let counts = if owner.scope == Lan &&
     @env.get_env_var("OPENLEPUS_STATION") == Some("verify") &&
     @env.get_env_var("OPENLEPUS_DHCP_COUNTS") == Some("verify") {
@@ -106,7 +134,6 @@ pub async fn run(args : Array[String]) -> Unit {
   } else {
     None
   }
-  let fixed = reservations(@env.get_env_var("OPENLEPUS_RESERVATIONS"))
   guard owner.scope == Lan || fixed.is_empty() else {
     fail("unexpected radio reservations")
   }
@@ -136,7 +163,9 @@ pub async fn run(args : Array[String]) -> Unit {
   // until a verified snapshot replaces this sentinel.
   Recovery::Loading.publish(owner, "/run", start)
   @runtime.publish_pid(service + ".pid")
-  @stdio.stdout.write(b"1")
+  if supervisor is None {
+    @stdio.stdout.write(b"1")
+  }
   let storage = match mounted {
     Some((volume, _)) => volume.recover(pool, start, reservations=fixed)
     None => Recovery::Invalid
@@ -153,6 +182,11 @@ pub async fn run(args : Array[String]) -> Unit {
   }
   guard storage is Ready(engine) && mounted is Some((volume, _)) else {
     return suspended()
+  }
+  if supervisor is Some(fd) {
+    guard @roles.DhcpMessage::Observed(1L, @linux.process_id()).send(fd) else {
+      fail("DHCP supervisor disconnected")
+    }
   }
   async fn receive() -> Input {
     let input = @async.with_timeout_opt(1000, () => socket.recv(max_len=1473)) catch {

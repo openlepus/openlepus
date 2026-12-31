@@ -101,14 +101,24 @@ fn select_entry(
   // Do not even open the manifest for missing, unknown or disallowed roles.
   guard read() is Some(layout) &&
     (if provider {
-      layout is (Single | Board | Installed)
+      layout is (Single | NativeDhcp | Board | Installed)
     } else {
-      !(layout is (Board | Installed))
+      !(layout is (NativeDhcp | Board | Installed))
     }) else {
     return None
   }
   guard read_boot_context(Some(layout), get) is Some(_) else { return None }
-  if worker {
+  if layout == NativeDhcp &&
+    (
+      profile != Some("native") ||
+      get("OPENLEPUS_LAN") != Some("eth0") ||
+      get("OPENLEPUS_WAN") != Some("eth1")
+    ) {
+    return None
+  }
+  if layout == NativeDhcp && role == Dhcp {
+    guard args.length() == 2 else { return None }
+  } else if worker {
     guard wired_worker(role, profile, args, get, virt=layout == Installed) else {
       return None
     }
@@ -134,6 +144,7 @@ fn parent_matches(
   let network = layout.spec(Network)
   match entry {
     Service({ role: Network | Manager, .. }) => parent == 1
+    Service({ role: Dhcp, .. }) if layout == NativeDhcp => parent == 1
     Service({ role: Dhcp | Dns | Ntp, .. }) if layout.direct_workers() =>
       parent == 1
     Service({ role: Dhcp | Dns | Ntp, .. }) =>
@@ -157,7 +168,8 @@ fn admit(layout : Layout, entry : Entry, provider~ : Bool) -> Bool {
       let owner = match spec.role {
         Network | Manager => "/init"
         Dhcp | Dns | Ntp =>
-          if layout.direct_workers() {
+          if layout.direct_workers() ||
+            (layout == NativeDhcp && spec.role == Dhcp) {
             "/init"
           } else {
             network.executable
@@ -187,12 +199,17 @@ fn admit(layout : Layout, entry : Entry, provider~ : Bool) -> Bool {
       if spec.role == Network && layout.direct_workers() && !claim_sender() {
         return false
       }
+      if layout == NativeDhcp && spec.role is (Network | Dhcp) {
+        guard claim_sender() else { return false }
+        dhcp_channel.val = publisher.val
+      }
       let lock = c_string("/run/lepus-" + spec.role.argument() + ".lock")
       guard acquire(lock) >= 0 else { return false }
       // The descriptor is deliberately held until this process exits.
       // It is close-on-exec, including for all child services.
       match spec.role {
         Network | Manager => parent_pid() == 1
+        Dhcp if layout == NativeDhcp => parent == 1 && follow_parent(parent)
         Dhcp | Dns | Ntp if provider => follow_controller(parent)
         Dhcp | Dns => restrict_worker(spec.uid, spec.gid, parent)
         Ntp => false

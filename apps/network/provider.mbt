@@ -40,7 +40,9 @@ async fn DnsChannel::stop(self : DnsChannel) -> Unit {
 
 ///|
 async fn Listeners::retire(self : Listeners, role : @service.Role) -> Unit {
-  if role == Dns && self.channel is Some(channel) {
+  if role == Dhcp && self.subnet == Lan && @roles.supervised_dhcp() is Some(fd) {
+    self.select_dhcp(fd, None)
+  } else if role == Dns && self.channel is Some(channel) {
     self.channel = None
     channel.stop()
   } else {
@@ -58,6 +60,11 @@ async fn Listeners::start_provider(
   binding : ListenerPlan,
 ) -> Unit {
   guard self.group is Some(group) else { fail("invalid foreground worker") }
+  if daemon is Dhcpd(Lan) &&
+    binding is NativeDhcp(Lan, pool) &&
+    @roles.supervised_dhcp() is Some(fd) {
+    return self.select_dhcp(fd, Some(pool))
+  }
   let args = binding.arguments(daemon)
   let extra_env = binding.environment()
   let dns = daemon is Dnsd(_)
@@ -171,19 +178,6 @@ async fn Listeners::reload_channel(
 }
 
 ///|
-/// Snapshot the reservation list with the pool. A change to either affects
-/// allocation even when the worker's public command line stays identical.
-priv struct DhcpBinding {
-  subnet : @service.Subnet
-  interface : String
-  address : String
-  mask : String
-  first : String
-  last : String
-  reservations : Array[@model.AddressReservation]
-}
-
-///|
 priv struct DnsBinding {
   subnet : @service.Subnet
   interface : String
@@ -195,7 +189,7 @@ priv struct DnsBinding {
 
 ///|
 priv enum ListenerPlan {
-  NativeDhcp(DhcpBinding)
+  NativeDhcp(@service.Subnet, @roles.DhcpPlan)
   NativeDns(DnsBinding)
   Reference(Array[String])
 }
@@ -207,7 +201,7 @@ fn ListenerPlan::arguments(
   worker : Daemon,
 ) -> Array[String] raise {
   match (self, worker) {
-    (NativeDhcp(pool), Dhcpd(subnet)) if pool.subnet == subnet =>
+    (NativeDhcp(scope, pool), Dhcpd(subnet)) if scope == subnet =>
       [
         "--pid-file=" + worker.pidfile(),
         pool.interface,
@@ -243,7 +237,7 @@ fn ListenerPlan::arguments(
 ///|
 fn ListenerPlan::environment(self : ListenerPlan) -> Map[String, String] raise {
   match self {
-    NativeDhcp(pool) =>
+    NativeDhcp(_, pool) =>
       // An empty list is explicit. Missing data must never open the pool.
       Map::from_array([
         ("OPENLEPUS_LAN", pool.interface),
@@ -251,5 +245,39 @@ fn ListenerPlan::environment(self : ListenerPlan) -> Map[String, String] raise {
       ])
     NativeDns(dns) => Map::from_array([("OPENLEPUS_LAN", dns.interface)])
     Reference(_) => fail("expected native listener")
+  }
+}
+
+///|
+/// The listener transaction owns the deadline. A cancelled transaction can
+/// leave a reply queued, so accept only this session's current generation.
+async fn Listeners::select_dhcp(
+  self : Listeners,
+  fd : Int32,
+  plan : @roles.DhcpPlan?,
+) -> Unit {
+  self.dhcp_generation += 1L
+  let generation = self.dhcp_generation
+  let request : @roles.DhcpMessage = match plan {
+    Some(pool) => Apply(generation, pool)
+    None => Disable(generation)
+  }
+  guard request.send(fd) else { fail("DHCP supervisor busy") }
+  for ;; {
+    match @roles.DhcpMessage::receive(fd) {
+      Idle => @async.sleep(10)
+      Observed(g, _) if g < generation => continue
+      Observed(g, pid) if g == generation => {
+        if plan is Some(_) {
+          guard pid > 1 && Daemon::Dhcpd(Lan).pid() == Some(pid) else {
+            fail("unexpected DHCP worker")
+          }
+        } else if pid != 0 {
+          fail("DHCP worker still active")
+        }
+        return
+      }
+      _ => fail("invalid DHCP supervisor reply")
+    }
   }
 }

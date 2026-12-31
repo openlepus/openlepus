@@ -1,0 +1,154 @@
+///|
+let dhcp_channel : Ref[Int32?] = Ref(None)
+
+///|
+/// Set only for an admitted controller or DHCP worker with a private PID 1 peer.
+pub fn supervised_dhcp() -> Int32? {
+  dhcp_channel.val
+}
+
+///|
+/// The native pilot admits one wired subnet on the virt guest. Only numeric
+/// addresses and a complete bounded reservation list cross the PID 1 socket.
+#derive(Eq, Debug)
+pub(all) struct DhcpPlan {
+  interface : String
+  address : String
+  mask : String
+  first : String
+  last : String
+  reservations : Array[@model.AddressReservation]
+}
+
+///|
+#derive(Eq, Debug)
+pub(all) enum DhcpMessage {
+  Apply(Int64, DhcpPlan)
+  Disable(Int64)
+  Observed(Int64, Int32)
+  Idle
+  Closed
+}
+
+///|
+fn ip_word(text : String) -> Int64? {
+  guard @model.ipv4_bytes(text) is Some(bytes) else { return None }
+  let mut value = 0L
+  for b in bytes {
+    value = (value << 8) | b.to_int().to_int64()
+  }
+  Some(value)
+}
+
+///|
+fn dotted(value : Int64) -> String {
+  [24, 16, 8, 0].map(shift => ((value >> shift) & 255L).to_string()).join(".")
+}
+
+///|
+fn mac_text(value : Int64) -> String {
+  [40, 32, 24, 16, 8, 0]
+  .map(shift => {
+    let part = ((value >> shift) & 255L).to_string(radix=16)
+    if part.length() == 1 {
+      "0" + part
+    } else {
+      part
+    }
+  })
+  .join(":")
+}
+
+///|
+/// Word 0 identifies the operation. Word 1 belongs to this socket only.
+/// A disable has no pool. An apply always has a count, including zero.
+pub fn DhcpMessage::send(self : DhcpMessage, fd : Int32) -> Bool {
+  match self {
+    Disable(g) => g > 0L && send_frame(fd, [1L, g])
+    Observed(g, pid) =>
+      g > 0L && (pid == 0 || pid > 1) && send_frame(fd, [2L, g, pid.to_int64()])
+    Apply(g, plan) => {
+      let n = plan.reservations.length()
+      guard g > 0L && n <= @model.MAX_RESERVATIONS && plan.interface == "eth0" else {
+        return false
+      }
+      let words = FixedArray::make(8 + 2 * n, 0L)
+      words[0] = 3L
+      words[1] = g
+      words[2] = 1L // eth0, the only allowed LAN
+      words[3] = n.to_int64()
+      for i, ip in [plan.address, plan.mask, plan.first, plan.last] {
+        guard ip_word(ip) is Some(word) else { return false }
+        words[4 + i] = word
+      }
+      for i, entry in plan.reservations {
+        guard @model.mac_address(entry.mac) is Some(mac) &&
+          ip_word(entry.address) is Some(ip) else {
+          return false
+        }
+        words[8 + 2 * i] = @string.parse_int64(
+          mac.replace_all(old=":", new=""),
+          radix=16,
+        ) catch {
+          _ => return false
+        }
+        words[9 + 2 * i] = ip
+      }
+      send_frame(fd, words)
+    }
+    Idle | Closed => false
+  }
+}
+
+///|
+pub fn DhcpMessage::receive(fd : Int32) -> DhcpMessage {
+  let words = FixedArray::make(8 + 2 * @model.MAX_RESERVATIONS, 0L)
+  let size = receive_packet(
+    fd,
+    words,
+    words.length().to_uint64() * 8UL,
+    MSG_DONTWAIT | MSG_TRUNC,
+  )
+  if size < 0L && receive_idle() {
+    return Idle
+  }
+  let g = words[1]
+  guard g > 0L else { return Closed }
+  match (words[0], size) {
+    (1L, 16L) => Disable(g)
+    (2L, 24L) if words[2] is (0L | 2L..<=2147483647L) =>
+      Observed(g, words[2].to_int())
+    (3L, _) => {
+      guard words[2] == 1L &&
+        words[3] >= 0L &&
+        words[3] <= @model.MAX_RESERVATIONS.to_int64() &&
+        size == 64L + 16L * words[3] else {
+        return Closed
+      }
+      for i in 4..<8 {
+        guard words[i] is (0L..<=4294967295L) else { return Closed }
+      }
+      let reservations = []
+      for i in 0..<words[3].to_int() {
+        let mac = words[8 + 2 * i]
+        let ip = words[9 + 2 * i]
+        guard mac is (0L..<=281474976710655L) && ip is (0L..<=4294967295L) else {
+          return Closed
+        }
+        reservations.push(@model.AddressReservation::{
+          mac: mac_text(mac),
+          address: dotted(ip),
+        })
+      }
+      Apply(g, {
+        interface: "eth0",
+        address: dotted(words[4]),
+        mask: dotted(words[5]),
+        first: dotted(words[6]),
+        last: dotted(words[7]),
+        reservations,
+      })
+    }
+    _ => Closed
+  }
+}

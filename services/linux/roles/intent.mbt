@@ -127,10 +127,15 @@ struct Inbox {
 }
 
 ///|
-pub fn Inbox::open() -> Inbox? {
+pub fn Inbox::channel() -> Inbox? {
   let pair : FixedArray[Int32] = [-1, -1]
   guard packet_pair(pair) else { return None }
-  let inbox : Inbox = { reader: pair[0], writer: pair[1], }
+  Some({ reader: pair[0], writer: pair[1], })
+}
+
+///|
+pub fn Inbox::open() -> Inbox? {
+  guard Inbox::channel() is Some(inbox) else { return None }
   // Only the controller inherits a writer. Disable the reverse path before spawn.
   guard shutdown(inbox.reader, SHUT_WR) == 0 &&
     shutdown(inbox.writer, SHUT_RD) == 0 else {
