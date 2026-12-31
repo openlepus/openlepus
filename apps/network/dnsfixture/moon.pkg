@@ -1,4 +1,5 @@
 import {
+  "openlepus/network/internal/monotonic",
   "moonbitlang/core/async/os_error",
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/async/socket",

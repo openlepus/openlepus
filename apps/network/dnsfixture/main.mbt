@@ -10,6 +10,21 @@ fn loopback(port : StringView) -> @socket.Addr raise {
 }
 
 ///|
+/// Only the host fixture can stop its event loop. Both faults end without
+/// requiring the blocked loop to read a second command.
+extern "C" fn usleep(us : UInt32) -> Int32 = "usleep"
+
+///|
+fn stall_loop(busy : Bool) -> Unit raise {
+  let end = @monotonic.now_ms() + 1500L
+  while @monotonic.now_ms() < end {
+    if !busy {
+      ignore(usleep(50000U))
+    }
+  }
+}
+
+///|
 const EADDRINUSE = 98
 
 ///|
@@ -32,6 +47,15 @@ async fn main {
       let port = server.local_addr().port
       @stdio.stdout.write(@utf8.encode("ready \{port}\n"))
       while @stdio.stdin.text.read_line() is Some(line) {
+        if line is ("spin" | "block") {
+          @stdio.stdout.write(b"stalling\n")
+          stall_loop(line == "spin")
+          continue
+        }
+        if line == "ping" {
+          @stdio.stdout.write(b"pong\n")
+          continue
+        }
         guard line.has_prefix("resolver ") else {
           fail("expected resolver port")
         }
