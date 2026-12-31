@@ -28,7 +28,7 @@ fn Wired::wired_checks(self : Wired) -> Checks[@model.Settings] {
       (
         Forwarding,
         @control.Reconciler(
-          observe=_ => forwarding_status(),
+          observe=s => self.forwarding_status(s),
           repair=s => self.enable_forwarding(s),
           interval_ms=10000,
         ),
@@ -68,7 +68,16 @@ fn wireless_checks(services : Listeners?) -> Checks[@model.WirelessSettings] {
       AccessPoint,
       @control.Reconciler(
         observe=radio_condition,
-        repair=s => apply_radio(services, s),
+        repair=s => {
+          // Restore bridge isolation without disconnecting a healthy station.
+          if services is None &&
+            s.enabled &&
+            !@netlink.Policy::Station.installed() {
+            @netlink.Policy::Station.install()
+          } else {
+            apply_radio(services, s)
+          }
+        },
         timeout_ms=RADIO_APPLY_MS,
       ),
     ),

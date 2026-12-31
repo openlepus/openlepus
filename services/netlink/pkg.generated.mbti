@@ -3,6 +3,7 @@ package "openlepus/services/netlink"
 
 import {
   "Magic486/moonnetlink/route",
+  "moonbitlang/core/debug",
   "openlepus/model",
   "openlepus/services/linux/ports",
 }
@@ -35,6 +36,41 @@ pub async fn set_gateway(String, String) -> Unit
 // Errors
 
 // Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum Decision {
+  Accept
+  Drop
+  Reject
+  Masquerade
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum PacketMatch {
+  Ingress(String)
+  Egress(String)
+  IPv4
+  Source(@model.IPv4Interface)
+  Destination(String)
+  EstablishedOrRelated
+  Icmp
+  Tcp(Int32)
+  Udp(Int32)
+  UdpSource(Int32)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct PacketRule {
+  matches : Array[PacketMatch]
+  decision : Decision
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Policy {
+  Router(input~ : Array[PacketRule], forward~ : Array[PacketRule], nat~ : Array[PacketRule])
+  Station
+}
+pub async fn Policy::install(Self) -> Unit
+pub async fn Policy::installed(Self) -> Bool
 
 // Type aliases
 

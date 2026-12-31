@@ -36,7 +36,7 @@ priv struct Wired {
 priv struct LabServices {
   wireless_subnet : @model.IPv4Interface?
   dns_records : () -> Array[String]
-  radio_rules : (String) -> RadioRules raise
+  radio_rules : (String) -> RadioRules
 }
 
 ///|

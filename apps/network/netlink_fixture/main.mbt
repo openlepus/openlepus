@@ -7,8 +7,8 @@ async fn main {
     .any(token => token == "OPENLEPUS_NETLINK_FIXTURE=1") else {
     fail("dedicated netlink guest required")
   }
-  // This initramfs has no nft CLI and starts with no IPv4 tables.
   assert_false(@netlink.ipv4_table_present("router"))
+  check_policy()
   let links = @netlink.dump(@route.Links, 1U)
   let matches = links.filter_map(event => {
     match event {
@@ -197,4 +197,71 @@ async fn main {
     fail("link state or isolation mismatch")
   }
   println("NETLINK MUTATION: PASS")
+}
+
+///|
+/// This isolated guest has no nft binary. A table can keep its name while
+/// its rules drift. A failed replacement must leave both tables intact.
+async fn check_policy() -> Unit {
+  let router : @netlink.Policy = Router(
+    input=[
+      { matches: [Ingress("lo")], decision: Accept, },
+      { matches: [EstablishedOrRelated], decision: Accept, },
+      { matches: [Ingress("eth0"), UdpSource(67), Udp(68)], decision: Accept, },
+      {
+        matches: [Ingress("eth0"), Destination("10.42.0.1"), Tcp(443)],
+        decision: Accept,
+      },
+      { matches: [Ingress("eth0"), Icmp], decision: Accept, },
+    ],
+    forward=[
+      { matches: [Ingress("eth0"), Tcp(80)], decision: Reject, },
+      {
+        matches: [
+          Ingress("eth0"),
+          Egress("eth1"),
+          Source({ address: "10.42.0.1", prefix: 24, }),
+        ],
+        decision: Accept,
+      },
+    ],
+    nat=[
+      {
+        matches: [Egress("eth1"), Source({ address: "10.42.0.1", prefix: 24, })],
+        decision: Masquerade,
+      },
+    ],
+  )
+  let bridge : @netlink.Policy = Station
+  assert_false(router.installed())
+  router.install()
+  bridge.install()
+  assert_true(router.installed())
+  // The chain names, defaults, hooks and rule counts are unchanged.
+  guard router is Router(input~, forward~, nat~) else { fail("missing router") }
+  let changed : @netlink.Policy = Router(
+    input~,
+    forward=[forward[1], forward[0]],
+    nat~,
+  )
+  assert_false(changed.installed())
+  changed.install()
+  assert_false(router.installed())
+  router.install()
+  // NAT is invalid in the input filter chain. The kernel has already
+  // received the destroy and create operations when it rejects this rule.
+  let invalid : @netlink.Policy = Router(
+    input=[{ matches: [Ingress("eth0")], decision: Masquerade, }],
+    forward=[],
+    nat=[],
+  )
+  let rejected = try {
+    invalid.install()
+    false
+  } catch {
+    _ => true
+  }
+  assert_true(rejected)
+  assert_true(router.installed())
+  assert_true(bridge.installed())
 }

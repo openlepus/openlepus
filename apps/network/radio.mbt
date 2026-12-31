@@ -38,24 +38,7 @@ async fn prepare_radios(services : Listeners?) -> Unit {
   if !@fs.exists("/etc/resolv.conf") {
     @fs.write_text("/etc/resolv.conf", "")
   }
-  guard services is Some(services) else {
-    // The IPv4 input chain sees the bridge, not the incoming port. Block
-    // wireless management on the bridge before hostapd attaches wlan0.
-    let policy =
-      #|destroy table bridge station
-      #|table bridge station {
-      #| chain input {
-      #|  type filter hook input priority 0; policy accept;
-      #|  iifname "wlan0" ether type ip tcp dport 443 drop
-      #| }
-      #|}
-    @fs.write_text("/run/wifi/bridge.nft", policy + "\n")
-    @process.run("/sbin/nft", ["-f", "/run/wifi/bridge.nft"], accepted_exit_code=c => {
-      c == 0
-    })
-    |> ignore
-    return
-  }
+  guard services is Some(services) else { return }
   services.stop()
   peer_ip(["addr", "flush", "dev", "wlan0"])
   address("wlan0", lab_wireless.cidr())

@@ -16,6 +16,9 @@ async fn radio_condition(s : @model.WirelessSettings) -> @model.Condition {
   if !s.enabled {
     return Drifted
   }
+  if shared_lan() && !@netlink.Policy::Station.installed() {
+    return Drifted
+  }
   match ap_readiness(ap_command("status")) {
     Ready => Ready
     Unready => Drifted
@@ -36,6 +39,9 @@ async fn apply_radio(
   }
   stop_radio()
   if settings.enabled {
+    if services is None && !@netlink.Policy::Station.installed() {
+      @netlink.Policy::Station.install()
+    }
     start_ap(settings.ssid, settings.password)
     // hostapd has brought wlan0 up and reported ENABLED. Only now can
     // a local transaction verify the listener before the station joins.

@@ -49,9 +49,18 @@ test "the leased DNS adapter and renewal rule exist only in dynamic mode" {
   assert_false(
     wired.lan_dns_args(fixed).contains("--servers-file=" + WAN_SERVERS),
   )
-  let rule = "iifname \"eth1\" udp sport 67 udp dport 68 accept"
-  assert_true(wired.rules(leased).contains(rule))
-  assert_false(wired.rules(fixed).contains(rule))
+  for settings in [leased, fixed] {
+    guard wired.rules(settings) is Router(input~, ..) else {
+      fail("missing router policy")
+    }
+    assert_eq(
+      input.contains({
+        matches: [Ingress("eth1"), UdpSource(67), Udp(68)],
+        decision: Accept,
+      }),
+      settings.wan_mode == Dhcp,
+    )
+  }
 }
 
 ///|
