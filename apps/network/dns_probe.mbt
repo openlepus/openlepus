@@ -94,6 +94,18 @@ fn DnsWatch::miss(
 }
 
 ///|
+/// A late observer cannot corroborate a stopped worker. Clock failures
+/// propagate to the listener owner as unknown evidence.
+fn dns_timeout_sample(start_ms : Int64, now_ms : Int64) -> Int64? {
+  let elapsed = now_ms - start_ms
+  if elapsed >= 500L && elapsed <= 1000L {
+    Some(now_ms)
+  } else {
+    None
+  }
+}
+
+///|
 async fn Listeners::dns_status(
   self : Listeners,
   address : String,
@@ -110,7 +122,7 @@ async fn Listeners::dns_status(
   }
   let before = daemon.pid()
   let target = @socket.Addr(@socket.IpAddr(address[:]), 53)
-  let start = @linux.Clock::Monotonic.milliseconds()
+  let start = @monotonic.now_ms()
   let result = @async.with_timeout_opt(500, () => {
     query_dns(target, daemon.dns_marker())
   })
@@ -127,9 +139,7 @@ async fn Listeners::dns_status(
     } else if result is None && !(watch is Starting) {
       let pid = channel.process.pid
       let stat = @fs.read_text("/proc/\{pid}/stat")
-      let now = @linux.Clock::Monotonic.milliseconds()
-      if now - start >= 500L &&
-        now - start <= 1000L &&
+      if dns_timeout_sample(start, @monotonic.now_ms()) is Some(now) &&
         stopped_since(stat, pid) is Some(started) &&
         channel.generation == generation &&
         self.current(channel) &&
