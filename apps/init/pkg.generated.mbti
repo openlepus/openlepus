@@ -31,12 +31,14 @@ pub(all) struct Watch {
 type Worker
 pub fn Worker::disconnect(Self, Int64) -> Unit
 pub fn Worker::draining(Self) -> Bool
+pub fn Worker::failed_start(Self) -> Unit
 pub fn Worker::new(Launch) -> Self
 pub fn Worker::pid(Self) -> Int32
-pub fn Worker::poll(Self, Int64, ready~ : Bool) -> Int32
+pub fn Worker::poll(Self, Int64, ready~ : Bool, start? : (Launch) -> Int32) -> Int32
 pub fn Worker::reaped(Self, Int32, Int64) -> Unit
 pub fn Worker::retire(Self, Int64) -> Unit
-pub fn Worker::select(Self, Int64, Bool, Int64) -> Bool
+pub fn Worker::running(Self) -> Bool
+pub fn Worker::select(Self, Int64, Bool, Int64, matching? : Bool) -> Bool
 pub fn Worker::successor(Self) -> Self
 
 pub(all) struct Workers {

@@ -5,7 +5,7 @@ priv struct Census {
 }
 
 ///|
-async fn census(vm : @lab.Console) -> Census {
+async fn census(vm : @lab.Console, supervised~ : Bool = false) -> Census {
   let profile = @lab.profile()
   let names = ["init", "network", "manager", "https", "ntp"]
   if profile != "dns" {
@@ -39,7 +39,14 @@ async fn census(vm : @lab.Console) -> Census {
         if !line.has_prefix("MC1 snapshot ") {
           continue
         }
-        assert_eq(fields["layout"], "single")
+        assert_eq(
+          fields["layout"],
+          if supervised {
+            "single-dhcp"
+          } else {
+            "single"
+          },
+        )
         assert_eq(children.length(), names.length())
         assert_eq(children["init"]["pid"], "1")
         if profile == "native" {
@@ -65,6 +72,7 @@ async fn census(vm : @lab.Console) -> Census {
           let parent = match name {
             "init" => "0"
             "network" | "manager" => "1"
+            "dhcp" if supervised => "1"
             _ => children["network"]["pid"]
           }
           assert_eq(child["ppid"], parent)
@@ -125,7 +133,10 @@ async fn Census::interrupt(
 ///|
 /// Keep the observer outside the service archive and add the disposable
 /// identity only to the final private root.
-async fn provider_args(dir : String) -> Array[String] {
+async fn provider_args(
+  dir : String,
+  supervised~ : Bool = false,
+) -> Array[String] {
   let profile = @lab.profile()
   assert_true(profile is ("dhcp" | "dns" | "native"))
   let lines = []
@@ -142,7 +153,14 @@ async fn provider_args(dir : String) -> Array[String] {
   for name in ["/network", "/router", "/sbin/init"] {
     assert_true(removed.contains(name))
   }
-  @fs.write_text(dir + "/layout", "single\n")
+  @fs.write_text(
+    dir + "/layout",
+    if supervised {
+      "single-dhcp\n"
+    } else {
+      "single\n"
+    },
+  )
   let build = @lab.artifact("aarch64")
   lines.append([
     "file /etc/lepus-layout " + dir + "/layout 0444 0 0",
@@ -171,6 +189,7 @@ async fn provider_args(dir : String) -> Array[String] {
     @shared.open_archive(@fs.read_binary(image)),
     @lab.load("aarch64/layouts/init"),
     @lab.load("aarch64/lepus-maintenance"),
+    supervised~,
   )
   let observer = archive("observer", [
     "file /observer " + build + "/layouts/observer 0755 0 0",
@@ -468,5 +487,57 @@ async test "HTTPS recovers without replacing LAN workers" {
     before.compare(after, replaced="https")
     ignore(@lab.check_https(dir, port, ca, true))
     after.compare(census(vm))
+  })
+}
+
+///|
+async test "PID 1 retains native DHCP across Network replacement" {
+  if @lab.profile() != "native" {
+    return
+  }
+  @lab.isolated(timeout=60000, (group, dir) => {
+    let args = provider_args(dir, supervised=true)
+    let listener = @socket.TcpServer(@socket.Addr::parse("127.0.0.1:0"))
+    defer listener.close()
+    @lab.link(
+      args,
+      "lan",
+      "12:01",
+      "server=off,addr.type=inet,addr.host=127.0.0.1,addr.port=" +
+      listener.local_addr().port.to_string(),
+    )
+    let vm = @lab.console(group, args)
+    defer @async.protect_from_cancel(() => vm.machine.stop())
+    ignore(vm.until("^routing ready wan=eth1 lan=eth0$"))
+    let socket = listener.accept()
+    defer socket.close()
+    let link = @network.Link::new(
+      socket,
+      b"\x52\x54\x00\x00\x12\x01",
+      timeout=1000,
+    )
+    let ip = link.bind(10, "desk")
+    link.lookup(10, ip, "desk", Some(ip))
+    let before = census(vm, supervised=true)
+    let owner = before.children["network"]["pid"]
+    vm.send("kill-owner")
+    ignore(vm.until("^MC1 reaped role=network pid=" + owner + "$"))
+    // Require a unicast renewal inside the controller restart gap.
+    assert_eq(link.request(10, "desk", 3, Some(ip), unicast=true), ip)
+    ignore(vm.until("^retained static forwarding$"))
+    ignore(vm.until("^routing ready wan=eth1 lan=eth0$"))
+    let after = census(vm, supervised=true)
+    assert_not_eq(after.children["network"]["pid"], owner)
+    for role in ["init", "manager", "dhcp"] {
+      for key in ["pid", "start", "inode"] {
+        assert_eq(before.children[role][key], after.children[role][key])
+      }
+    }
+    assert_eq(link.request(10, "desk", 3, Some(ip), unicast=true), ip)
+    link.lookup(10, ip, "desk", Some(ip))
+    after.interrupt(vm, "dhcp")
+    after.compare(census(vm, supervised=true), replaced="dhcp")
+    link.lookup(10, ip, "desk", Some(ip))
+    assert_eq(link.request(10, "desk", 3, Some(ip), unicast=true), ip)
   })
 }

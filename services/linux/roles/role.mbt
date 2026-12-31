@@ -42,6 +42,7 @@ pub(all) enum Layout {
   SeparateInit
   FamilyInit
   SingleInit
+  NativeDhcp
   Board
   Installed
 }
@@ -123,7 +124,7 @@ pub fn Layout::spec(self : Layout, role : Role) -> Spec {
     (Separate | SeparateInit, _) => "/sbin/lepus-" + role.argument()
     (Family | FamilyInit, Manager) => "/sbin/lepus-system"
     (Family | FamilyInit, Network | Dhcp | Dns | Ntp) => "/sbin/lepus-net"
-    (Single | SingleInit, _) => "/sbin/lepus"
+    (Single | SingleInit | NativeDhcp, _) => "/sbin/lepus"
     (Board | Installed, _) => "/sbin/" + role.argument()
   }
   // The manager and controller need the existing root-only inboxes.
@@ -150,6 +151,8 @@ fn parse_layout(content : BytesView) -> Layout? {
     Some(FamilyInit)
   } else if content == b"single-init\n"[:] {
     Some(SingleInit)
+  } else if content == b"single-dhcp\n"[:] {
+    Some(NativeDhcp)
   } else if content == b"board\n"[:] {
     Some(Board)
   } else if content == b"installed\n"[:] {

@@ -78,3 +78,38 @@ test "controller EOF, reaping and shutdown invalidate even an unread enable" {
     assert_eq(session.dns.poll(10000L, ready=true), -1)
   }
 }
+
+///|
+test "a queued native disable wins before any launch or acknowledgement" {
+  guard @profile.Inbox::channel() is Some(channel) else {
+    fail("socketpair failed")
+  }
+  defer channel.close()
+  let slot = NativeSlot::new()
+  slot.controller = Some(channel)
+  let binding : @profile.DhcpPlan = {
+    interface: "eth0",
+    address: "10.42.0.1",
+    mask: "255.255.255.0",
+    first: "10.42.0.20",
+    last: "10.42.0.150",
+    reservations: [],
+  }
+  for i in 1..<=16 {
+    assert_true(
+      @profile.DhcpMessage::Apply(i.to_int64(), binding).send(channel.sender()),
+    )
+  }
+  assert_true(@profile.DhcpMessage::Disable(17L).send(channel.sender()))
+  assert_true(@profile.DhcpMessage::Apply(16L, binding).send(channel.sender()))
+  assert_eq(slot.poll(0L).timeout, 0)
+  assert_eq(slot.worker.pid(), 0)
+  assert_eq(@profile.DhcpMessage::receive(channel.sender()), Idle)
+  assert_eq(slot.poll(1L).timeout, -1)
+  assert_eq(@profile.DhcpMessage::receive(channel.sender()), Observed(17L, 0))
+  assert_eq(slot.worker.pid(), 0)
+  assert_true(@profile.DhcpMessage::Apply(18L, binding).send(channel.sender()))
+  channel.seal()
+  assert_eq(slot.poll(2L).fd, -1)
+  assert_eq(slot.worker.pid(), 0)
+}

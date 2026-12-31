@@ -202,6 +202,12 @@ async fn Daemon::matches(self : Daemon, pid : String) -> Bool {
     return false
   }
   let matches = match self {
+    Dhcpd(Lan) if @roles.supervised_dhcp() is Some(_) =>
+      @fs.realpath(proc + "/exe") == "/sbin/lepus" &&
+      @fs.read_text(proc + "/cmdline") == "/sbin/lepus\u0000dhcpd\u0000" &&
+      @fs.read_text(proc + "/status")
+      .split("\n")
+      .any(line => line == "PPid:\t1")
     Dhcpd(_) | Dnsd(_) =>
       self.native_command(
         @fs.realpath(proc + "/exe"),

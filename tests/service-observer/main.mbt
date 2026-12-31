@@ -19,7 +19,7 @@ fn profile(layout : Bytes, services : String?) -> Profile? {
     ) => Some(Direct)
     (b"single", Some("dhcp")) => Some(Dhcp)
     (b"single", Some("dns")) => Some(Dns)
-    (b"single", Some("native")) => Some(Native)
+    (b"single" | b"single-dhcp", Some("native")) => Some(Native)
     _ => None
   }
 }
@@ -180,7 +180,8 @@ fn Layout::interrupt(
   // Exit is insufficient. Require reaping, including the owner's adopted workers.
   let end = @proc.now() + (if pause { 30000000L } else { 4000000L })
   for r, child in s.tasks {
-    let retained = self.profile == Direct && r is (DHCP | DNS)
+    let retained = (self.profile == Direct && r is (DHCP | DNS)) ||
+      (self.name == "single-dhcp" && r == DHCP)
     if r != role && !(role == NETWORK && r >= DHCP && !retained) {
       continue
     }

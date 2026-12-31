@@ -6,6 +6,7 @@ test "the trusted manifest is one exact, newline-terminated layout" {
   assert_eq(parse_layout(b"separate-init\n"), Some(SeparateInit))
   assert_eq(parse_layout(b"family-init\n"), Some(FamilyInit))
   assert_eq(parse_layout(b"single-init\n"), Some(SingleInit))
+  assert_eq(parse_layout(b"single-dhcp\n"), Some(NativeDhcp))
   assert_eq(parse_layout(b"board\n"), Some(Board))
   assert_eq(parse_layout(b"installed\n"), Some(Installed))
   for
@@ -700,4 +701,46 @@ test "executable identity requires the exact root-owned path and protected mode"
   for mode in [0o775U, 0o757U] {
     assert_false(trusted_image(path, b"/init", 0U, mode))
   }
+}
+
+///|
+test "only the native DHCP pilot admits a no-argument provider under init" {
+  let env = router_env()
+  env["OPENLEPUS_SERVICES"] = "native"
+  env["OPENLEPUS_LAN"] = "eth0"
+  let raw = ["/sbin/lepus", "dhcpd"]
+  fn select(layout : Layout, args : Array[String]) -> (Layout, Entry)? {
+    select_entry(
+      [Dhcp],
+      args,
+      k => env.get(k),
+      () => Some(layout),
+      provider=true,
+    )
+  }
+  guard select(NativeDhcp, raw) is Some((NativeDhcp, entry)) else {
+    fail("expected supervised DHCP")
+  }
+  assert_true(parent_matches(NativeDhcp, entry, 1, ""))
+  assert_false(
+    parent_matches(NativeDhcp, entry, 42, "/sbin/lepus\u0000network\u0000"),
+  )
+  for layout in [Single, SingleInit, Board, Installed] {
+    assert_eq(select(layout, raw), None)
+  }
+  assert_eq(
+    select(
+      NativeDhcp,
+      [
+        ..raw, "--pid-file=/run/dhcp.pid", "eth0", "10.42.0.1", "255.255.255.0",
+        "10.42.0.20", "10.42.0.150",
+      ],
+    ),
+    None,
+  )
+  env["OPENLEPUS_LAN"] = "eth1"
+  assert_eq(select(NativeDhcp, raw), None)
+  env["OPENLEPUS_LAN"] = "eth0"
+  env["OPENLEPUS_SERVICES"] = "dhcp"
+  assert_eq(select(NativeDhcp, raw), None)
 }

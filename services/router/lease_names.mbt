@@ -79,11 +79,21 @@ fn LeaseSource::matches_worker(
   command : String,
   settings : @model.Settings,
   uplink~ : String? = worker_uplink(),
+  recovered~ : RecoveredPool? = None,
 ) -> Bool {
   let args = command.split("\u0000").to_array()
   guard args is [.., ""] else { return false }
   let mask = settings.port(Lan).netmask() catch { _ => return false }
   if self.native {
+    if recovered is Some(pool) {
+      return args is ["/sbin/lepus", "dhcpd", ""] &&
+        uplink == Some("eth1") &&
+        pool.interface == "eth0" &&
+        pool.address == settings.lan &&
+        pool.mask == mask &&
+        pool.first == settings.first &&
+        pool.last == settings.last
+    }
     let worker = match args {
       ["/usr/sbin/lepus-dhcpd", .. rest]
       | ["/sbin/dhcpd", .. rest]
@@ -116,6 +126,7 @@ fn LeaseSource::view(
   settings : @model.Settings,
   command : String,
   epoch : UInt64,
+  recovered~ : RecoveredPool? = None,
 ) -> WiredLeases raise {
   let available = if self.native {
     table.storage == Some(Ready) && table.pool is Some(_)
@@ -124,7 +135,7 @@ fn LeaseSource::view(
   }
   guard available &&
     settings.problem() is None &&
-    self.matches_worker(command, settings) &&
+    self.matches_worker(command, settings, recovered~) &&
     table.rows.length() <= 4096 &&
     table.rows.all(row => (row.timing is Some(_)) == self.native) else {
     fail("inconsistent lease source")
@@ -157,7 +168,24 @@ async fn State::wired_leases(
   if fresh {
     let settings = self.active().settings
     let command = @fs.read_text("/proc/\{owner.pid}/cmdline")
-    snapshot = Some(source.view(table, settings, command, @env.now() / 1000UL))
+    let recovered = if command == "/sbin/lepus\u0000dhcpd\u0000" {
+      guard source.native &&
+        @roles.Layout::read() == Some(NativeDhcp) &&
+        @fs.realpath("/proc/\{owner.pid}/exe") == "/sbin/lepus" &&
+        @fs.read_text("/proc/\{owner.pid}/status")
+        .split("\n")
+        .any(line => line == "PPid:\t1") &&
+        recovered_binding(@fs.read_text(self.path(LeaseStorage)), owner)
+        is Some(pool) else {
+        fail("unverified supervised DHCP owner")
+      }
+      Some(pool)
+    } else {
+      None
+    }
+    snapshot = Some(
+      source.view(table, settings, command, @env.now() / 1000UL, recovered~),
+    )
     let stamp = self.lease_stamp(names=true)
     guard stamp == table.stamp else { fail("changed lease table") }
   }

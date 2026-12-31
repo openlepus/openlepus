@@ -270,6 +270,7 @@ pub fn check_provider_image(
   a : Archive,
   init : Bytes,
   service : Bytes,
+  supervised~ : Bool = false,
 ) -> Unit raise {
   let items = a.checked()
   group(items, ["/init"], init)
@@ -277,7 +278,8 @@ pub fn check_provider_image(
   guard init != service &&
     items.get("/etc/lepus-layout") is Some(layout) &&
     layout.mode == 0o100444 &&
-    layout.data == b"single\n"[:] else {
+    layout.data ==
+    (if supervised { b"single-dhcp\n"[:] } else { b"single\n"[:] }) else {
     fail("unexpected provider layout")
   }
   for name, _ in items {

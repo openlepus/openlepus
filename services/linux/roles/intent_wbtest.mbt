@@ -112,3 +112,57 @@ test "a surviving writer cannot disable the next session's worker" {
   assert_eq(next.receive(), Update(enable))
   assert_eq(next.receive(), Idle)
 }
+
+///|
+test "a native DHCP session carries complete bindings and correlated observations" {
+  guard Inbox::channel() is Some(channel) else { fail("socketpair failed") }
+  defer channel.close()
+  let plan : DhcpPlan = {
+    interface: "eth0",
+    address: "10.42.0.1",
+    mask: "255.255.255.0",
+    first: "10.42.0.20",
+    last: "10.42.0.150",
+    reservations: [],
+  }
+  let entry : @model.AddressReservation = {
+    mac: "02:00:00:00:00:ab",
+    address: plan.first,
+  }
+  let full = {
+    ..plan,
+    reservations: Array::make(@model.MAX_RESERVATIONS, entry),
+  }
+  for binding in [plan, full] {
+    let msg = DhcpMessage::Apply(1L, binding)
+    assert_true(msg.send(channel.sender()))
+    assert_eq(DhcpMessage::receive(channel.fd()), msg)
+    assert_true(DhcpMessage::Observed(1L, 72).send(channel.fd()))
+    assert_eq(DhcpMessage::receive(channel.sender()), Observed(1L, 72))
+  }
+  full.reservations.push(entry)
+  for bad in [full, { ..plan, interface: "wlan0", }, { ..plan, first: "bad", }] {
+    assert_false(DhcpMessage::Apply(2L, bad).send(channel.sender()))
+  }
+  assert_eq(DhcpMessage::receive(channel.fd()), Idle)
+  assert_true(DhcpMessage::Disable(2L).send(channel.sender()))
+  assert_eq(DhcpMessage::receive(channel.fd()), Disable(2L))
+  for
+    invalid in [
+      [3L, 1L, 1L],
+      [2L, 1L, 1L],
+      [1L, 0L],
+      [3L, 1L, 1L, 1L, 0L, 0L, 0L, 0L],
+      Array::make(73, 3L),
+    ] {
+    assert_true(
+      send_frame(
+        channel.sender(),
+        FixedArray::makei(invalid.length(), i => invalid[i]),
+      ),
+    )
+    assert_eq(DhcpMessage::receive(channel.fd()), Closed)
+  }
+  channel.seal()
+  assert_eq(DhcpMessage::receive(channel.fd()), Closed)
+}

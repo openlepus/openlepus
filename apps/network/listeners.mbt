@@ -35,6 +35,7 @@ priv struct Listeners {
   option : String?
   dns : @service.Runtime[(@service.Subnet, @service.Role), @model.Condition]
   dhcp : @service.Runtime[(@service.Subnet, @service.Role), @model.Condition]
+  mut dhcp_generation : Int64
   mut writing : Bool
   mut group : @async.TaskGroup?
   mut channel : DnsChannel?
@@ -60,6 +61,7 @@ fn Listeners::new(
     subnet,
     layout,
     option,
+    dhcp_generation: 0L,
     writing: false,
     group: None,
     channel: None,
@@ -120,7 +122,7 @@ async fn retire_workers(
 }
 
 ///|
-async fn Listeners::stop(self : Listeners) -> Unit {
+async fn Listeners::stop(self : Listeners, retain_dhcp~ : Bool = false) -> Unit {
   guard !self.writing else { fail("listener transition in progress") }
   self.writing = true
   defer {
@@ -129,7 +131,14 @@ async fn Listeners::stop(self : Listeners) -> Unit {
   self.dns.stop()
   self.dhcp.stop()
   self.invalidate_dns()
-  retire_workers(self.workers(), role => self.retire(role))
+  retire_workers(self.workers(), role => {
+    if !(retain_dhcp &&
+      role == Dhcp &&
+      self.subnet == Lan &&
+      @roles.supervised_dhcp() is Some(_)) {
+      self.retire(role)
+    }
+  })
   self.replacement = None
 }
 
@@ -254,6 +263,14 @@ async fn Listeners::start(
   }
   for role in self.workers() {
     if replacing is Some(selected) && role != selected {
+      continue
+    }
+    // PID 1 retries its own child. A repair observation must not reset
+    // the supervisor's backoff or launch a competing instance.
+    if repair &&
+      role == Dhcp &&
+      self.subnet == Lan &&
+      @roles.supervised_dhcp() is Some(_) {
       continue
     }
     if repair && !self.missing(role) {
