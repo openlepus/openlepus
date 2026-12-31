@@ -260,6 +260,18 @@ async test "independent workers preserve the wired lease and local DNS" {
     assert_true(code == 0x8001 || (@lab.profile() == "dhcp" && code == 0x8005))
     let mut before = census(vm)
     before.compare(census(vm))
+    if @lab.profile() == "native" {
+      let pid = before.children["dns"]["pid"]
+      vm.send("pause-dns")
+      ignore(vm.until("^init: pause-dns pid=" + pid + "$"))
+      renew()
+      ignore(vm.until("^MC1 reaped role=dns pid=" + pid + "$", timeout=32000))
+      let after = census(vm)
+      before.compare(after, replaced="dns")
+      dns()
+      renew()
+      before = after
+    }
     for role in ["dhcp", "dns", "ntp"] {
       if !before.children.contains(role) {
         continue
