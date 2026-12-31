@@ -30,7 +30,6 @@ fn Wired::wired_checks(self : Wired) -> Checks[@model.Settings] {
         @control.Reconciler(
           observe=_ => forwarding_status(),
           repair=s => self.enable_forwarding(s),
-          // Listing nftables starts a process. Keep it off the fast path.
           interval_ms=10000,
         ),
       ),

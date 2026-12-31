@@ -3,27 +3,17 @@
 const IP_FORWARD = "/proc/sys/net/ipv4/ip_forward"
 
 ///|
-const FORWARDING_TABLE = "table ip router"
+const TABLE_NAME = "router"
 
 ///|
-/// Check the owned table and the forwarding switch. Failure to query netlink
-/// is distinct from a successful listing in which our table is missing.
+/// Reconciliation maps failed observations to Unknown. Only confirmed
+/// absence or a disabled switch permits repair.
 async fn forwarding_status() -> @model.Condition {
-  let result = @process.run(
-    "/sbin/nft",
-    ["list", "tables"],
-    stdout=Collect,
-    stderr=Collect,
-  )
-  guard result.exit_code == 0 else { return Unknown }
-  if result
-    .stdout_text()
-    .split("\n")
-    .any(line => line.trim() == FORWARDING_TABLE) &&
-    @fs.read_text(IP_FORWARD).trim() == "1" {
-    Ready
-  } else {
-    Drifted
+  guard @netlink.ipv4_table_present(TABLE_NAME) else { return Drifted }
+  match @fs.read_text(IP_FORWARD).trim() {
+    "1" => Ready
+    "0" => Drifted
+    _ => Unknown
   }
 }
 
@@ -82,8 +72,8 @@ fn Wired::rules(
   // A single nft transaction replaces only this controller's table.
   // "destroy" also accepts a missing table during initial activation.
   let rules =
-    $|destroy \{FORWARDING_TABLE}
-    $|\{FORWARDING_TABLE} {
+    $|destroy table ip \{TABLE_NAME}
+    $|table ip \{TABLE_NAME} {
     $| chain input {
     $|  type filter hook input priority 0; policy drop;
     $|  iifname "lo" accept
