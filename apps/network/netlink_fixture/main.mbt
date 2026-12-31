@@ -7,6 +7,8 @@ async fn main {
     .any(token => token == "OPENLEPUS_NETLINK_FIXTURE=1") else {
     fail("dedicated netlink guest required")
   }
+  // This initramfs has no nft CLI and starts with no IPv4 tables.
+  assert_false(@netlink.ipv4_table_present("router"))
   let links = @netlink.dump(@route.Links, 1U)
   let matches = links.filter_map(event => {
     match event {
