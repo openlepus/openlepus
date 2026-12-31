@@ -122,11 +122,34 @@ async fn[T] Inbox::submit(
   generation : String,
   operation~ : String? = None,
 ) -> Unit {
+  submit_owned(self.path, generation, (self.encode)(settings), operation)
+}
+
+///|
+/// A confirmation may target a trial whose identity and deadline survive
+/// takeover. Fence both inbox slots independently of the trial token.
+async fn submit_owned(
+  path : String,
+  generation : String,
+  payload : String,
+  operation : String?,
+) -> Unit {
   replace(
-    self.path,
-    generation + "\n" + tagged((self.encode)(settings), operation),
+    path,
+    generation + "\n" + tagged(payload, operation),
     permission=0o600,
   )
+}
+
+///|
+async fn[T] Inbox::read_owned(self : Inbox[T], path : String) -> String? {
+  let request = @fs.read_text(path)
+  guard request.split_once("\n") is Some((owner, body)) &&
+    owner.to_owned() == self.generation() else {
+    @fs.remove(path)
+    return None
+  }
+  Some(body.to_owned())
 }
 
 ///|
@@ -135,13 +158,8 @@ pub async fn[T] Inbox::request(
   operation~ : (String?) -> Unit = _ => (),
 ) -> T? {
   guard self.pending() else { return None }
-  let request = @fs.read_text(self.path)
-  guard request.split_once("\n") is Some((owner, body)) &&
-    owner.to_owned() == self.generation() else {
-    self.finish()
-    return None
-  }
-  let (id, payload) = untagged(body.to_owned())
+  guard self.read_owned(self.path) is Some(body) else { return None }
+  let (id, payload) = untagged(body)
   let value = (self.decode)(payload) catch {
     _ => {
       // Never let a malformed record kill the controller or block later trials.
@@ -168,7 +186,7 @@ pub async fn[T] Inbox::read_confirmation(
   operation~ : (String?) -> Unit = _ => (),
 ) -> Bool {
   guard self.confirming() else { return false }
-  let token = @fs.read_text(self.confirmation)
+  guard self.read_owned(self.confirmation) is Some(token) else { return false }
   let (id, payload) = untagged(token)
   let ack = Some(@model.Confirmation::decode(payload)) catch { _ => None }
   guard ack is Some(ack) && ack.matches(Some(trial_id), deadline) else {

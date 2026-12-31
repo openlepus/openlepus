@@ -19,7 +19,7 @@ async test "a malformed trial is discarded and cannot prevent a subsequent reque
   let id = new_id()
   for (trial_id, deadline) in [(new_id(), 90), (id, 89), (id, 90)] {
     let ack : @model.Confirmation = { trial_id, deadline, }
-    @fs.write_text(inbox.confirmation, ack.encode())
+    submit_owned(inbox.confirmation, owner, ack.encode(), None)
     assert_eq(inbox.queued(90), Some(Confirm))
     assert_eq(inbox.queued(0), None)
     let accepted = trial_id == id && deadline == 90
@@ -53,6 +53,20 @@ async test "a new radio owner drops stale work and rejects an old confirmation a
   @fs.write_text(inbox.confirmation, first.encode())
   assert_true(inbox.claim())
   assert_false(inbox.pending() || @fs.exists(inbox.confirmation))
+  // A delayed manager can publish after the new owner has cleared both slots.
+  @fs.write_text(inbox.confirmation, first.encode())
+  assert_false(inbox.read_confirmation(first.trial_id, first.deadline))
+  assert_false(inbox.confirming())
+  let stale = new_id()
+  submit_owned(inbox.confirmation, old, first.encode(), Some(stale))
+  let received : Array[String?] = []
+  assert_false(
+    inbox.read_confirmation(first.trial_id, first.deadline, operation=id => {
+      received.push(id)
+    }),
+  )
+  assert_true(received.is_empty())
+  assert_false(inbox.confirming())
   inbox.submit(settings, old)
   assert_true(inbox.request() is None)
   assert_false(inbox.pending())
@@ -63,7 +77,7 @@ async test "a new radio owner drops stale work and rejects an old confirmation a
   inbox.finish()
   let next = { ..first, trial_id: new_id(), }
   for body in ["30", first.encode(), next.encode()] {
-    @fs.write_text(inbox.confirmation, body)
+    submit_owned(inbox.confirmation, inbox.generation(), body, None)
     let accepted = body == next.encode()
     assert_eq(inbox.read_confirmation(next.trial_id, 30), accepted)
     if accepted {
@@ -89,7 +103,7 @@ async test "only a matching private request can carry a correlation ID" {
   inbox.finish()
   let ack : @model.Confirmation = { trial_id, deadline: 60, }
   for token in [id, trial_id] {
-    @fs.write_text(inbox.confirmation, tagged(ack.encode(), Some(id)))
+    submit_owned(inbox.confirmation, inbox.generation(), ack.encode(), Some(id))
     assert_eq(
       inbox.read_confirmation(token, 60, operation=op => received.push(op)),
       token == trial_id,
@@ -109,15 +123,17 @@ async test "another browser cannot replace a queued or in-progress confirmation"
   defer @fs.remove(root, recursive=true)
   let inbox = { ..wired, path: root + "/request", confirmation: root + "/ack", }
   let ack : @model.Confirmation = { trial_id: new_id(), deadline: 60, }
+  ignore(inbox.claim())
   let first = new_id()
   let retry = new_id()
   let received : Array[String?] = []
   async fn submit(id : String) -> Outcome {
     inbox.with_confirmation_slot(() => {
-      replace(
+      submit_owned(
         inbox.confirmation,
-        tagged(ack.encode(), Some(id)),
-        permission=0o600,
+        inbox.generation(),
+        ack.encode(),
+        Some(id),
       )
       Saving
     })
@@ -129,7 +145,10 @@ async test "another browser cannot replace a queued or in-progress confirmation"
   assert_eq(submit(retry), Busy)
   assert_true(consume())
   assert_eq(submit(retry), Busy)
-  assert_eq(untagged(@fs.read_text(inbox.confirmation)).0, Some(first))
+  guard inbox.read_owned(inbox.confirmation) is Some(body) else {
+    fail("lost confirmation")
+  }
+  assert_eq(untagged(body).0, Some(first))
   // A published pre-rename failure permits an explicit retry.
   inbox.finish_confirmation()
   assert_false(consume())
