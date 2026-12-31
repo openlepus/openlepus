@@ -8,7 +8,6 @@ import {
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/env",
   "openlepus/daemons/internal/runtime",
-  "openlepus/model/service",
   "openlepus/model/service/dns",
   "openlepus/services/linux",
   "openlepus/services/linux/ports",

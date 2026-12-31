@@ -3,8 +3,7 @@ priv struct Config {
   pidfile : String
   listen : @socket.Addr
   records : Array[@dns.Record]
-  source : @service.Resolver
-  wan : String
+  binding : @roles.DnsPlan
 }
 
 ///|
@@ -26,39 +25,25 @@ fn config(
   uplink~ : String? = None,
   virt~ : Bool = false,
 ) -> Config raise {
-  guard args is [_, pid, dev, address, profile, source, wan] &&
-    lan == Some(dev) &&
-    profile is ("lab" | "board") else {
+  guard args.length() == 7 &&
+    @roles.DnsPlan::parse(args[1:], uplink, virt~) is Some(binding) &&
+    lan == Some(binding.interface) else {
     fail("invalid DNS worker")
   }
-  let (pidfile, marker) = match (pid, dev, wan) {
-    ("--pid-file=/run/dns.pid", _, _) if @ports.dns_worker(
-        wan,
-        dev,
-        profile,
-        uplink,
-        virt~,
-      ) => ("/run/dns.pid", b"wired")
-    ("--pid-file=/run/wlan.pid", "wlan0", "-") if !@ports.r3_uplink(uplink) &&
-      profile == "lab" &&
-      source == "local" &&
-      address == "10.43.0.1" => ("/run/wlan.pid", b"wireless")
-    _ => fail("unexpected DNS interface")
+  let pidfile = @roles.dns_pidfile(binding.subnet)
+  let marker = match binding.subnet {
+    Lan => b"wired"
+    Radio => b"wireless"
   }
-  let listen = endpoint(address)
-  let source : @service.Resolver = match source {
-    "local" => LocalOnly
-    "lease" => FromLease
-    ip => {
-      ignore(upstream(ip, listen))
-      Static(ip)
-    }
+  let listen = endpoint(binding.address)
+  if binding.resolver is Static(ip) {
+    ignore(upstream(ip, listen))
   }
   let records = [@dns.Record::new("ready.openlepus.test", Txt(marker)).unwrap()]
-  if profile == "lab" {
+  if binding.lab {
     records.push(@dns.Record::new("origin.test", A(0xc0000201U)).unwrap())
   }
-  { pidfile, listen, records, source, wan, }
+  { pidfile, listen, records, binding, }
 }
 
 ///|
@@ -67,7 +52,9 @@ fn Config::lease(
   frame : Bytes,
   generation : UInt64,
 ) -> (String?, String?) raise {
-  guard self.source == FromLease else { fail("unexpected resolver source") }
+  guard self.binding.resolver == FromLease else {
+    fail("unexpected resolver source")
+  }
   let pair = @router.Resolvers::decode(frame, generation)
   fn peer(ip : String?) -> String? raise {
     if ip is Some(ip) {
@@ -118,7 +105,7 @@ pub async fn run(args : Array[String]) -> Unit {
   )
   let lock = plan.claim()
   defer lock.close()
-  let (initial, alternate) = match plan.source {
+  let (initial, alternate) = match plan.binding.resolver {
     FromLease =>
       plan.lease(@stdio.stdin.read_exactly(@router.RESOLVER_FRAME), 1UL)
     LocalOnly => (None, None)
@@ -129,20 +116,21 @@ pub async fn run(args : Array[String]) -> Unit {
     plan.records,
     initial,
     alternate?,
-    local_only=plan.source is LocalOnly,
-    lease_names=!(plan.source is LocalOnly),
+    local_only=plan.binding.resolver is LocalOnly,
+    lease_names=!(plan.binding.resolver is LocalOnly),
     server => {
       @async.with_task_group(group => {
         @runtime.publish_pid(plan.pidfile)
-        if @ports.r3_pair(plan.wan, args[2]) &&
+        if plan.binding.wan is Some(wan) &&
+          @ports.r3_pair(wan, plan.binding.interface) &&
           @env.get_env_var("OPENLEPUS_MDNS") == Some("router") {
           group.spawn_bg(no_wait=true, allow_failure=true, () => {
-            announce_router(plan.listen, args[2])
+            announce_router(plan.listen, plan.binding.interface)
           })
         }
         group.spawn_bg(no_wait=true, () => plan.monitor(server))
         @stdio.stdout.write(
-          if plan.source == FromLease {
+          if plan.binding.resolver == FromLease {
             installed(server)
           } else {
             b"1"

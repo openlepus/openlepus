@@ -178,19 +178,9 @@ async fn Listeners::reload_channel(
 }
 
 ///|
-priv struct DnsBinding {
-  subnet : @service.Subnet
-  interface : String
-  address : String
-  lab : Bool
-  resolver : @service.Resolver
-  wan : String?
-}
-
-///|
 priv enum ListenerPlan {
   NativeDhcp(@service.Subnet, @roles.DhcpPlan)
-  NativeDns(DnsBinding)
+  NativeDns(@roles.DnsPlan)
   Reference(Array[String])
 }
 
@@ -210,25 +200,7 @@ fn ListenerPlan::arguments(
         pool.first,
         pool.last,
       ]
-    (NativeDns(dns), Dnsd(subnet)) if dns.subnet == subnet => {
-      let source = match dns.resolver {
-        LocalOnly => "local"
-        FromLease => "lease"
-        Static(ip) => ip
-      }
-      [
-        "--pid-file=" + worker.pidfile(),
-        dns.interface,
-        dns.address,
-        if dns.lab {
-          "lab"
-        } else {
-          "board"
-        },
-        source,
-        dns.wan.unwrap_or("-"),
-      ]
-    }
+    (NativeDns(dns), Dnsd(subnet)) if dns.subnet == subnet => dns.arguments()
     (Reference(args), LanDhcp | LanDns | RadioDhcp | RadioDns) => args
     _ => fail("listener binding mismatch")
   }

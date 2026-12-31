@@ -4,6 +4,7 @@ package "openlepus/services/linux/roles"
 import {
   "moonbitlang/core/debug",
   "openlepus/model",
+  "openlepus/model/service",
 }
 
 // Values
@@ -14,6 +15,8 @@ pub const DNSD : String = "dnsd"
 pub const HTTPD : String = "httpd"
 
 pub const NTPD : String = "ntpd"
+
+pub fn dns_pidfile(@service.Subnet) -> String
 
 pub fn enter(Array[Role]) -> Entry
 
@@ -107,6 +110,18 @@ pub(all) struct DhcpPlan {
   last : String
   reservations : Array[@model.AddressReservation]
 }
+
+#derive(Eq, @debug.Debug)
+pub(all) struct DnsPlan {
+  subnet : @service.Subnet
+  interface : String
+  address : String
+  lab : Bool
+  resolver : @service.Resolver
+  wan : String?
+}
+pub fn DnsPlan::arguments(Self) -> Array[String]
+pub fn DnsPlan::parse(ArrayView[String], String?, virt~ : Bool) -> Self?
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Entry {
