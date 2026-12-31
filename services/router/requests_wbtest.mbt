@@ -183,3 +183,61 @@ async test "network and firmware changes are mutually exclusive and release on e
   }
   assert_true(state.with_change(false, unavailable=false, () => true))
 }
+
+///|
+async test "a delivered request alone cannot resume a wired trial" {
+  let root = @fs.tmpdir(prefix="openlepus-takeover")
+  defer @fs.remove(root, recursive=true)
+  let state = State(root)
+  let inbox = {
+    ..wired,
+    path: root + "/trial",
+    confirmation: root + "/confirm",
+  }
+  let saved = @model.Settings::initial()
+  let candidate = { ..saved, last: "10.42.0.160", }
+  let id = new_id()
+  assert_false(inbox.claim())
+  let old = inbox.generation()
+  state.publish(Storage(Wired, Ready))
+  state.publish(Storage(Wireless, Ready))
+  inbox.submit(candidate, old)
+  assert_eq(inbox.request(), Some(candidate))
+  assert_true(state.interrupted_wired(saved, now=10) is None)
+  state.publish(
+    Wired(
+      candidate,
+      uplink=candidate.initial_uplink(),
+      deadline=40,
+      trial_id=Some(id),
+      setup_lan=Some(saved.lan),
+    ),
+  )
+  assert_true(inbox.claim())
+  guard state.interrupted_wired(saved, now=10) is Some(resumed) else {
+    fail("published trial lost at takeover")
+  }
+  assert_eq(resumed.status(), (candidate, 40))
+  assert_eq(resumed.id(), Some(id))
+  assert_eq(resumed.saved(), saved)
+  for now in [9, 40, 41] {
+    assert_true(state.interrupted_wired(saved, now~) is None)
+  }
+  assert_true(state.interrupted_wired(candidate, now=20) is None)
+  let token : @model.Confirmation = { trial_id: id, deadline: 40, }
+  submit_owned(inbox.confirmation, old, token.encode(), None)
+  assert_false(inbox.read_confirmation(id, 40))
+  let faults : Array[@model.StorageState] = [
+    SyncPending,
+    RestoreFailed,
+    Unknown,
+    WriteFailed,
+  ]
+  for fault in faults {
+    state.publish(Storage(Wired, fault))
+    assert_true(state.interrupted_wired(saved, now=20) is None)
+  }
+  state.publish(Storage(Wired, Ready))
+  @fs.write_text(state.path(Active), "{")
+  assert_true(state.interrupted_wired(saved, now=20) is None)
+}

@@ -133,7 +133,11 @@ async fn Census::interrupt(
   role : String,
 ) -> Unit {
   let pid = self.children[role]["pid"]
-  let cmd = "kill-" + (if role == "https" { "httpd" } else { role })
+  let cmd = match role {
+    "https" => "kill-httpd"
+    "network" => "kill-owner"
+    _ => "kill-" + role
+  }
   vm.send(cmd)
   ignore(vm.until("^init: " + cmd + " pid=" + pid + "$"))
   ignore(vm.until("^MC1 reaped role=" + role + " pid=" + pid + "$"))
@@ -363,15 +367,7 @@ async test "HTTPS recovers without replacing LAN workers" {
   for supervised in [false, true] {
     @lab.isolated(timeout=if sample { 150000 } else { 60000 }, (group, dir) => {
       let args = provider_args(dir, supervised~)
-      let port = @lab.free_port()
-      args.append([
-        "-netdev",
-        "user,id=lan,restrict=on,net=10.42.0.0/24,hostfwd=tcp:127.0.0.1:" +
-        port +
-        "-10.42.0.1:443",
-        "-device",
-        "virtio-net-device,netdev=lan,mac=52:54:00:00:12:01",
-      ])
+      let port = https_lan(args)
       if wakes {
         let i = args.search("-append").unwrap() + 1
         args[i] = args[i] + " schedstats=enable"
@@ -401,9 +397,7 @@ async test "HTTPS recovers without replacing LAN workers" {
       ignore(@lab.check_https(dir, port, ca, true))
       after.compare(census(vm, supervised~))
       if supervised {
-        let owner = after.children["network"]["pid"]
-        vm.send("kill-owner")
-        ignore(vm.until("^MC1 reaped role=network pid=" + owner + "$"))
+        after.interrupt(vm, "network")
         ignore(@lab.check_https(dir, port, ca, true))
         ignore(vm.until("^routing ready wan=eth1 lan=eth0$"))
         let changed = census(vm, supervised~)
@@ -772,5 +766,114 @@ async test "wired layout rollback preserves offline leases in both directions" {
       prior.push(ip)
       ignore(census(vm, supervised~))
     }
+  })
+}
+
+///|
+async fn https_lan(args : Array[String]) -> String {
+  let port = @lab.free_port()
+  args.append([
+    "-netdev",
+    "user,id=lan,restrict=on,net=10.42.0.0/24,hostfwd=tcp:127.0.0.1:" +
+    port +
+    "-10.42.0.1:443",
+    "-device",
+    "virtio-net-device,netdev=lan,mac=52:54:00:00:12:01",
+  ])
+  port
+}
+
+///|
+async test "supervised wired trials preserve the original confirmation window" {
+  guard @lab.profile() == "native" else { return }
+  @lab.isolated(timeout=115000, (group, dir) => {
+    let args = provider_args(dir, supervised=true)
+    let port = https_lan(args)
+    let vm = @lab.console(group, args)
+    defer @async.protect_from_cancel(() => vm.machine.stop())
+    vm.milestones([
+      "routing ready wan=eth1 lan=eth0", "OpenLepus Router  manager ready",
+    ])
+    let origin = "https://127.0.0.1:" + port
+    async fn post(path : String, body : String, expected : String) {
+      let answer = @process.run(
+        "curl",
+        [
+          "-q",
+          "--noproxy",
+          "*",
+          "--http1.1",
+          "--cacert",
+          @lab.artifact("wired/server.crt"),
+          "-sS",
+          "--max-time",
+          "8",
+          "-H",
+          "Origin: " + origin,
+          "-H",
+          "Content-Type: application/json",
+          "--data-binary",
+          body,
+          "-w",
+          "%{http_code}",
+          origin + "/api/v1/" + path,
+        ],
+        stdout=Collect,
+        accepted_exit_code=c => c == 0,
+      )
+      assert_true(
+        answer.stdout_text().has_suffix(expected),
+        msg=answer.stdout_text(),
+      )
+    }
+    async fn ticket(last : String) -> String {
+      vm.send("trial")
+      let line = vm.until("^MC1 trial ", timeout=3000)
+      guard line.split(" ").to_array() is ["MC1", "trial", pool, deadline, id] &&
+        pool == last else {
+        fail(line)
+      }
+      if id == "-" {
+        assert_eq(deadline.to_owned(), "0")
+        return ""
+      }
+      assert_eq(id.length(), 36)
+      "{\"deadline\":" +
+      deadline.to_owned() +
+      ",\"trial_id\":\"" +
+      id.to_owned() +
+      "\"}"
+    }
+    async fn apply(last : String) -> String {
+      let settings =
+        $|{"wan_mode":"Static","wan":"192.0.2.2","wan_prefix":24,"gateway":"192.0.2.1","resolver":"192.0.2.1","lan":"10.42.0.1","lan_prefix":24,"first":"10.42.0.100","last":"\{last}","allow_http":true}
+      post("config", settings, "202")
+      ignore(vm.until("^settings pending$", timeout=16000))
+      let token = ticket(last)
+      assert_false(token.is_empty())
+      let before = census(vm, supervised=true)
+      before.interrupt(vm, "network")
+      ignore(vm.until("^routing ready wan=eth1 lan=eth0$"))
+      assert_eq(ticket(last), token)
+      before.compare(census(vm, supervised=true), replaced="network")
+      token
+    }
+    let first = apply("10.42.0.160")
+    post("confirm", first, "202")
+    ignore(vm.until("^settings committed$", timeout=6000))
+    assert_eq(ticket("10.42.0.160"), "")
+    let second = apply("10.42.0.170")
+    post("confirm", first, "409")
+    assert_eq(ticket("10.42.0.170"), second)
+    // A 202 acknowledges delivery. The owner still needs fresh evidence
+    // before persisting a configuration with a broken forwarding path.
+    vm.send("disable-forwarding")
+    ignore(vm.until("^MC1 forwarding disabled$", timeout=3000))
+    post("confirm", second, "202")
+    assert_eq(vm.until("^settings ", timeout=40000), "settings restored")
+    vm.send("wired-path")
+    ignore(vm.until("^MC1 path sockets=", timeout=3000))
+    assert_eq(ticket("10.42.0.160"), "")
+    post("confirm", second, "409")
   })
 }

@@ -77,3 +77,6 @@ extern "C" fn duplicate_owner(path : Bytes) -> Int32 = "mc_duplicate_owner"
 ///|
 #borrow(line)
 extern "C" fn action(line : Bytes, size : Int32) -> Int32 = "mc_action"
+
+///|
+extern "C" fn disable_forwarding() -> Int32 = "mc_disable_forwarding"

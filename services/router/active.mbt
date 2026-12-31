@@ -69,3 +69,43 @@ fn decode_active(data : String) -> Active raise {
   }
   record
 }
+
+///|
+/// Only an activation published by Network can describe a running trial.
+/// The saved value comes independently from durable storage. The caller
+/// must check the installed data path before resuming this candidate.
+async fn State::interrupted_wired(
+  self : State,
+  saved : @model.Settings,
+  now~ : Int32,
+) -> @service.Trial[@model.Settings]? {
+  let active = self.active() catch {
+    err if @async.is_being_cancelled() => raise err
+    _ => return None
+  }
+  guard active.trial_id is Some(id) &&
+    now >= 0 &&
+    now < active.deadline &&
+    active.deadline - now <= @model.NETWORK_TRIAL_SECONDS &&
+    active.settings.wan_mode == Static &&
+    active.settings != saved &&
+    active.settings.problem(rollback_lan=Some(saved.lan)) is None &&
+    self.storage().allows(None) else {
+    return None
+  }
+  Some(
+    @service.Trial::settled(saved).begin(
+      active.settings,
+      deadline=active.deadline,
+      trial_id=id,
+    ),
+  )
+}
+
+///|
+pub async fn interrupted_wired(
+  saved : @model.Settings,
+  now~ : Int32,
+) -> @service.Trial[@model.Settings]? {
+  live.interrupted_wired(saved, now~)
+}

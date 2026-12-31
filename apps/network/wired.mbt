@@ -46,23 +46,16 @@ async fn start_wired(run : async (WiredStep) -> Unit) -> Unit {
 priv enum Activation {
   Boot
   Trial
-  Takeover
+  Retain
   Restore
 }
 
 ///|
-async fn Wired::activate(
-  self : Wired,
-  s : @model.Settings,
-  mode : Activation,
-) -> Unit {
-  guard s.problem(wireless=self.wireless_subnet()) is None else {
-    fail("invalid settings")
-  }
+async fn Wired::retains(self : Wired, s : @model.Settings) -> Bool {
   // Only a replacement controller can inherit an already verified data path.
   // Trials and rollback must still apply their own settings.
-  let retained = if mode is Takeover &&
-    s.wan_mode == Static &&
+  if s.wan_mode == Static &&
+    s.problem(wireless=self.wireless_subnet()) is None &&
     @netlink.static_ports_match(
       self.wan,
       s.port(Wan),
@@ -79,8 +72,20 @@ async fn Wired::activate(
   } else {
     false
   }
+}
+
+///|
+async fn Wired::activate(
+  self : Wired,
+  s : @model.Settings,
+  mode : Activation,
+) -> Unit {
+  guard s.problem(wireless=self.wireless_subnet()) is None else {
+    fail("invalid settings")
+  }
+  let retained = mode is Retain
   // A replacement owner or rollback retires the previous listeners first.
-  if mode is (Trial | Restore | Takeover) {
+  if mode is (Trial | Restore | Retain) {
     if @roles.supervised_lan() is Some(fd) {
       if !retained {
         self.endpoint(fd, Https, Stop)
@@ -90,7 +95,7 @@ async fn Wired::activate(
       Daemon::Httpd.stop()
       Daemon::Ntpd.stop()
     }
-    self.services.stop(retain_lan=retained && mode is Takeover)
+    self.services.stop(retain_lan=retained)
     if mode is Trial && @router.lease_conflict(s) {
       fail("management address leased during admission")
     }
@@ -98,7 +103,7 @@ async fn Wired::activate(
   if !retained {
     @fs.write_text(IP_FORWARD, "0\n")
   }
-  if !retained && mode is (Trial | Restore | Takeover) {
+  if !retained && mode is (Trial | Restore | Retain) {
     // A previous connected route may belong to the other port in the new
     // plan. Remove both old addresses before installing either new one.
     @async.with_task_group(group => {
@@ -109,7 +114,7 @@ async fn Wired::activate(
   if s.wan_mode == Dhcp {
     set_ntp(None)
     self.set_resolver(None, reload=false)
-  } else if mode is (Trial | Restore | Takeover) {
+  } else if mode is (Trial | Restore | Retain) {
     if self.services.worker(Dns) is Dnsd(_) {
       self.services.desired = { primary: None, alternate: None, }
     } else {

@@ -82,3 +82,12 @@ int mc_action(const char *line, int size) {
   unlink(tmp);
   return -1;
 }
+
+// Fixed fault in the disposable observer guest, after boot() verified PID 1.
+int mc_disable_forwarding(void) {
+  if (getppid() != 1) return -1;
+  int fd = open("/proc/sys/net/ipv4/ip_forward", O_WRONLY | O_CLOEXEC);
+  if (fd < 0) return -1;
+  ssize_t n = write(fd, "0\n", 2);
+  return close(fd) == 0 && n == 2 ? 0 : -1;
+}

@@ -32,6 +32,8 @@ pub async fn has_control() -> Bool
 
 pub async fn installed_release() -> String?
 
+pub async fn interrupted_wired(@model.Settings, now~ : Int32) -> @service.Trial[@model.Settings]?
+
 pub fn is_router() -> Bool
 
 pub async fn lease_conflict(@model.Settings) -> Bool

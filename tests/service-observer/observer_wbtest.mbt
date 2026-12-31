@@ -59,7 +59,7 @@ test "real profiles can only observe and interrupt their own workers" {
     for
       line in [
         b"restart", b"reboot", b"disable-dhcp", b"snapshot-disabled", b"kill-dns\x00",
-        b"wan-status", b"wired-path",
+        b"wan-status", b"wired-path", b"trial", b"disable-forwarding",
       ] {
       assert_true(plan.command(line) is None)
     }
