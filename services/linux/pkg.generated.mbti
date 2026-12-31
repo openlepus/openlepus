@@ -16,6 +16,8 @@ pub fn last_errno() -> Int32
 
 pub fn process_id() -> Int32
 
+pub fn publish_runtime_report(String, String) -> Bool raise
+
 pub fn r3_state_partition(String) -> Bool
 
 pub fn runtime_ctime(String) -> (Int64, Int32) raise
