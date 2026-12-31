@@ -18,14 +18,14 @@ pub fn sleep_us(us : UInt32) -> Unit {
 
 ///|
 #borrow(buf)
-extern "C" fn collect(buf : Bytes, cap : Int32) -> Int32 = "guest_pids"
+extern "C" fn collect(buf : Bytes, cap : Int32, pid : Int32) -> Int32 = "guest_pids"
 
 ///|
 /// Refuse to produce a partial census if the guest exceeds the sampling budget.
-pub fn pids() -> Array[Int32] raise {
+pub fn pids(pid~ : Int32 = 0) -> Array[Int32] raise {
   // Space for 4096 decimal PIDs plus nonprocess entries in procfs.
   let buf = Bytes::make(65536, 0)
-  let n = collect(buf, buf.length())
+  let n = collect(buf, buf.length(), pid)
   guard n >= 0 else { fail("cannot enumerate guest processes") }
   let result = []
   let mut pid = 0

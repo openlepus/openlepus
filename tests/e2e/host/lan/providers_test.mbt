@@ -1,11 +1,16 @@
 ///|
 priv struct Census {
   children : Map[String, Map[String, String]]
+  at : Int64
   reference : String
 }
 
 ///|
-async fn census(vm : @lab.Console, supervised~ : Bool = false) -> Census {
+async fn census(
+  vm : @lab.Console,
+  supervised~ : Bool = false,
+  wakes~ : Bool = false,
+) -> Census {
   let profile = @lab.profile()
   let names = ["init", "network", "manager", "https", "ntp"]
   if profile != "dns" {
@@ -17,7 +22,7 @@ async fn census(vm : @lab.Console, supervised~ : Bool = false) -> Census {
   @async.with_timeout(18000, () => {
     for ;; {
       let children : Map[String, Map[String, String]] = Map([])
-      vm.send("snapshot")
+      vm.send(if wakes { "snapshot-wakes" } else { "snapshot" })
       for ;; {
         let line = vm.until("^MC1 ", timeout=5000)
         if line.has_prefix("MC1 retry") {
@@ -93,7 +98,11 @@ async fn census(vm : @lab.Console, supervised~ : Bool = false) -> Census {
           }
         }
         assert_eq(total.to_string(), fields["total"])
-        return { children, reference: fields["dnsmasq"], }
+        return {
+          children,
+          at: @string.parse_int64(fields["at"]),
+          reference: fields["dnsmasq"],
+        }
       }
       @async.sleep(150)
     }
@@ -403,8 +412,11 @@ async test "HTTPS recovers without replacing LAN workers" {
   if @lab.profile() != "native" {
     return
   }
+  let mode = @env.get_env_var("OPENLEPUS_SUPERVISION_SAMPLE")
+  let wakes = mode == Some("schedstats")
+  let sample = wakes || mode == Some("1")
   for supervised in [false, true] {
-    @lab.isolated(timeout=60000, (group, dir) => {
+    @lab.isolated(timeout=if sample { 150000 } else { 60000 }, (group, dir) => {
       let args = provider_args(dir, supervised~)
       let port = @lab.free_port()
       args.append([
@@ -415,13 +427,28 @@ async test "HTTPS recovers without replacing LAN workers" {
         "-device",
         "virtio-net-device,netdev=lan,mac=52:54:00:00:12:01",
       ])
+      if wakes {
+        let i = args.search("-append").unwrap() + 1
+        args[i] = args[i] + " schedstats=enable"
+      }
+      let start = @async.now()
       let vm = @lab.console(group, args)
       defer @async.protect_from_cancel(() => vm.machine.stop())
       vm.milestones([
         "routing ready wan=eth1 lan=eth0", "OpenLepus Router  manager ready",
       ])
+      let ready = @async.now()
       let ca = @lab.artifact("wired/server.crt")
       ignore(@lab.check_https(dir, port, ca, true))
+      if sample {
+        sample_idle(
+          vm,
+          supervised~,
+          wakes~,
+          ready - start,
+          @async.now() - start,
+        )
+      }
       let before = census(vm, supervised~)
       before.interrupt(vm, "https")
       let after = census(vm, supervised~)
@@ -633,4 +660,52 @@ async fn takeover(
     exchange(sent + 1UL)
     assert_eq(probed, during is Some(_))
   })
+}
+
+///|
+/// Native progress counts voluntary context switches of the main thread.
+async fn sample_idle(
+  vm : @lab.Console,
+  supervised~ : Bool,
+  wakes~ : Bool,
+  ready_ms : Int64,
+  https_ms : Int64,
+) -> Unit {
+  @async.sleep(5000)
+  let before = census(vm, supervised~, wakes~)
+  @async.sleep(60000)
+  let after = census(vm, supervised~, wakes~)
+  before.compare(after)
+  let elapsed = after.at - before.at
+  guard elapsed >= 59000L && elapsed <= 65000L else {
+    fail("invalid observation interval")
+  }
+  println(
+    "sample cpus=\{@lab.router_cpus()} supervised=\{supervised} ready_ms=\{ready_ms} https_ms=\{https_ms} window_ms=\{elapsed}",
+  )
+  for name, initial in before.children {
+    let last = after.children[name]
+    fn delta(key : String) -> Int64 raise {
+      let change = @string.parse_int64(last[key]) -
+        @string.parse_int64(initial[key])
+      guard change >= 0L else { fail("counter regressed") }
+      change
+    }
+    let extra = if wakes {
+      guard initial.get("threads") is Some(ids) &&
+        last.get("threads") == Some(ids) else {
+        fail("missing scheduler counters or changed threads for \{name}")
+      }
+      let n = delta("wakes")
+      " wakeups=\{n}"
+    } else {
+      ""
+    }
+    let cpu = delta("ticks")
+    let switches = delta("progress")
+    let pss = last["pss"]
+    println(
+      "cost role=\{name} pss_kib=\{pss} cpu_ticks=\{cpu} voluntary=\{switches}\{extra}",
+    )
+  }
 }

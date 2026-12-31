@@ -20,7 +20,7 @@ pub fn path(Int32, String) -> String
 
 pub fn pidfile(String) -> Int32
 
-pub fn pids() -> Array[Int32] raise
+pub fn pids(pid? : Int32) -> Array[Int32] raise
 
 pub fn pss(Int32) -> Int64
 

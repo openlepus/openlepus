@@ -103,6 +103,7 @@ priv struct Child {
   start : Int64
   uid : Int32
   nnp : Int64
+  ticks : Int64
   progress : Int64
   pss : Int64
   inode : UInt64
@@ -191,6 +192,7 @@ fn Layout::inspect(
     pid,
     parent: task.parent,
     start: task.start,
+    ticks: task.ticks,
     uid,
     nnp,
     progress,
@@ -308,13 +310,49 @@ fn Layout::census(self : Layout, disabled : Bool) -> Sample raise {
 }
 
 ///|
-fn Layout::snapshot(self : Layout, s : Sample) -> Unit {
+/// Compare only the same live threads at both endpoints. A missing counter
+/// makes the sample unavailable, including kernels without scheduler stats.
+fn scheduler_fields(pid : Int32) -> String raise {
+  let tids = @proc.pids(pid~)
+  guard tids.contains(pid) else { raise Retry }
+  tids.sort()
+  let ids = []
+  let mut total = 0L
+  for tid in tids {
+    guard @proc.stat(tid) is Some(task) &&
+      @proc.text(@proc.path(pid, "task/\{tid}/sched"), 8192) is Some(buf) else {
+      raise Retry
+    }
+    let mut count = -1L
+    for line in buf.split("\n") {
+      if line.split_once(":") is Some((key, value)) &&
+        key.trim() == "nr_wakeups" {
+        count = @string.parse_int64(value.trim())
+        break
+      }
+    }
+    guard count >= 0L && same_process(tid, task.start) else { raise Retry }
+    ids.push("\{tid}:\{task.start}")
+    total += count
+  }
+  " threads=" + ids.join(",") + " wakes=\{total}"
+}
+
+///|
+fn Layout::snapshot(self : Layout, s : Sample, wakes~ : Bool) -> Unit {
   let mut total = 0L
   for r in 0..<names.length() {
     guard s.tasks.get(r) is Some(t) else { continue }
+    let extra = if wakes {
+      scheduler_fields(t.pid) catch {
+        _ => " wakes=unavailable"
+      }
+    } else {
+      ""
+    }
     total += t.pss
     println(
-      "MC1 role=\{names[r]} exe=\{self.paths[r]} pid=\{t.pid} ppid=\{t.parent} start=\{t.start} inode=\{t.inode} uid=\{t.uid} gid=\{t.uid} nnp=\{t.nnp} progress=\{t.progress} pss=\{t.pss}",
+      "MC1 role=\{names[r]} exe=\{self.paths[r]} pid=\{t.pid} ppid=\{t.parent} start=\{t.start} inode=\{t.inode} uid=\{t.uid} gid=\{t.uid} nnp=\{t.nnp} progress=\{t.progress} ticks=\{t.ticks} pss=\{t.pss}\{extra}",
     )
   }
   println(

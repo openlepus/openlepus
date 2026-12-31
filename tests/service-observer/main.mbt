@@ -61,6 +61,7 @@ fn Profile::command(
 ) -> Command? {
   match (self, line) {
     (_, b"snapshot") => Some(Snapshot(false))
+    (Native, b"snapshot-wakes") => Some(Snapshot(false))
     (Direct, b"snapshot-disabled") => Some(Snapshot(true))
     (Direct, b"disable-dhcp" | b"stale-dhcp" | b"enable-dhcp" | b"change-dhcp") =>
       Some(Intent)
@@ -112,7 +113,7 @@ fn Layout::execute(self : Layout, line : Bytes) -> Bool {
     }
   }
   match cmd {
-    Snapshot(_) => self.snapshot(s)
+    Snapshot(_) => self.snapshot(s, wakes=line == b"snapshot-wakes")
     Wan => return wan_status(s.clients)
     DnsStatus => {
       println("init: dns-status")
