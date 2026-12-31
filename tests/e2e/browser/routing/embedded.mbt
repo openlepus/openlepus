@@ -81,7 +81,13 @@ async fn restart_trials(lab : Lab, page : @pw.Page) -> Unit {
       page.locator("#confirm:enabled").click()
       act("commit")
     } else {
+      // The other page can still be showing the trial when this one
+      // observes rollback. Editing before its form settles loses the edit.
+      page.locator("#confirm:enabled").wait_for()
+      assert_eq(page.locator("#set-last").input_value(), "10.42.0.170")
       act("restore")
+      page.locator("#apply:enabled").wait_for()
+      assert_eq(page.locator("#set-last").input_value(), "10.42.0.160")
     }
     let done = device_lease(lab, en)
     assert_eq(number(done["deadline"]), 0L)
@@ -113,12 +119,17 @@ async fn embedded(lab : Lab) -> Unit {
     page.locator("#wired-toggle").click()
   }
   page.locator("#set-dhcp").check()
-  page.locator("#apply:enabled").click()
+  let applied = post(page, page.locator("#apply:enabled"), "/config")
+  guard applied.request().post_data() is Some(body) &&
+    @json.parse(body) is { "wan_mode": "Dhcp", "last": "10.42.0.160", .. } else {
+    fail("expected DHCP on the restored LAN pool")
+  }
   act("pending")
   page.locator("#confirm:enabled").click()
   act("commit")
   let waiting = device_lease(lab, page)
   assert_eq(json(waiting["controller"]), "Current")
+  assert_eq(json(waiting["settings"]["wan_mode"]), "Dhcp")
   assert_eq(json(waiting["uplink"]["state"]), "Waiting")
   act("waiting")
   page.locator("#wan-ip", has_text="192.0.2.40/24").wait_for(timeout=80000)
