@@ -277,11 +277,10 @@ async fn Listeners::start(
 ///|
 async fn Listeners::launch(
   self : Listeners,
-  args : (@service.Role) -> Array[String] raise,
+  plan : (@service.Role) -> ListenerPlan raise,
   repair~ : Bool = false,
   replace~ : @service.Instance? = None,
   retry~ : @service.Instance? = None,
-  reservations~ : Array[@model.AddressReservation] = [],
 ) -> Unit {
   self.start(
     repair~,
@@ -291,10 +290,11 @@ async fn Listeners::launch(
     retire_existing=Some(role => self.retire(role)),
     launch=role => {
       let worker = self.worker(role)
-      if worker is (Dhcpd(_) | Dnsd(_)) {
-        self.start_provider(worker, args(role), reservations)
+      let binding = plan(role)
+      if binding is Reference(_) {
+        start_dns(binding.arguments(worker))
       } else {
-        start_dns(args(role))
+        self.start_provider(worker, binding)
       }
       guard worker.pid() is Some(_) else { fail("listener did not start") }
     },

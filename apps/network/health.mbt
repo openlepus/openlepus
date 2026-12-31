@@ -57,7 +57,7 @@ fn wireless_checks(services : Listeners?) -> Checks[@model.WirelessSettings] {
             }
           },
           repair=_ => {
-            listeners.launch(role => listeners.radio_args(role), repair=true)
+            listeners.launch(role => listeners.radio_plan(role), repair=true)
           },
         ),
       ),
