@@ -76,3 +76,49 @@ async fn read_socket_tables(read : async (String) -> String) -> SocketSnapshot {
   }
   { sockets: result, ipv6_available: missing_ipv6 == 0, }
 }
+
+///|
+/// A queue sample is scoped to one unconnected IPv4 socket. A shared
+/// endpoint, incomplete table or missing inode provides no evidence.
+fn udp_queue(
+  text : String,
+  address : String,
+  port : Int32,
+) -> (UInt64, UInt32)? raise {
+  let lines = text.split("\n").to_array()
+  guard lines.length() > 1 &&
+    lines[0].contains("local_address") &&
+    lines[0].contains("rx_queue") &&
+    text.has_suffix("\n") else {
+    return None
+  }
+  let mut found = None
+  for i in 1..<lines.length() {
+    let line = lines[i]
+    if line.trim().is_empty() {
+      continue
+    }
+    guard parse_socket_line(line.to_owned(), "udp", false) is Some(socket) &&
+      socket.address == address &&
+      socket.port == port else {
+      continue
+    }
+    let fields = line.split(" ").filter(s => !s.is_empty()).to_array()
+    guard found is None &&
+      fields.length() >= 10 &&
+      fields[4].split_once(":") is Some((_, rx)) &&
+      rx.length() == 8 else {
+      return None
+    }
+    let inode = @string.parse_uint64(fields[9], radix=10)
+    guard inode > 0UL else { return None }
+    found = Some((inode, @string.parse_uint(rx, radix=16)))
+  }
+  found
+}
+
+///|
+/// Read only after a local probe has timed out.
+pub async fn udp_backlog(address : String, port : Int32) -> (UInt64, UInt32)? {
+  udp_queue(@processes.read_text("/proc/net/udp", limit=2097152), address, port)
+}

@@ -62,14 +62,14 @@ async test "a local UDP transaction distinguishes a reply, silence and a refused
 }
 
 ///|
-test "only repeated stops of one previously responsive DNS child permit recovery" {
+test "repeated stops require one previously responsive DNS child" {
   let tail = " 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 123 20"
   let stat = "42 (dns) name) T" + tail
-  assert_eq(stopped_since(stat, 42), Some(123UL))
-  assert_eq(stopped_since(stat, 43), None)
-  assert_eq(stopped_since("42 (dns) T 0", 42), None)
-  for state in ["S", "R", "D", "t", "Z"] {
-    assert_eq(stopped_since("42 (dns) T name) " + state + tail, 42), None)
+  assert_eq(probe_process(stat, 42), Some((123UL, true)))
+  assert_eq(probe_process(stat, 43), None)
+  assert_eq(probe_process("42 (dns) T 0", 42), None)
+  for state in ["D", "t", "Z"] {
+    assert_eq(probe_process("42 (dns) T name) " + state + tail, 42), None)
   }
   assert_true(DnsWatch::Starting.miss(123UL, 0L) is Starting)
   let first = DnsWatch::Armed.miss(123UL, 0L)
@@ -142,4 +142,36 @@ async test "a DNS probe loses authority across reload, cancellation and replacem
       services.retire(Dns)
     })
   })
+}
+
+///|
+test "local silence needs sustained backlog growth on one DNS listener" {
+  let tail = " 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 123 20"
+  for state in ["S", "R"] {
+    assert_eq(
+      probe_process("42 (dns) " + state + tail, 42),
+      Some((123UL, false)),
+    )
+  }
+  let first = Some((7UL, 128U))
+  assert_true(DnsWatch::Starting.backlog(42UL, first, 0L) is Starting)
+  let watch = DnsWatch::Armed
+    .backlog(42UL, first, 0L)
+    .backlog(42UL, Some((7UL, 256U)), 2000L)
+  let next = Some((7UL, 384U))
+  assert_true(watch.backlog(42UL, next, 4000L) is Queued(_, _, _, _, 3))
+  for
+    (owner, queue, now) in [
+      (43UL, next, 4000L),
+      (42UL, Some((8UL, 384U)), 4000L),
+      (42UL, first, 4000L),
+      (42UL, Some((7UL, 256U)), 4000L),
+      (42UL, next, 3999L),
+      (42UL, next, 34001L),
+    ] {
+    assert_true(watch.backlog(owner, queue, now) is Queued(_, _, _, _, 1))
+  }
+  assert_true(watch.backlog(42UL, None, 4000L) is Armed)
+  assert_true(watch.backlog(42UL, Some((7UL, 0U)), 4000L) is Armed)
+  assert_true(watch.miss(42UL, 4000L) is Paused(_, _, 1))
 }

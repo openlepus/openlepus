@@ -20,6 +20,7 @@ import {
   "openlepus/services/linux/roles",
   "openlepus/services/metrics",
   "openlepus/services/netlink",
+  "openlepus/services/listeners",
   "openlepus/services/router",
   "openlepus/services/restart",
   "moonbitlang/core/string",
