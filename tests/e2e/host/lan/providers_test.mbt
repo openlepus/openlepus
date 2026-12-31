@@ -200,7 +200,9 @@ async fn provider_args(dir : String) -> Array[String] {
 
 ///|
 async test "independent workers preserve the wired lease and local DNS" {
-  @lab.isolated(timeout=90000, (group, dir) => {
+  // Two additional independent reap windows and one healthy interval.
+  let budget = if @lab.profile() == "native" { 164000 } else { 90000 }
+  @lab.isolated(timeout=budget, (group, dir) => {
     let args = provider_args(dir)
     let listener = @socket.TcpServer(@socket.Addr::parse("127.0.0.1:0"))
     defer listener.close()
@@ -268,15 +270,39 @@ async test "independent workers preserve the wired lease and local DNS" {
       dns()
       renew()
       before.compare(census(vm))
-      vm.send("pause-dns")
-      ignore(vm.until("^init: pause-dns pid=" + pid + "$"))
-      renew()
-      ignore(vm.until("^MC1 reaped role=dns pid=" + pid + "$", timeout=32000))
-      let after = census(vm)
-      before.compare(after, replaced="dns")
-      dns()
-      renew()
-      before = after
+      for attempt in 1..<4 {
+        if attempt == 3 {
+          // Exercise five normal two-second probe intervals before the
+          // last fault. Check continuity, including the process lifetimes.
+          for _ in 0..<5 {
+            @async.sleep(2000)
+            dns()
+          }
+          renew()
+          before.compare(census(vm))
+        }
+        let child = before.children["dns"]["pid"]
+        vm.send("pause-dns")
+        ignore(vm.until("^init: pause-dns pid=" + child + "$"))
+        let paused = @async.now()
+        renew()
+        ignore(
+          vm.until("^MC1 reaped role=dns pid=" + child + "$", timeout=32000),
+        )
+        let reaped = @async.now()
+        let after = census(vm)
+        before.compare(after, replaced="dns")
+        let replaced = @async.now()
+        dns()
+        let answered = @async.now()
+        renew()
+        dns()
+        after.compare(census(vm))
+        println(
+          "DNS suspension \{attempt} elapsed ms reap=\{reaped-paused} replacement=\{replaced-paused} answer=\{answered-paused}",
+        )
+        before = after
+      }
     }
     for role in ["dhcp", "dns", "ntp"] {
       if !before.children.contains(role) {

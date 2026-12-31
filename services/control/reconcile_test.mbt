@@ -127,6 +127,18 @@ async test "a later healthy observation does not credit an unverified repair" {
   assert_eq(controller.poll(()), Some(Ready))
   assert_eq(starts, 1)
   assert_eq(controller.repairs(), 0UL)
+  // Recovery resets both the next probe and the retry after another miss.
+  condition = Drifted
+  now.val = 7999L
+  assert_eq(controller.poll(()), None)
+  now.val = 8000L
+  assert_eq(controller.poll(()), Some(TimedOut))
+  assert_eq(starts, 2)
+  now.val = 9999L
+  assert_eq(controller.poll(()), None)
+  now.val = 10000L
+  assert_eq(controller.poll(()), Some(TimedOut))
+  assert_eq(starts, 2)
 }
 
 ///|
