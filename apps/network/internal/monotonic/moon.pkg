@@ -1,0 +1,5 @@
+import {
+  "openlepus/services/linux",
+}
+
+virtual(has_default: true)
