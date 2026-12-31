@@ -8,6 +8,8 @@ import {
 // Values
 pub async fn listening_sockets() -> @model.SocketSnapshot
 
+pub async fn udp_backlog(String, Int32) -> (UInt64, UInt32)?
+
 // Errors
 
 // Types and methods

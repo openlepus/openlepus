@@ -41,6 +41,17 @@ async test "read a bounded live socket snapshot" {
   defer listener.close()
   let udp = @socket.UdpServer(@socket.Addr::parse("127.0.0.1:0"))
   defer udp.close()
+  let port = udp.local_addr().port.to_int()
+  let (inode, idle) = udp_backlog("127.0.0.1", port).unwrap()
+  assert_eq(idle, 0U)
+  let client = @socket.UdpClient(udp.local_addr())
+  defer client.close()
+  client.send(b"pending")
+  let (current, queued) = udp_backlog("127.0.0.1", port).unwrap()
+  assert_eq(current, inode)
+  assert_true(queued > 0U)
+  ignore(udp.recv())
+  assert_eq(udp_backlog("127.0.0.1", port), Some((inode, 0U)))
   let sockets = listening_sockets().sockets
   assert_true(
     sockets

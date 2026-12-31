@@ -57,23 +57,26 @@ async fn query_dns(target : @socket.Addr, marker : String) -> @model.Condition {
 
 ///|
 /// A channel belongs to one foreground child. Only a verified local answer
-/// arms it. Corroborate silence with Linux job-control stops, never CPU use,
-/// a sleeping worker, a debugger stop or a failed upstream request.
+/// arms it. Require a stopped child or a growing receive queue on the
+/// same listener. A running or sleeping process alone proves neither.
 priv enum DnsWatch {
   Starting
   Armed
   Paused(UInt64, Int64, Int32)
+  Queued(UInt64, UInt64, UInt32, Int64, Int32)
 }
 
 ///|
-fn stopped_since(stat : String, pid : Int32) -> UInt64? {
+fn probe_process(stat : String, pid : Int32) -> (UInt64, Bool)? {
   guard stat.has_prefix("\{pid} (") &&
     stat.rev_split_once(") ") is Some((_, tail)) else {
     return None
   }
   let fields = tail.split(" ").to_array()
-  guard fields.length() >= 20 && fields[0] == "T" else { return None }
-  Some(@string.parse_uint64(fields[19], radix=10)) catch {
+  guard fields.length() >= 20 && fields[0] is ("T" | "R" | "S") else {
+    return None
+  }
+  Some((@string.parse_uint64(fields[19], radix=10), fields[0] == "T")) catch {
     _ => None
   }
 }
@@ -94,7 +97,26 @@ fn DnsWatch::miss(
 }
 
 ///|
-/// A late observer cannot corroborate a stopped worker. Clock failures
+fn DnsWatch::backlog(
+  self : DnsWatch,
+  started : UInt64,
+  queue : (UInt64, UInt32)?,
+  now : Int64,
+) -> DnsWatch {
+  guard !(self is Starting) else { return Starting }
+  guard queue is Some((inode, bytes)) && bytes > 0U else { return Armed }
+  match self {
+    Queued(previous, socket, size, last, count) if previous == started &&
+      inode == socket &&
+      bytes > size &&
+      now - last >= 2000L &&
+      now - last <= 32000L => Queued(started, inode, bytes, now, count + 1)
+    _ => Queued(started, inode, bytes, now, 1)
+  }
+}
+
+///|
+/// A late observer cannot corroborate a stalled worker. Clock failures
 /// propagate to the listener owner as unknown evidence.
 fn dns_timeout_sample(start_ms : Int64, now_ms : Int64) -> Int64? {
   let elapsed = now_ms - start_ms
@@ -158,16 +180,27 @@ async fn Listeners::dns_status(
     } else if result is None && !(watch is Starting) {
       let pid = channel.process.pid
       let stat = @fs.read_text("/proc/\{pid}/stat")
+      guard probe_process(stat, pid) is Some((started, stopped)) else {
+        return (TimedOut, Ready)
+      }
+      let queue = if stopped {
+        None
+      } else {
+        @listeners.udp_backlog(address, 53)
+      }
       if dns_timeout_sample(start, @monotonic.now_ms()) is Some(now) &&
-        stopped_since(stat, pid) is Some(started) &&
         self.accepts_dns_probe(
           channel,
           generation,
           before,
           cancelled=@async.is_being_cancelled(),
         ) {
-        channel.watch = watch.miss(started, now)
-        if channel.watch is Paused(_, _, 3) {
+        channel.watch = if stopped {
+          watch.miss(started, now)
+        } else {
+          watch.backlog(started, queue, now)
+        }
+        if channel.watch is (Paused(_, _, 3) | Queued(_, _, _, _, 3)) {
           // Reap the pinned child before the normal reconciliation path
           // can launch its successor. Keep the DHCP observation separate.
           self.retire(Dns)
