@@ -254,6 +254,54 @@ async fn dns_fixture(timeout : Int32, run : async (DnsLab) -> Unit) -> Unit {
 }
 
 ///|
+async fn DnsLab::ping(self : DnsLab) -> Unit {
+  self.vm.child.stdin.write(b"ping\n")
+  assert_eq(self.vm.child.stdout.text.read_line(), Some("pong"))
+}
+
+///|
+async test "DNS loop stalls delay both control and local answers without losing the listener" {
+  dns_fixture(12000, d => {
+    let worker = d.vm.child
+    let record = @network.dns_record(16, b"\x05wired", ttl=0)
+    for fault in ["block", "spin"] {
+      d.ping()
+      d.expect(d.query("ready.openlepus.test", kind=16), record~, cached=true)
+      worker.stdin.write(@utf8.encode(fault + "\n"))
+      assert_eq(worker.stdout.text.read_line(), Some("stalling"))
+      let start = @async.now()
+      let q = d.query("ready.openlepus.test", kind=16)
+      d.send(q)
+      @async.with_task_group(group => {
+        let mut progress = false
+        let ping = group.spawn(() => {
+          d.ping()
+          progress = true
+        })
+        assert_true(@async.with_timeout_opt(500, () => d.udp.recv()) is None)
+        assert_false(progress)
+        let detection = @async.now() - start
+        ping.wait()
+        // Consume the late datagram separately. Only new transactions
+        // can establish that the listener continues to serve clients.
+        d.expect(q, record~)
+        for _ in 0..<2 {
+          d.expect(
+            d.query("ready.openlepus.test", kind=16),
+            record~,
+            cached=true,
+          )
+        }
+        assert_true(worker.try_wait() is None)
+        println(
+          "DNS \{fault} first miss ms=\{detection} verified ms=\{@async.now()-start}",
+        )
+      })
+    }
+  })
+}
+
+///|
 async test "resolver replacement closes silent exchanges without another query" {
   dns_fixture(10000, d => {
     for
@@ -425,7 +473,12 @@ async test "Linux DNS forwarding between isolated loopback peers" {
     d.send(stalled, tcp=true)
     ignore(upstream.take(silent))
     ignore(upstream.take(stalled, tcp=true))
-    ready()
+    // Both forwarding handlers are waiting. The loop and local service
+    // must still respond independently before the upstream timeout.
+    @async.with_timeout(500, () => {
+      d.ping()
+      ready()
+    })
     d.expect(silent, code=2)
     d.expect(stalled, code=2, tcp=true)
     d.expect(d.query("silent.example"), code=2, cached=true)
