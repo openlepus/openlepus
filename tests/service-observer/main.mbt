@@ -45,6 +45,7 @@ const NTP = 6
 ///|
 priv enum Command {
   Snapshot(Bool)
+  WiredPath
   Interrupt(Int32)
   Intent
   Reboot
@@ -60,6 +61,7 @@ fn Profile::command(
   supervised~ : Bool = false,
 ) -> Command? {
   match (self, line) {
+    (Native, b"wired-path") if supervised => Some(WiredPath)
     (_, b"snapshot") => Some(Snapshot(false))
     (Native, b"snapshot-wakes") => Some(Snapshot(false))
     (Direct, b"snapshot-disabled") => Some(Snapshot(true))
@@ -91,6 +93,10 @@ fn Layout::execute(self : Layout, line : Bytes) -> Bool {
   let cmd = match
     self.profile.command(line, supervised=self.name == "single-lan") {
     None => return false
+    Some(WiredPath) => {
+      println("MC1 path " + wired_path())
+      return true
+    }
     Some(Reboot) => return signal(1, 2) == 0 // SIGINT
     Some(Intent) => {
       let record = line + b"\n"
@@ -124,7 +130,7 @@ fn Layout::execute(self : Layout, line : Bytes) -> Bool {
     Duplicate =>
       return duplicate_owner(@utf8.encode(self.paths[NETWORK] + "\u0000")) == 0
     Interrupt(role) => return self.interrupt(s, role, line)
-    Intent | Reboot => return false
+    WiredPath | Intent | Reboot => return false
   }
   true
 }

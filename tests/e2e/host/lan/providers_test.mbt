@@ -145,6 +145,7 @@ async fn Census::interrupt(
 async fn provider_args(
   dir : String,
   supervised~ : Bool = false,
+  reuse~ : Bool = false,
 ) -> Array[String] {
   let profile = @lab.profile()
   assert_true(profile is ("dhcp" | "dns" | "native"))
@@ -216,7 +217,7 @@ async fn provider_args(
   let i = args.search("-append").unwrap() + 1
   args[i] = args[i].replace_all(old="init=/init", new="init=/observer")
   args.append(["-smp", @lab.router_cpus()])
-  @lab.state_disk(args, dir)
+  @lab.state_disk(args, dir, reuse~)
   @lab.link(
     args,
     "wan",
@@ -232,15 +233,8 @@ async test "independent workers preserve the wired lease and local DNS" {
   let budget = if @lab.profile() == "native" { 164000 } else { 90000 }
   @lab.isolated(timeout=budget, (group, dir) => {
     let args = provider_args(dir)
-    let listener = @socket.TcpServer(@socket.Addr::parse("127.0.0.1:0"))
+    let listener = lan_listener(args)
     defer listener.close()
-    @lab.link(
-      args,
-      "lan",
-      "12:01",
-      "server=off,addr.type=inet,addr.host=127.0.0.1,addr.port=" +
-      listener.local_addr().port.to_string(),
-    )
     let vm = @lab.console(group, args)
     defer @async.protect_from_cancel(() => vm.machine.stop())
     ignore(vm.until("^routing ready wan=eth1 lan=eth0$"))
@@ -291,16 +285,7 @@ async test "independent workers preserve the wired lease and local DNS" {
     let mut before = census(vm)
     before.compare(census(vm))
     if @lab.profile() == "native" {
-      // A sibling launched under PID 1 has a valid parent and executable.
-      // It must exit before touching the live owner's workers or inbox.
-      vm.send("duplicate-owner")
-      let contender = vm.until("^MC1 duplicate pid=").split("=").to_array()[1].to_owned()
-      assert_true(@string.parse_int(contender) > 1)
-      assert_true(contender != before.children["network"]["pid"])
-      ignore(
-        vm.until("^init: reaped pid=" + contender + " status=64$", timeout=5000),
-      )
-      before.compare(census(vm))
+      before.reject_duplicate(vm, supervised=false)
       dns()
       renew()
       let owner = before.children["network"]["pid"]
@@ -319,47 +304,7 @@ async test "independent workers preserve the wired lease and local DNS" {
       }
       renew()
       dns()
-      before = replacement
-      let pid = before.children["dns"]["pid"]
-      vm.send("brief-dns")
-      ignore(vm.until("^init: brief-dns pid=" + pid + "$", timeout=16000))
-      ignore(vm.until("^MC1 resumed role=dns pid=" + pid + "$", timeout=32000))
-      dns()
-      renew()
-      before.compare(census(vm))
-      for attempt in 1..<4 {
-        if attempt == 3 {
-          // Exercise five normal two-second probe intervals before the
-          // last fault. Check continuity, including the process lifetimes.
-          for _ in 0..<5 {
-            @async.sleep(2000)
-            dns()
-          }
-          renew()
-          before.compare(census(vm))
-        }
-        let child = before.children["dns"]["pid"]
-        vm.send("pause-dns")
-        ignore(vm.until("^init: pause-dns pid=" + child + "$"))
-        let paused = @async.now()
-        renew()
-        ignore(
-          vm.until("^MC1 reaped role=dns pid=" + child + "$", timeout=32000),
-        )
-        let reaped = @async.now()
-        let after = census(vm)
-        before.compare(after, replaced="dns")
-        let replaced = @async.now()
-        dns()
-        let answered = @async.now()
-        renew()
-        dns()
-        after.compare(census(vm))
-        println(
-          "DNS suspension \{attempt} elapsed ms reap=\{reaped-paused} replacement=\{replaced-paused} answer=\{answered-paused}",
-        )
-        before = after
-      }
+      before = replacement.exercise_watchdog(vm, dns, renew, supervised=false)
     }
     for role in ["dhcp", "dns", "ntp"] {
       if !before.children.contains(role) {
@@ -480,17 +425,10 @@ async test "PID 1 retains native DHCP and DNS across Network replacement" {
   if @lab.profile() != "native" {
     return
   }
-  @lab.isolated(timeout=95000, (group, dir) => {
+  @lab.isolated(timeout=164000, (group, dir) => {
     let args = provider_args(dir, supervised=true)
-    let listener = @socket.TcpServer(@socket.Addr::parse("127.0.0.1:0"))
+    let listener = lan_listener(args)
     defer listener.close()
-    @lab.link(
-      args,
-      "lan",
-      "12:01",
-      "server=off,addr.type=inet,addr.host=127.0.0.1,addr.port=" +
-      listener.local_addr().port.to_string(),
-    )
     let vm = @lab.console(group, args)
     defer @async.protect_from_cancel(() => vm.machine.stop())
     ignore(vm.until("^routing ready wan=eth1 lan=eth0$"))
@@ -507,6 +445,7 @@ async test "PID 1 retains native DHCP and DNS across Network replacement" {
     }
     dns()
     let before = census(vm, supervised=true)
+    before.reject_duplicate(vm, supervised=true)
     let owner = before.children["network"]["pid"]
     takeover(group, dir, vm, owner, socket, link, ip, during=() => {
       dns()
@@ -528,15 +467,12 @@ async test "PID 1 retains native DHCP and DNS across Network replacement" {
     let recovered = census(vm, supervised=true)
     renewed.compare(recovered, replaced="dns")
     dns()
-    let pid = recovered.children["dns"]["pid"]
-    vm.send("pause-dns")
-    ignore(vm.until("^init: pause-dns pid=" + pid + "$"))
-    assert_eq(link.request(10, "desk", 3, Some(ip), unicast=true), ip)
-    ignore(vm.until("^MC1 reaped role=dns pid=" + pid + "$", timeout=32000))
-    let healthy = census(vm, supervised=true)
-    recovered.compare(healthy, replaced="dns")
-    dns()
-    assert_eq(link.request(10, "desk", 3, Some(ip), unicast=true), ip)
+    let healthy = recovered.exercise_watchdog(
+      vm,
+      dns,
+      () => assert_eq(link.request(10, "desk", 3, Some(ip), unicast=true), ip),
+      supervised=true,
+    )
 
     let manager = healthy.children["manager"]["pid"]
     vm.send("restart")
@@ -610,7 +546,14 @@ async fn takeover(
     )
     assert_eq(link.receive(10, ip, 9000, src=target), body)
   }
+  async fn path() -> String {
+    vm.send("wired-path")
+    let line = vm.until("^MC1 path ", timeout=3000)
+    guard line.has_prefix("MC1 path sockets=") else { fail(line) }
+    line
+  }
   exchange(0UL)
+  let initial = if during is Some(_) { Some(path()) } else { None }
   vm.send("kill-owner")
   ignore(vm.until("^init: kill-owner pid=" + owner + "$"))
   let mut reaped = None
@@ -620,6 +563,9 @@ async fn takeover(
     let observer = tasks.spawn(() => {
       ignore(vm.until("^MC1 reaped role=network pid=" + owner + "$"))
       reaped = Some(@async.now())
+      if initial is Some(expected) {
+        assert_eq(path(), expected)
+      }
       ignore(vm.until("^retained static forwarding$"))
       ignore(vm.until("^routing ready wan=eth1 lan=eth0$"))
       ready = true
@@ -656,6 +602,9 @@ async fn takeover(
       }
     }
     observer.wait()
+    if initial is Some(expected) {
+      assert_eq(path(), expected)
+    }
     assert_true(sent > 0UL)
     exchange(sent + 1UL)
     assert_eq(probed, during is Some(_))
@@ -708,4 +657,120 @@ async fn sample_idle(
       "cost role=\{name} pss_kib=\{pss} cpu_ticks=\{cpu} voluntary=\{switches}\{extra}",
     )
   }
+}
+
+///|
+async fn Census::reject_duplicate(
+  before : Census,
+  vm : @lab.Console,
+  supervised~ : Bool,
+) -> Unit {
+  // A sibling launched under PID 1 has a valid parent and executable.
+  // It must exit before touching the live owner's workers or inbox.
+  vm.send("duplicate-owner")
+  let contender = vm.until("^MC1 duplicate pid=").split("=").to_array()[1].to_owned()
+  assert_true(@string.parse_int(contender) > 1)
+  assert_true(contender != before.children["network"]["pid"])
+  ignore(
+    vm.until("^init: reaped pid=" + contender + " status=64$", timeout=5000),
+  )
+  before.compare(census(vm, supervised~))
+}
+
+///|
+async fn Census::exercise_watchdog(
+  self : Census,
+  vm : @lab.Console,
+  dns : async () -> Unit,
+  renew : async () -> Unit,
+  supervised~ : Bool,
+) -> Census {
+  let mut before = self
+  let pid = before.children["dns"]["pid"]
+  vm.send("brief-dns")
+  ignore(vm.until("^init: brief-dns pid=" + pid + "$", timeout=16000))
+  ignore(vm.until("^MC1 resumed role=dns pid=" + pid + "$", timeout=32000))
+  dns()
+  renew()
+  before.compare(census(vm, supervised~))
+  for attempt in 1..<4 {
+    if attempt == 3 {
+      // Exercise five normal two-second probe intervals before the
+      // last fault. Check continuity, including the process lifetimes.
+      for _ in 0..<5 {
+        @async.sleep(2000)
+        dns()
+      }
+      renew()
+      before.compare(census(vm, supervised~))
+    }
+    let child = before.children["dns"]["pid"]
+    vm.send("pause-dns")
+    ignore(vm.until("^init: pause-dns pid=" + child + "$"))
+    let paused = @async.now()
+    renew()
+    ignore(vm.until("^MC1 reaped role=dns pid=" + child + "$", timeout=32000))
+    let reaped = @async.now()
+    let after = census(vm, supervised~)
+    before.compare(after, replaced="dns")
+    let replaced = @async.now()
+    dns()
+    let answered = @async.now()
+    renew()
+    dns()
+    after.compare(census(vm, supervised~))
+    println(
+      "DNS suspension supervised=\{supervised} attempt=\{attempt} elapsed ms reap=\{reaped-paused} replacement=\{replaced-paused} answer=\{answered-paused}",
+    )
+    before = after
+  }
+  before
+}
+
+///|
+async fn lan_listener(args : Array[String]) -> @socket.TcpServer {
+  let listener = @socket.TcpServer(@socket.Addr::parse("127.0.0.1:0"))
+  @lab.link(
+    args,
+    "lan",
+    "12:01",
+    "server=off,addr.type=inet,addr.host=127.0.0.1,addr.port=" +
+    listener.local_addr().port.to_string(),
+  )
+  listener
+}
+
+///|
+async test "wired layout rollback preserves offline leases in both directions" {
+  guard @lab.profile() == "native" else { return }
+  @lab.isolated(timeout=90000, (group, dir) => {
+    let prior = []
+    for index, supervised in [false, true, false] {
+      let args = provider_args(dir, supervised~, reuse=index > 0)
+      let listener = lan_listener(args)
+      defer listener.close()
+      let vm = @lab.console(group, args)
+      defer @async.protect_from_cancel(() => vm.machine.stop())
+      ignore(vm.until("^routing ready wan=eth1 lan=eth0$"))
+      let socket = listener.accept()
+      defer socket.close()
+      let link = @network.Link::new(
+        socket,
+        b"\x52\x54\x00\x00\x12\x01",
+        timeout=1000,
+      )
+      let client = 10 + index
+      let name = "desk" + index.to_string()
+      let ip = link.bind(client, name)
+      // The earlier clients stay offline. Their names and addresses must
+      // come from durable leases, even after returning to the first layout.
+      for old, address in prior {
+        assert_not_eq(ip, address)
+        link.lookup(client, ip, "desk" + old.to_string(), Some(address))
+      }
+      link.lookup(client, ip, name, Some(ip))
+      prior.push(ip)
+      ignore(census(vm, supervised~))
+    }
+  })
 }

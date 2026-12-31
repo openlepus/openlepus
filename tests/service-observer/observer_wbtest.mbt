@@ -25,6 +25,7 @@ test "only single admits a real provider and only Direct admits fixture intent" 
   assert_true(
     Native.command(b"restart", supervised=true) is Some(Interrupt(MANAGER)),
   )
+  assert_true(Native.command(b"wired-path", supervised=true) is Some(WiredPath))
   assert_true(Native.command(b"reboot", supervised=true) is Some(Reboot))
   assert_true(Fixtures.command(b"restart") is Some(Interrupt(MANAGER)))
 }
@@ -58,7 +59,7 @@ test "real profiles can only observe and interrupt their own workers" {
     for
       line in [
         b"restart", b"reboot", b"disable-dhcp", b"snapshot-disabled", b"kill-dns\x00",
-        b"wan-status",
+        b"wan-status", b"wired-path",
       ] {
       assert_true(plan.command(line) is None)
     }
