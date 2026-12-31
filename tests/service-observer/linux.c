@@ -83,7 +83,7 @@ int mc_action(const char *line, int size) {
   return -1;
 }
 
-// Fixed fault in the disposable observer guest, after boot() verified PID 1.
+// Fixed fault in the disposable observer guest, after the observer verified PID 1 at startup.
 int mc_disable_forwarding(void) {
   if (getppid() != 1) return -1;
   int fd = open("/proc/sys/net/ipv4/ip_forward", O_WRONLY | O_CLOEXEC);
