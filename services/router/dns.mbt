@@ -33,16 +33,48 @@ fn dns_boot_seconds() -> UInt64 raise {
 }
 
 ///|
+/// A foreground DNS worker owns one subnet for its entire lifetime. Its
+/// start time cannot change. Readers still check the live process on every
+/// observation. Never cache another worker's identity or a failed write.
+let last_dns_report : Ref[(@service.Subnet, DnsReport)?] = Ref(None)
+
+///|
+fn DnsReport::can_skip(
+  self : DnsReport,
+  stats : @dns.Stats,
+  now : UInt64,
+) -> Bool {
+  // Refresh even identical counters halfway through the evidence lifetime.
+  now >= self.at &&
+  now - self.at < @model.EVIDENCE_LIFETIME_SECONDS / 2UL &&
+  self.stats == stats
+}
+
+///|
 pub async fn report_dns(subnet : @service.Subnet, stats : @dns.Stats) -> Unit {
-  guard live.native_dns() &&
-    owner_of(@fs.read_text("/proc/self/stat")) is Some(owner) else {
-    return
+  guard live.native_dns() else { return }
+  let at = dns_boot_seconds()
+  let owner = match last_dns_report.val {
+    Some((scope, previous)) if scope == subnet &&
+      previous.owner.pid == @linux.process_id() => {
+      if previous.can_skip(stats, at) {
+        return
+      }
+      previous.owner
+    }
+    _ => {
+      guard owner_of(@fs.read_text("/proc/self/stat")) is Some(owner) else {
+        return
+      }
+      owner
+    }
   }
-  let report : DnsReport = { owner, at: dns_boot_seconds(), stats, }
+  let report : DnsReport = { owner, at, stats, }
   replace_report(
     live.dns_reports(subnet) + ".stats",
     @json.to_json(report).stringify(),
   )
+  last_dns_report.val = Some((subnet, report))
 }
 
 ///|

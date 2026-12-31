@@ -43,10 +43,13 @@ int lepus_role_layout(char *buf, int size) {
 }
 
 int lepus_role_command(const char *path, char *buf, int size) {
-  int fd = open(path, O_RDONLY | O_CLOEXEC);
+  int fd = open(path, O_RDONLY | O_CLOEXEC | O_NONBLOCK | O_NOFOLLOW);
   if (fd < 0)
     return -1;
-  int n = read_bounded(fd, buf, size);
+  struct stat info;
+  int n = fstat(fd, &info) == 0 && S_ISREG(info.st_mode)
+              ? read_bounded(fd, buf, size)
+              : -1;
   close(fd);
   return n;
 }

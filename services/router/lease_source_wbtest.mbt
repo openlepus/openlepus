@@ -17,6 +17,9 @@ async test "lease generations follow the LAN DHCP owner across provider profiles
     defer @fs.remove(root, recursive=true)
     let state = State(root, profile~)
     let source = state.leases
+    // A complete PID prefix cannot authorize a truncated record.
+    replace(root + "/" + pidfile, owner.pid.to_string() + " ".repeat(32))
+    assert_true(state.lease_owner() is None)
     let other = if pidfile == "dns.pid" { "dhcp.pid" } else { "dns.pid" }
     assert_true(source.affects(Remove(pidfile)))
     assert_false(source.affects(Rename(old=other + ".tmp", new=other)))
@@ -184,6 +187,10 @@ async test "missing hints fall back to metadata, a bounded full read and polling
   let b = state.current_leases(22UL)
   assert_true(b.revision > a.revision)
   assert_true(b.rows.is_empty())
+  // A linked table cannot act as a local runtime record.
+  @fs.rename(path, path + ".old")
+  @fs.symlink(path, target=path + ".old")
+  assert_eq(state.lease_table(now=23UL), ([], None, None))
 }
 
 ///|

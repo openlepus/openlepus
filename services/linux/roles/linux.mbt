@@ -12,12 +12,12 @@ extern "C" fn read_layout(buf : FixedArray[Byte], size : Int32) -> Int32 = "lepu
 
 ///|
 fn read_command(pid : Int32, buf : FixedArray[Byte], size : Int32) -> Int32 {
-  read_command_file(c_string("/proc/\{pid}/cmdline"), buf, size)
+  read_role_file(c_string("/proc/\{pid}/cmdline"), buf, size)
 }
 
 ///|
 #borrow(path, buf)
-extern "C" fn read_command_file(
+extern "C" fn read_role_file(
   path : Bytes,
   buf : FixedArray[Byte],
   size : Int32,
@@ -73,3 +73,25 @@ fn follow_controller(parent : Int32) -> Bool {
 
 ///|
 extern "C" fn restrict_worker(uid : Int32, gid : Int32, parent : Int32) -> Bool = "lepus_restrict_worker"
+
+///|
+/// Read the small Linux identity records on tmpfs and procfs without a
+/// thread-pool round trip per open, read and close. Never use this for
+/// persistent data. A full buffer may be a prefix, so reject it.
+pub fn worker_stat(pidfile : String) -> (Int32, String)? {
+  fn record(path : String, bound : Int32) -> String? {
+    guard !path.contains("\u0000") else { return None }
+    let buf : FixedArray[Byte] = FixedArray::make(bound, 0)
+    let n = read_role_file(c_string(path), buf, bound)
+    guard n > 0 && n < bound else { return None }
+    Some(@utf8.decode(Bytes::from_array(buf[:n]))) catch {
+      _ => None
+    }
+  }
+  guard record(pidfile, 32) is Some(text) else { return None }
+  let pid = @string.parse_int(text.trim(), radix=10) catch { _ => return None }
+  guard pid > 1 && record("/proc/\{pid}/stat", 4096) is Some(stat) else {
+    return None
+  }
+  Some((pid, stat))
+}

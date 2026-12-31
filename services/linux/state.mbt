@@ -44,3 +44,18 @@ pub fn state_writable(
   guard result is Some(writable) else { fail("missing state mount") }
   writable
 }
+
+///|
+#borrow(path, out)
+extern "C" fn run_ctime(path : Bytes, out : FixedArray[Int64]) -> Int32 = "openlepus_run_ctime"
+
+///|
+/// Only for the controller's regular files on local /run tmpfs.
+pub fn runtime_ctime(path : String) -> (Int64, Int32) raise {
+  let ts : FixedArray[Int64] = [0L, 0L]
+  guard !path.contains("\u0000") &&
+    run_ctime(@utf8.encode(path + "\u0000"), ts) == 0 else {
+    fail("runtime record unavailable")
+  }
+  (ts[0], ts[1].to_int())
+}
