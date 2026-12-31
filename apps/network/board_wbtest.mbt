@@ -190,10 +190,11 @@ fn alternative_settings() -> @model.Settings {
 test "a bridged station shares LAN policy, listeners and health checks" {
   let ports = lab_ports("eth1", "eth0", shared=true)
   assert_true(ports.wireless_subnet() is None)
-  let rules = ports.rules(@model.Settings::initial())
-  assert_false(rules.contains("wlan0"))
-  assert_false(rules.contains("10.43.0."))
-  assert_true(rules.contains("iifname \"eth0\" udp dport 67 accept"))
+  let settings = @model.Settings::initial()
+  assert_eq(
+    ports.rules(settings),
+    wired_ports(Some("eth1"), Some("eth0")).rules(settings),
+  )
   assert_true(
     ports.dns_records().contains("--host-record=origin.test,192.0.2.1"),
   )
@@ -211,38 +212,88 @@ test "wired policy stays independent of radio and origin across settings changes
   for s in [initial, changed, initial] {
     let subnet = if s == initial { "10.42.0.0/24" } else { "172.22.8.0/23" }
     assert_true(s.problem(wireless=lab.wireless_subnet()) is None)
-    let wired = direct.rules(s)
-    let simulated = lab.rules(s)
-    assert_true(
-      simulated.contains(
-        "iifname \"wlan0\" ip daddr 10.43.0.1 udp dport 53 accept",
-      ),
-    )
-    assert_true(simulated.contains("iifname \"wlan0\" udp dport 67 accept"))
-    for rules in [wired, simulated] {
-      assert_false(rules.contains("udp dport { 53, 67 }"))
-      assert_true(rules.contains("iifname \"eth0\" udp dport 67 accept"))
-      assert_true(
-        rules.contains("iifname \"eth0\" ip daddr \{s.lan} udp dport 53 accept"),
+    let source = s.port(Lan)
+    assert_eq(source.network(), subnet)
+    for board in [direct, lab] {
+      guard board.rules(s) is Router(input~, forward~, nat~) else {
+        fail("missing router policy")
+      }
+      let radio = board.fixture is Some(_)
+      assert_eq(
+        input.contains({
+          matches: [Ingress("wlan0"), Destination("10.43.0.1"), Udp(53)],
+          decision: Accept,
+        }),
+        radio,
+      )
+      assert_eq(
+        input.contains({
+          matches: [Ingress("wlan0"), Udp(67)],
+          decision: Accept,
+        }),
+        radio,
+      )
+      assert_eq(
+        forward.contains({
+          matches: [
+            Ingress("wlan0"),
+            Egress("eth1"),
+            Source(lab_wireless),
+            Destination("192.0.2.1"),
+            Tcp(80),
+          ],
+          decision: Accept,
+        }),
+        radio,
+      )
+      assert_eq(
+        nat.contains({
+          matches: [Egress("eth1"), Source(lab_wireless)],
+          decision: Masquerade,
+        }),
+        radio,
       )
       assert_true(
-        rules.contains(
-          "iifname \"eth0\" ip daddr \{s.lan} tcp dport { 53, 443 } accept",
-        ),
+        input.contains({
+          matches: [Ingress("eth0"), Udp(67)],
+          decision: Accept,
+        }),
       )
+      for service in [@netlink.PacketMatch::Udp(53), Tcp(53), Tcp(443)] {
+        assert_true(
+          input.contains({
+            matches: [Ingress("eth0"), Destination(s.lan), service],
+            decision: Accept,
+          }),
+        )
+        assert_false(
+          input.contains({
+            matches: [Ingress("eth0"), service],
+            decision: Accept,
+          }),
+        )
+      }
+      let permit : @netlink.PacketRule = {
+        matches: [Ingress("eth0"), Egress("eth1"), Source(source)],
+        decision: Accept,
+      }
+      let deny : @netlink.PacketRule = {
+        matches: [Ingress("eth0"), Tcp(80)],
+        decision: Reject,
+      }
+      assert_true(forward.contains(permit))
+      assert_eq(forward.contains(deny), !s.allow_http)
+      if !s.allow_http {
+        assert_true(
+          forward.search(deny).unwrap() < forward.search(permit).unwrap(),
+        )
+      }
       assert_true(
-        rules.contains(
-          "iifname \"eth0\" oifname \"eth1\" ip saddr \{subnet} accept",
-        ),
+        nat.contains({
+          matches: [Egress("eth1"), Source(source)],
+          decision: Masquerade,
+        }),
       )
-      assert_true(
-        rules.contains("oifname \"eth1\" ip saddr \{subnet} masquerade"),
-      )
-      assert_eq(rules.contains("tcp dport 80 reject"), !s.allow_http)
-    }
-    for marker in ["wlan0", "10.43.", "192.0.2.1"] {
-      assert_false(wired.contains(marker))
-      assert_true(simulated.contains(marker))
     }
   }
 }
@@ -282,8 +333,10 @@ test "DNS uses the WAN resolver while DHCP advertises the LAN mask and router" {
 test "ordinary images never admit LAN time requests" {
   let direct = wired_ports(Some("eth1"), Some("eth0"))
   let s = @model.Settings::initial()
-  let closed = direct.rules(s)
-  assert_false(closed.contains("udp dport 123"))
+  guard direct.rules(s) is Router(input~, ..) else {
+    fail("missing router policy")
+  }
+  assert_false(input.any(rule => rule.matches.contains(Udp(123))))
 }
 
 ///|
@@ -303,26 +356,31 @@ async test "TF console filters link chatter without raising a quieter log level"
 test "router discovery is opt-in and restricted to the current wired subnet" {
   let wired = wired_ports(Some("wan"), Some("lan0"))
   let initial = @model.Settings::initial()
-  assert_false(wired.rules(initial, mdns=false).contains("5353"))
-  let first = wired.rules(initial, mdns=true)
-  let bridged = wired_ports(Some("wan"), Some("br-lan"))
-  assert_eq(
-    bridged.rules(initial, mdns=true),
-    first.replace_all(old="lan0", new="br-lan"),
-  )
+  fn discovery(policy : @netlink.Policy) -> Array[@netlink.PacketRule] raise {
+    guard policy is Router(input~, ..) else { fail("missing router policy") }
+    input.filter(rule => rule.matches.contains(Udp(5353)))
+  }
+  assert_true(discovery(wired.rules(initial, mdns=false)).is_empty())
+  for lan in ["lan0", "br-lan"] {
+    let board = wired_ports(Some("wan"), Some(lan))
+    for settings in [initial, alternative_settings()] {
+      let expected : Array[@netlink.PacketRule] = []
+      for target in ["224.0.0.251", settings.lan] {
+        expected.push({
+          matches: [
+            Ingress(lan),
+            Source(settings.port(Lan)),
+            Destination(target),
+            Udp(5353),
+          ],
+          decision: Accept,
+        })
+      }
+      assert_eq(discovery(board.rules(settings, mdns=true)), expected)
+    }
+  }
   assert_true(
-    first.contains(
-      "iifname \"lan0\" ip saddr 10.42.0.0/24 ip daddr { 224.0.0.251, 10.42.0.1 } udp dport 5353 accept",
-    ),
-  )
-  assert_true(first.contains("ip daddr 10.42.0.1 udp dport 53 accept"))
-  let changed = wired.rules(alternative_settings(), mdns=true)
-  assert_true(
-    changed.contains("ip saddr 172.22.8.0/23 ip daddr { 224.0.0.251,"),
-  )
-  assert_false(changed.contains("10.42.0.1"))
-  assert_false(
-    lab_ports("eth1", "eth0").rules(initial, mdns=true).contains("5353"),
+    discovery(lab_ports("eth1", "eth0").rules(initial, mdns=true)).is_empty(),
   )
 }
 

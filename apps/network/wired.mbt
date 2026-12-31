@@ -96,7 +96,7 @@ async fn Wired::activate(
       DefaultRoute => if s.wan_mode == Static { self.set_gateway(s.gateway) }
       DhcpDns => self.start_lan_dns(s)
       Https => self.start_httpd(s)
-      Forward => @fs.write_text(IP_FORWARD, "1\n")
+      Forward => self.activate_forwarding(s)
     }
     if mode is Boot {
       println("startup \{step.milestone()}")
