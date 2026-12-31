@@ -46,6 +46,7 @@ async fn start_wired(run : async (WiredStep) -> Unit) -> Unit {
 priv enum Activation {
   Boot
   Trial
+  Takeover
   Restore
 }
 
@@ -58,9 +59,28 @@ async fn Wired::activate(
   guard s.problem(wireless=self.wireless_subnet()) is None else {
     fail("invalid settings")
   }
-  // Only the initial boot can assume fresh VirtIO ports and no daemons.
+  // Only a replacement controller can inherit an already verified data path.
+  // Trials and rollback must still apply their own settings.
+  let retained = if mode is Takeover &&
+    s.wan_mode == Static &&
+    @netlink.static_ports_match(
+      self.wan,
+      s.port(Wan),
+      self.lan,
+      s.port(Lan),
+      s.gateway,
+    ) {
+    match self.forwarding_status(s) {
+      Ready => true
+      Drifted => false
+      Unknown | TimedOut | Disabled =>
+        fail("cannot verify forwarding during takeover")
+    }
+  } else {
+    false
+  }
   // A replacement owner or rollback retires the previous listeners first.
-  if mode is (Trial | Restore) {
+  if mode is (Trial | Restore | Takeover) {
     Daemon::Httpd.stop()
     Daemon::Ntpd.stop()
     self.services.stop()
@@ -68,8 +88,10 @@ async fn Wired::activate(
       fail("management address leased during admission")
     }
   }
-  @fs.write_text(IP_FORWARD, "0\n")
-  if mode is (Trial | Restore) {
+  if !retained {
+    @fs.write_text(IP_FORWARD, "0\n")
+  }
+  if !retained && mode is (Trial | Restore | Takeover) {
     // A previous connected route may belong to the other port in the new
     // plan. Remove both old addresses before installing either new one.
     @async.with_task_group(group => {
@@ -80,12 +102,19 @@ async fn Wired::activate(
   if s.wan_mode == Dhcp {
     set_ntp(None)
     self.set_resolver(None, reload=false)
-  } else if mode is (Trial | Restore) {
+  } else if mode is (Trial | Restore | Takeover) {
     @fs.remove(WAN_SERVERS, allow_missing=true)
     @fs.remove(WAN_NTP, allow_missing=true)
   }
   start_wired(step => {
     match step {
+      WanAddress | LanAddress | Policy | DefaultRoute if retained => ()
+      Forward if retained => {
+        guard self.forwarding_status(s) == Ready else {
+          fail("lost forwarding during takeover")
+        }
+        println("retained static forwarding")
+      }
       WanAddress =>
         match s.wan_mode {
           Static => @netlink.configure_ipv4(self.wan, s.port(Wan))

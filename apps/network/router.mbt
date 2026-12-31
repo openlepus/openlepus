@@ -66,7 +66,7 @@ async fn router(
         ),
       )
     }
-    client.activate(initial, if restarting { Restore } else { Boot })
+    client.activate(initial, if restarting { Takeover } else { Boot })
     @router.publish(Ports(wan~, lan~, wireless_subnet~))
     publish_active()
     @router.publish(Storage(Wired, owner.state))

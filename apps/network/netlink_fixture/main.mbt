@@ -161,7 +161,27 @@ async fn main {
     fail("test default route removal failed")
   }
   @netlink.set_gateway("eth0", "192.0.2.1")
+  async fn retained(gateway : String) -> Bool {
+    @netlink.static_ports_match(
+      "eth0",
+      { address: "192.0.2.2", prefix: 24, },
+      "eth1",
+      { address: "198.51.100.2", prefix: 24, },
+      gateway,
+    )
+  }
+  assert_false(retained("192.0.2.1"))
+  assert_true(
+    @netlink.mutate(
+      @model_netlink.DeleteAddress(index, b"\xc0\x00\x02\x03", 24),
+      20U,
+    )
+    is Applied,
+  )
+  assert_true(retained("192.0.2.1"))
+  assert_false(retained("192.0.2.254"))
   @netlink.clear_wan("eth0")
+  assert_false(retained("192.0.2.1"))
   @netlink.clear_wan("eth0") // cleanup is safe to repeat after interruption
   let retained_routes = @netlink.dump(@route.Routes, 16U)
   guard retained_routes.any(event => {

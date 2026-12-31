@@ -1,0 +1,66 @@
+///|
+/// Only a single connected prefix may accompany the checked default.
+/// route_cleanup validates the shape of each route before this comparison.
+fn connected_prefix(
+  routes : Array[@route.Event],
+  index : Int32,
+  address : @model.IPv4Interface,
+) -> Bool raise {
+  let expected = address.network()
+  let mut found = false
+  for event in routes {
+    if event is @route.RouteChanged(item, deleted=false) &&
+      item.family == 2 &&
+      item.table == 254U &&
+      item.output_interface == Some(index.reinterpret_as_uint()) &&
+      item.destination_prefix != 0 {
+      guard !found &&
+        item.destination is Some(ip) &&
+        "\{ip}/\{item.destination_prefix}" == expected else {
+        return false
+      }
+      found = true
+    }
+  }
+  found
+}
+
+///|
+/// The exclusive controller may reuse both ports only after a fresh
+/// observation. An interrupted dump or ambiguous owner cannot authorize
+/// destructive cleanup. Resolve both names again after reading the routes.
+pub async fn static_ports_match(
+  wan : String,
+  uplink : @model.IPv4Interface,
+  lan : String,
+  lan_address : @model.IPv4Interface,
+  gateway : String,
+) -> Bool {
+  guard @model.ipv4_bytes(gateway) is Some(bytes) else {
+    fail("invalid gateway")
+  }
+  let links = dump(@route.Links, 60U)
+  let w = find_interface(links, wan)
+  let l = find_interface(links, lan)
+  guard w != l else { fail("ambiguous ports") }
+  let addresses = dump(@route.Addresses, 61U)
+  let routes = dump(@route.Routes, 62U)
+  let default_ok = gateway_matches(routes, w, bytes)
+  let lan_defaults = route_cleanup(routes, l)
+  let wan_addresses = address_cleanup(addresses, w)
+  let lan_addresses = address_cleanup(addresses, l)
+  let current = dump(@route.Links, 63U)
+  guard find_interface(current, wan) == w && find_interface(current, lan) == l else {
+    fail("ports changed during observation")
+  }
+  default_ok &&
+  lan_defaults.is_empty() &&
+  link_is_up(current, wan, w) &&
+  link_is_up(current, lan, l) &&
+  wan_addresses ==
+  [@core_netlink.DeleteAddress(w, uplink.bytes(), uplink.prefix)] &&
+  lan_addresses ==
+  [@core_netlink.DeleteAddress(l, lan_address.bytes(), lan_address.prefix)] &&
+  connected_prefix(routes, w, uplink) &&
+  connected_prefix(routes, l, lan_address)
+}
