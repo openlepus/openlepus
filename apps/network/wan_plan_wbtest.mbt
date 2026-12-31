@@ -99,3 +99,44 @@ test "native DHCP grant validates a complete plan and preserves infinite leases"
   }
   assert_true(WanPlan::from_grant(settings, overlap, 1UL, None) is None)
 }
+
+///|
+async test "a repeated grant needs live gateway evidence before extending the lease" {
+  let settings = { ..@model.Settings::initial(), wan_mode: Dhcp, }
+  let grant = test_grant()
+  let original = WanPlan::from_grant(settings, grant, 1000UL, None).unwrap()
+  let renewed = WanPlan::from_grant(
+    settings,
+    {
+      ..grant,
+      deadlines: @dhcp.client_deadlines(60U, None, None, 31000UL, 31000UL).unwrap(),
+    },
+    31000UL,
+    None,
+  ).unwrap()
+  let client : WanClient = {
+    carrier: WanCarrier::new(),
+    ports: wired_ports(Some("eth1"), Some("eth0"), profile=Some("native")),
+    session: None,
+    plan: original,
+    discovery: Discovery::ready(),
+    dirty: false,
+  }
+  let accepted = try {
+    client.install(renewed, ensure_gateway=(_, _) => {
+      fail("route observation unavailable")
+    })
+    true
+  } catch {
+    _ => false
+  }
+  assert_false(accepted)
+  assert_false(client.dirty)
+  assert_eq(client.plan.link, original.link)
+  client.install(renewed, ensure_gateway=(ports, gateway) => {
+    assert_eq(ports.wan, "eth1")
+    assert_eq(gateway, "192.0.2.1")
+  })
+  assert_eq(client.plan.link, renewed.link)
+  assert_not_eq(client.plan.link.expires_at, original.link.expires_at)
+}

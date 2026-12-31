@@ -112,11 +112,12 @@ fn wan_route_present(events : Array[@route.Event], index : Int32) -> Bool raise 
 ///|
 /// Replacing a metric-zero default can otherwise replace another interface's
 /// route. Refuse a default on another interface before sending any mutation.
-fn check_gateway_replacement(
+fn gateway_matches(
   events : Array[@route.Event],
   index : Int32,
-) -> Unit raise {
-  ignore(route_cleanup(events, index))
+  gateway : Bytes,
+) -> Bool raise {
+  let routes = route_cleanup(events, index)
   for event in events {
     if event is @route.RouteChanged(item, deleted=false) &&
       item.family == 2 &&
@@ -127,6 +128,7 @@ fn check_gateway_replacement(
       }
     }
   }
+  routes == [@core_netlink.DeleteDefaultRoute(index, gateway)]
 }
 
 ///|
@@ -205,13 +207,13 @@ pub async fn set_gateway(name : String, gateway : String) -> Unit {
     fail("invalid gateway")
   }
   let index = find_interface(dump(@route.Links, 50U), name)
-  check_gateway_replacement(dump(@route.Routes, 54U), index)
-  apply(@core_netlink.ReplaceDefaultRoute(index, bytes), 51U)
-  let observed = dump(@route.Routes, 52U)
-  check_gateway_replacement(observed, index)
-  let routes = route_cleanup(observed, index)
-  guard find_interface(dump(@route.Links, 53U), name) == index &&
-    routes == [@core_netlink.DeleteDefaultRoute(index, bytes)] else {
+  if !gateway_matches(dump(@route.Routes, 54U), index, bytes) {
+    apply(@core_netlink.ReplaceDefaultRoute(index, bytes), 51U)
+    guard gateway_matches(dump(@route.Routes, 52U), index, bytes) else {
+      fail("WAN default route could not be verified")
+    }
+  }
+  guard find_interface(dump(@route.Links, 53U), name) == index else {
     fail("WAN default route could not be verified")
   }
 }
