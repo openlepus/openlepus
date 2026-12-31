@@ -19,6 +19,7 @@ async fn forwarding_args(
         accepted_exit_code=c => c == 0,
       ),
     )
+    let kernel = flag("DIRECT_EFI")
     let args = [
       "-machine",
       "virt,accel=tcg,acpi=off",
@@ -43,10 +44,10 @@ async fn forwarding_args(
       "-drive",
       "file=" + disk + ",format=raw,if=none,id=state",
       "-device",
-      "virtio-blk-device,drive=state",
+      @lab.installed_drive(direct=kernel != ""),
     ]
-    if flag("DIRECT_EFI") != "" {
-      args.append(["-kernel", flag("DIRECT_EFI")])
+    if kernel != "" {
+      args.append(["-kernel", kernel])
     }
     return args
   }

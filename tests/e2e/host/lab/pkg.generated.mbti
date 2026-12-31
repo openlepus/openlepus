@@ -37,6 +37,8 @@ pub fn hardware_layout(Bytes) -> Array[String] raise
 
 pub async fn identity(String, Bytes, Array[Bytes]) -> String
 
+pub fn installed_drive(direct~ : Bool) -> String
+
 #callsite(autofill(loc))
 pub async fn isolated(loc~ : SourceLoc, timeout? : Int32, topology? : Topology, async (@async.TaskGroup, String) -> Unit) -> Unit
 

@@ -165,13 +165,10 @@ async fn transfer(
   let install = page.locator("#install")
   assert_true(install.is_disabled())
   fixture.act("checking")
-  // Recovery registers addEventListener callbacks. Readiness is observed
-  // through the completed module response and controls after the next event.
-  @async.sleep(100)
-  assert_eq(
-    page.locator("#activity").get_attribute("data-state"),
-    Some("checking"),
-  )
+  // The fixture acknowledges the write before Chrome dispatches the event.
+  page
+  .locator("#activity[data-state=checking]")
+  .wait_for(state=Attached, timeout=3000)
   assert_true(install.is_disabled())
   fixture.act("idle")
   page.locator("#install:enabled").wait_for(timeout=3000)
