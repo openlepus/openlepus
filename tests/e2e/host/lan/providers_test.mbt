@@ -294,68 +294,8 @@ async test "independent workers preserve the wired lease and local DNS" {
       before.compare(census(vm))
       dns()
       renew()
-      // The upstream replies only to sequences translated to the WAN IP.
-      // Keep the same UDP flow alive across the actual owner exit.
-      let peer = @lab.qemu(
-        @lab.artifact("lab.sqfs"),
-        "OPENLEPUS_STATION=verify OPENLEPUS_ROLE=upstream OPENLEPUS_FORWARDING=1",
-      )
-      @lab.link(
-        peer,
-        "wan",
-        "11:02",
-        "server=off,addr.type=unix,addr.path=" + dir + "/wan",
-      )
-      let upstream = @lab.console(group, peer)
-      defer @async.protect_from_cancel(() => upstream.machine.stop())
-      ignore(upstream.until("^forwarding upstream ready$"))
-      let target = b"\xc0\x00\x02\x01"
-      async fn exchange(sequence : UInt64) {
-        let body = sequence.to_be_bytes()
-        @network.udp(
-          socket,
-          @network.client(10),
-          link.gateway,
-          ip,
-          target,
-          49156,
-          9000,
-          body,
-        )
-        assert_eq(link.receive(10, ip, 9000, src=target), body)
-      }
-      exchange(0UL)
       let owner = before.children["network"]["pid"]
-      vm.send("kill-owner")
-      ignore(vm.until("^init: kill-owner pid=" + owner + "$"))
-      let mut ready = false
-      @async.with_task_group(tasks => {
-        let observer = tasks.spawn(() => {
-          ignore(vm.until("^MC1 reaped role=network pid=" + owner + "$"))
-          ignore(vm.until("^retained static forwarding$"))
-          ignore(vm.until("^routing ready wan=eth1 lan=eth0$"))
-          ready = true
-        })
-        let mut sent = 0UL
-        let mut delayed = 0
-        while !ready {
-          let started = @async.now()
-          sent += 1UL
-          exchange(sent)
-          let wait = 100L - (@async.now() - started)
-          if wait > 0L {
-            @async.sleep(wait.to_int())
-          } else {
-            delayed += 1
-          }
-        }
-        observer.wait()
-        assert_true(sent > 0UL)
-        exchange(sent + 1UL)
-        println(
-          "takeover NAT replies=\{sent} delayed at least 100 ms=\{delayed}",
-        )
-      })
+      takeover(group, dir, vm, owner, socket, link, ip)
       let replacement = census(vm)
       assert_not_eq(replacement.children["network"]["pid"], owner)
       for role in ["init", "manager"] {
@@ -541,15 +481,10 @@ async test "PID 1 retains native DHCP and DNS across Network replacement" {
     dns()
     let before = census(vm, supervised=true)
     let owner = before.children["network"]["pid"]
-    vm.send("kill-owner")
-    ignore(vm.until("^MC1 reaped role=network pid=" + owner + "$"))
-    // Finish both requests inside the two-second controller backoff.
-    @async.with_timeout(1500, () => {
+    takeover(group, dir, vm, owner, socket, link, ip, during=() => {
       dns()
       assert_eq(link.request(10, "desk", 3, Some(ip), unicast=true), ip)
     })
-    ignore(vm.until("^retained static forwarding$"))
-    ignore(vm.until("^routing ready wan=eth1 lan=eth0$"))
     let after = census(vm, supervised=true)
     assert_not_eq(after.children["network"]["pid"], owner)
     for role in ["init", "manager", "dhcp", "dns", "https", "ntp"] {
@@ -604,5 +539,98 @@ async test "PID 1 retains native DHCP and DNS across Network replacement" {
       }
     })
     assert_eq(pending, [])
+  })
+}
+
+///|
+async fn takeover(
+  group : @async.TaskGroup,
+  dir : String,
+  vm : @lab.Console,
+  owner : String,
+  socket : @socket.Tcp,
+  link : @network.Link,
+  ip : Bytes,
+  during? : async () -> Unit,
+) -> Unit {
+  // The upstream replies only to sequences translated to the WAN IP.
+  // Keep the same UDP flow alive across the actual owner exit.
+  let peer = @lab.qemu(
+    @lab.artifact("lab.sqfs"),
+    "OPENLEPUS_STATION=verify OPENLEPUS_ROLE=upstream OPENLEPUS_FORWARDING=1",
+  )
+  @lab.link(
+    peer,
+    "wan",
+    "11:02",
+    "server=off,addr.type=unix,addr.path=" + dir + "/wan",
+  )
+  let upstream = @lab.console(group, peer)
+  defer @async.protect_from_cancel(() => upstream.machine.stop())
+  ignore(upstream.until("^forwarding upstream ready$"))
+  let target = b"\xc0\x00\x02\x01"
+  async fn exchange(sequence : UInt64) {
+    let body = sequence.to_be_bytes()
+    @network.udp(
+      socket,
+      @network.client(10),
+      link.gateway,
+      ip,
+      target,
+      49156,
+      9000,
+      body,
+    )
+    assert_eq(link.receive(10, ip, 9000, src=target), body)
+  }
+  exchange(0UL)
+  vm.send("kill-owner")
+  ignore(vm.until("^init: kill-owner pid=" + owner + "$"))
+  let mut reaped = None
+  let mut probed = false
+  let mut ready = false
+  @async.with_task_group(tasks => {
+    let observer = tasks.spawn(() => {
+      ignore(vm.until("^MC1 reaped role=network pid=" + owner + "$"))
+      reaped = Some(@async.now())
+      ignore(vm.until("^retained static forwarding$"))
+      ignore(vm.until("^routing ready wan=eth1 lan=eth0$"))
+      ready = true
+    })
+    let mut sent = 0UL
+    let mut delayed = 0
+    let mut worst = 0L
+    let mut received = 0UL
+    defer println(
+      "takeover NAT supervised=\{during is Some(_)} sent=\{sent} replies=\{received} missing=\{sent-received} at_least_100_ms=\{delayed} max_ms=\{worst}",
+    )
+    while !ready {
+      let started = @async.now()
+      sent += 1UL
+      exchange(sent)
+      received += 1UL
+      let elapsed = @async.now() - started
+      worst = worst.max(elapsed)
+      if elapsed >= 100L {
+        delayed += 1
+      }
+      // One link reader owns all replies. Never let a concurrent
+      // DHCP or DNS receive consume a numbered forwarding packet.
+      if !probed && reaped is Some(at) && during is Some(check) {
+        check()
+        let gap = @async.now() - at
+        guard !ready && gap < 1500L else { fail("missed controller backoff") }
+        println("takeover lease and DNS completed after reap ms=\{gap}")
+        probed = true
+      }
+      let wait = 100L - (@async.now() - started)
+      if wait > 0L {
+        @async.sleep(wait.to_int())
+      }
+    }
+    observer.wait()
+    assert_true(sent > 0UL)
+    exchange(sent + 1UL)
+    assert_eq(probed, during is Some(_))
   })
 }
