@@ -31,6 +31,9 @@ pub fn dhcp_options(Bytes) -> Map[Int32, Bytes] raise
 
 pub async fn fixture(String, String, Array[String], async (@async.TaskGroup, Console) -> Unit) -> Unit
 
+#callsite(autofill(loc))
+pub async fn forwarded_console(@async.TaskGroup, Array[String], backend~ : String, guest~ : Int32, role? : String, loc~ : SourceLoc, on_line? : (String) -> Unit, on_chunk? : (String) -> Unit) -> (Console, String)
+
 pub async fn free_port() -> String
 
 pub fn hardware_layout(Bytes) -> Array[String] raise

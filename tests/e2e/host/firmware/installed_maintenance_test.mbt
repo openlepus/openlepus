@@ -214,7 +214,6 @@ async fn shell_web(transition : Bool) -> Unit {
     @network.relay(
       b.group,
       switch_listener,
-      b.port,
       [@network.client(10)],
       installed=true,
       check_lease=true,
@@ -233,7 +232,8 @@ async fn shell_web(transition : Bool) -> Unit {
           changing = false
         }
       },
-      (socket, client) => {
+      (socket, client, port) => {
+        b.port = port
         ignore(upstream.until("upstream ready, WAN management denied"))
         ignore(client.until("^probe source=192.0.2.2$"))
         let link = @network.Link::new(
