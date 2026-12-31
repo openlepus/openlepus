@@ -25,7 +25,13 @@ pub async fn run() -> Unit {
   defer @channel.unregister(record)
   drop_privileges()
   // The controller consumes stdout once and then closes its pipe.
-  @stdio.stdout.write(b"https ready\n")
+  if @roles.supervised_lan() is Some(_) {
+    guard @roles.endpoint_ready(Https) else {
+      fail("HTTPS supervisor disconnected")
+    }
+  } else {
+    @stdio.stdout.write(b"https ready\n")
+  }
   server.run_forever(max_connections=32, socket => {
     let trace = trace_first
     trace_first = false

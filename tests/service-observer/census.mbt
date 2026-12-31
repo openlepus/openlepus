@@ -65,9 +65,12 @@ fn Layout::identify(
     [_] => 0
     [_, "network"] => NETWORK
     [_, "manager"] => MANAGER
-    [_, "httpd", "10.42.0.1"] => HTTPS
+    [_, "httpd"] if self.name == "single-lan" => HTTPS
+    [_, "ntpd"] if self.name == "single-lan" => NTP
+    [_, "httpd", "10.42.0.1"] if self.name != "single-lan" => HTTPS
     [_, "ntpd", "--pid-file=/run/ntp.pid", "10.42.0.1", "-"] if self.profile
-      is (Dhcp | Dns | Native) => NTP
+      is (Dhcp | Dns | Native) &&
+      self.name != "single-lan" => NTP
     [_, "dhcpd"] if self.profile is (Fixtures | Direct) ||
       self.name == "single-lan" => DHCP
     [_, "dnsd"] if self.profile is (Fixtures | Direct) ||
@@ -289,7 +292,7 @@ fn Layout::census(self : Layout, disabled : Bool) -> Sample raise {
     let parent = if r == 0 {
       0
     } else if r < DHCP ||
-      (r is (DHCP | DNS) && self.name == "single-lan") ||
+      self.name == "single-lan" ||
       (r is (DHCP | DNS) && self.profile == Direct) {
       1
     } else {

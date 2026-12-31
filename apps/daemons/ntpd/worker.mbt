@@ -74,12 +74,21 @@ pub async fn run(
   fixture_slew? : (Int64) -> Unit raise,
 ) -> Unit {
   @runtime.require_clock_owner()
-  let plan = config(
-    args,
-    @env.get_env_var("OPENLEPUS_LAN"),
-    @env.get_env_var("OPENLEPUS_WAN"),
-    virt=@roles.installed_virt(),
-  )
+  let supervisor = @roles.supervised_lan()
+  let plan : Config = if supervisor is Some(fd) {
+    guard @roles.NativeMessage::receive(fd)
+      is Endpoint(1L, Clock, Start(address)) else {
+      fail("missing NTP observer binding")
+    }
+    { pidfile: "/run/ntp.pid", listen: endpoint(address), serve: false, }
+  } else {
+    config(
+      args,
+      @env.get_env_var("OPENLEPUS_LAN"),
+      @env.get_env_var("OPENLEPUS_WAN"),
+      virt=@roles.installed_virt(),
+    )
+  }
   guard plan.serve == (fixture_slew is Some(_)) else {
     fail("NTP service requires the isolated fixture")
   }
@@ -96,7 +105,13 @@ pub async fn run(
       group.spawn_bg(no_wait=true, () => serve(socket))
     }
     @runtime.publish_pid(plan.pidfile)
-    @stdio.stdout.write(b"1")
+    if supervisor is Some(_) {
+      guard @roles.endpoint_ready(Clock) else {
+        fail("NTP supervisor disconnected")
+      }
+    } else {
+      @stdio.stdout.write(b"1")
+    }
     poll(fixture_slew)
   })
 }

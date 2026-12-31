@@ -91,7 +91,7 @@ async fn router(
     // its repair policy independent of DNS, DHCP and management health.
     let clock_owner = @control.Reconciler(
       observe=(_ : @model.Settings) => Daemon::Ntpd.status(),
-      repair=s => ports.start_ntp(s),
+      repair=s => if @roles.supervised_lan() is None { ports.start_ntp(s) },
       timeout_ms=WIRED_APPLY_MS,
     )
     // Optional work cannot hold up wired readiness or renew its checkpoint.

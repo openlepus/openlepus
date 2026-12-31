@@ -72,7 +72,7 @@ async fn census(vm : @lab.Console, supervised~ : Bool = false) -> Census {
           let parent = match name {
             "init" => "0"
             "network" | "manager" => "1"
-            "dhcp" | "dns" if supervised => "1"
+            "dhcp" | "dns" | "https" | "ntp" if supervised => "1"
             _ => children["network"]["pid"]
           }
           assert_eq(child["ppid"], parent)
@@ -463,31 +463,49 @@ async test "HTTPS recovers without replacing LAN workers" {
   if @lab.profile() != "native" {
     return
   }
-  @lab.isolated(timeout=60000, (group, dir) => {
-    let args = provider_args(dir)
-    let port = @lab.free_port()
-    args.append([
-      "-netdev",
-      "user,id=lan,restrict=on,net=10.42.0.0/24,hostfwd=tcp:127.0.0.1:" +
-      port +
-      "-10.42.0.1:443",
-      "-device",
-      "virtio-net-device,netdev=lan,mac=52:54:00:00:12:01",
-    ])
-    let vm = @lab.console(group, args)
-    defer @async.protect_from_cancel(() => vm.machine.stop())
-    vm.milestones([
-      "routing ready wan=eth1 lan=eth0", "OpenLepus Router  manager ready",
-    ])
-    let ca = @lab.artifact("wired/server.crt")
-    ignore(@lab.check_https(dir, port, ca, true))
-    let before = census(vm)
-    before.interrupt(vm, "https")
-    let after = census(vm)
-    before.compare(after, replaced="https")
-    ignore(@lab.check_https(dir, port, ca, true))
-    after.compare(census(vm))
-  })
+  for supervised in [false, true] {
+    @lab.isolated(timeout=60000, (group, dir) => {
+      let args = provider_args(dir, supervised~)
+      let port = @lab.free_port()
+      args.append([
+        "-netdev",
+        "user,id=lan,restrict=on,net=10.42.0.0/24,hostfwd=tcp:127.0.0.1:" +
+        port +
+        "-10.42.0.1:443",
+        "-device",
+        "virtio-net-device,netdev=lan,mac=52:54:00:00:12:01",
+      ])
+      let vm = @lab.console(group, args)
+      defer @async.protect_from_cancel(() => vm.machine.stop())
+      vm.milestones([
+        "routing ready wan=eth1 lan=eth0", "OpenLepus Router  manager ready",
+      ])
+      let ca = @lab.artifact("wired/server.crt")
+      ignore(@lab.check_https(dir, port, ca, true))
+      let before = census(vm, supervised~)
+      before.interrupt(vm, "https")
+      let after = census(vm, supervised~)
+      before.compare(after, replaced="https")
+      ignore(@lab.check_https(dir, port, ca, true))
+      after.compare(census(vm, supervised~))
+      if supervised {
+        let owner = after.children["network"]["pid"]
+        vm.send("kill-owner")
+        ignore(vm.until("^MC1 reaped role=network pid=" + owner + "$"))
+        ignore(@lab.check_https(dir, port, ca, true))
+        ignore(vm.until("^routing ready wan=eth1 lan=eth0$"))
+        let changed = census(vm, supervised~)
+        after.compare(changed, replaced="network")
+        let manager = changed.children["manager"]["pid"]
+        vm.send("restart")
+        ignore(vm.until("^MC1 reaped role=manager pid=" + manager + "$"))
+        // A new PID can precede the manager accepting authenticated peers.
+        ignore(vm.until("^OpenLepus Router  manager ready$"))
+        changed.compare(census(vm, supervised~), replaced="manager")
+        ignore(@lab.check_https(dir, port, ca, true))
+      }
+    })
+  }
 }
 
 ///|
@@ -534,7 +552,7 @@ async test "PID 1 retains native DHCP and DNS across Network replacement" {
     ignore(vm.until("^routing ready wan=eth1 lan=eth0$"))
     let after = census(vm, supervised=true)
     assert_not_eq(after.children["network"]["pid"], owner)
-    for role in ["init", "manager", "dhcp", "dns"] {
+    for role in ["init", "manager", "dhcp", "dns", "https", "ntp"] {
       for key in ["pid", "start", "inode"] {
         assert_eq(before.children[role][key], after.children[role][key])
       }
@@ -563,11 +581,14 @@ async test "PID 1 retains native DHCP and DNS across Network replacement" {
     ignore(vm.until("^MC1 reaped role=manager pid=" + manager + "$"))
     dns()
     assert_eq(link.request(10, "desk", 3, Some(ip), unicast=true), ip)
+    let restarted = census(vm, supervised=true)
+    healthy.compare(restarted, replaced="manager")
+    restarted.interrupt(vm, "ntp")
     let latest = census(vm, supervised=true)
-    healthy.compare(latest, replaced="manager")
+    restarted.compare(latest, replaced="ntp")
 
     // Observe waitpid for every direct child before PID 1 requests reboot.
-    let pending = ["network", "manager", "dhcp", "dns"].map(role => {
+    let pending = ["network", "manager", "dhcp", "dns", "https", "ntp"].map(role => {
       latest.children[role]["pid"]
     })
     vm.send("reboot")

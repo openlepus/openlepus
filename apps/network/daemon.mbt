@@ -123,6 +123,7 @@ fn Daemon::native_role(self : Daemon) -> String {
   match self {
     Dhcpd(_) => @roles.DHCPD
     Dnsd(_) => @roles.DNSD
+    Httpd => @roles.HTTPD
     Ntpd => @roles.NTPD
     _ => ""
   }
@@ -194,7 +195,7 @@ async fn Daemon::matches(self : Daemon, pid : String) -> Bool {
     return false
   }
   let matches = match self {
-    Dhcpd(Lan) | Dnsd(Lan) if @roles.supervised_lan() is Some(_) =>
+    Dhcpd(Lan) | Dnsd(Lan) | Httpd | Ntpd if @roles.supervised_lan() is Some(_) =>
       @fs.realpath(proc + "/exe") == "/sbin/lepus" &&
       @fs.read_text(proc + "/cmdline") ==
       "/sbin/lepus\u0000" + self.native_role() + "\u0000" &&

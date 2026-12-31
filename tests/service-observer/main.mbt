@@ -191,7 +191,7 @@ fn Layout::interrupt(
   let end = @proc.now() + (if pause { 30000000L } else { 4000000L })
   for r, child in s.tasks {
     let retained = (self.profile == Direct && r is (DHCP | DNS)) ||
-      (self.name == "single-lan" && r is (DHCP | DNS))
+      self.name == "single-lan"
     if r != role && !(role == NETWORK && r >= DHCP && !retained) {
       continue
     }

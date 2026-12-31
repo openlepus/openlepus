@@ -81,8 +81,15 @@ async fn Wired::activate(
   }
   // A replacement owner or rollback retires the previous listeners first.
   if mode is (Trial | Restore | Takeover) {
-    Daemon::Httpd.stop()
-    Daemon::Ntpd.stop()
+    if @roles.supervised_lan() is Some(fd) {
+      if !retained {
+        self.endpoint(fd, Https, Stop)
+        self.endpoint(fd, Clock, Stop)
+      }
+    } else {
+      Daemon::Httpd.stop()
+      Daemon::Ntpd.stop()
+    }
     self.services.stop(retain_lan=retained && mode is Takeover)
     if mode is Trial && @router.lease_conflict(s) {
       fail("management address leased during admission")
@@ -145,6 +152,11 @@ async fn Wired::activate(
 
 ///|
 async fn Wired::start_httpd(self : Wired, s : @model.Settings) -> Unit {
+  if @roles.supervised_lan() is Some(fd) {
+    self.endpoint(fd, Https, Start(s.lan))
+    println("https ready")
+    return
+  }
   let path = @roles.httpd_executable()
   guard self.services.group is Some(group) && Daemon::Httpd.pid() is None else {
     fail("HTTPS worker already running or missing its owner")
@@ -169,6 +181,9 @@ async fn Wired::start_httpd(self : Wired, s : @model.Settings) -> Unit {
 ///|
 /// Ordinary images only observe WAN time sources.
 async fn Wired::start_ntp(self : Wired, s : @model.Settings) -> Unit {
+  if @roles.supervised_lan() is Some(fd) {
+    return self.endpoint(fd, Clock, Start(s.lan))
+  }
   guard self.services.group is Some(group) && Daemon::Ntpd.pid() is None else {
     fail("NTP worker already running or missing its owner")
   }

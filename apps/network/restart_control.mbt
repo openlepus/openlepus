@@ -143,6 +143,9 @@ async fn RestartControl::poll(
     return
   }
   if packet == b"snapshot" {
+    if @roles.supervised_lan() is Some(fd) {
+      ports.refresh_endpoints(fd)
+    }
     self.reply(ports.restart_snapshot(owner, self.generation))
     return
   }

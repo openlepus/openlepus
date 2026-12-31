@@ -18,6 +18,8 @@ pub const NTPD : String = "ntpd"
 
 pub fn dns_pidfile(@service.Subnet) -> String
 
+pub fn endpoint_ready(Endpoint) -> Bool
+
 pub fn enter(Array[Role]) -> Entry
 
 pub fn enter_httpd() -> (String, () -> Unit raise)
@@ -115,6 +117,21 @@ pub fn DnsPlan::arguments(Self) -> Array[String]
 pub fn DnsPlan::parse(ArrayView[String], String?, virt~ : Bool) -> Self?
 
 #derive(Eq, @debug.Debug)
+pub(all) enum Endpoint {
+  Https
+  Clock
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum EndpointAction {
+  Start(String)
+  Stop
+  Inspect
+  Replace(Int64, Int32)
+  Ready(Int32)
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) enum Entry {
   Service(Spec)
 }
@@ -156,6 +173,7 @@ pub fn Layout::spec(Self, Role) -> Spec
 
 #derive(Eq, @debug.Debug)
 pub(all) enum NativeMessage {
+  Endpoint(Int64, Endpoint, EndpointAction)
   Apply(Int64, DhcpPlan)
   Serve(Int64, DnsPlan)
   SnapshotDns(Int64)

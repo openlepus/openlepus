@@ -6,6 +6,9 @@ priv struct NativeSession {
   mut controller : @profile.Inbox?
   dhcp : NativeSlot
   dns : NativeSlot
+  https : NativeSlot
+  clock : NativeSlot
+  slots : Array[NativeSlot]
 }
 
 ///|
@@ -26,7 +29,7 @@ fn NativeSession::disconnect(self : NativeSession, now : Int64) -> Unit {
   guard self.controller is Some(channel) else { return }
   channel.close()
   self.controller = None
-  for slot in [self.dhcp, self.dns] {
+  for slot in self.slots {
     slot.pending = None
     if slot.recovered {
       slot.worker.disconnect(now)
@@ -38,7 +41,7 @@ fn NativeSession::disconnect(self : NativeSession, now : Int64) -> Unit {
 
 ///|
 fn NativeSession::draining(self : NativeSession) -> Bool {
-  self.dhcp.worker.draining() || self.dns.worker.draining()
+  self.slots.any(slot => slot.worker.draining())
 }
 
 ///|
@@ -55,7 +58,7 @@ fn NativeSession::start(
     return pid
   }
   self.owner = pid
-  for slot in [self.dhcp, self.dns] {
+  for slot in self.slots {
     slot.worker = slot.worker.successor()
     slot.generation = 0L
     slot.acknowledged = 0L
@@ -124,6 +127,34 @@ fn NativeSession::drain(self : NativeSession, now : Int64) -> Bool {
   for _ in 0..<16 {
     match @profile.NativeMessage::receive(channel.fd()) {
       Idle => return true
+      Endpoint(g, role, action) => {
+        let slot = match role {
+          Https => self.https
+          Clock => self.clock
+        }
+        match action {
+          Start(address) =>
+            slot.select(g, Some(Endpoint(1L, role, Start(address))), now)
+          Stop => slot.select(g, None, now)
+          Inspect =>
+            if slot.generation > 0L &&
+              g > slot.generation &&
+              slot.binding is Some(_) {
+              slot.generation = g
+              slot.pending = Some(g)
+            }
+          Replace(token, pid) =>
+            if slot.acknowledged == token &&
+              slot.worker.pid() == pid &&
+              slot.recovered {
+              slot.select(g, slot.binding, now)
+            }
+          Ready(_) => {
+            self.disconnect(now)
+            return false
+          }
+        }
+      }
       Apply(g, plan) => self.dhcp.select(g, Some(Apply(1L, plan)), now)
       Serve(g, plan) => self.dns.select(g, Some(Serve(1L, plan)), now)
       Disable(g) => self.dhcp.select(g, None, now)
@@ -160,6 +191,8 @@ fn NativeSlot::verified(
   message : @profile.NativeMessage,
 ) -> Bool {
   match (self.binding, message) {
+    (Some(Endpoint(_, role, Start(_))), Endpoint(1L, received, Ready(actual))) =>
+      role == received && actual == pid
     (Some(Apply(_, _)), Observed(1L, actual)) => pid == actual
     (Some(Serve(_, { resolver: Static(ip), .. })), Resolved(seq, worker, actual)
     ) => seq == self.sequence && worker == pid && ip == actual
@@ -199,7 +232,7 @@ fn NativeSlot::poll(self : NativeSlot, now : Int64, ready : Bool) -> Int32 {
 fn NativeSession::poll(self : NativeSession, now : Int64) -> @init.Watch {
   let ready = self.drain(now)
   let mut timeout = -1
-  for slot in [self.dhcp, self.dns] {
+  for slot in self.slots {
     let wait = slot.poll(now, ready && self.controller is Some(_))
     if wait >= 0 && (timeout < 0 || timeout > wait) {
       timeout = wait
@@ -214,6 +247,9 @@ fn NativeSession::poll(self : NativeSession, now : Int64) -> @init.Watch {
       ) {
       let reply : @profile.NativeMessage = match slot.binding {
         Some(Serve(_, { resolver: Static(ip), .. })) => Resolved(g, pid, ip)
+        Some(Endpoint(_, role, _)) => Endpoint(g, role, Ready(pid))
+        None if physical_equal(slot, self.https) => Endpoint(g, Https, Ready(0))
+        None if physical_equal(slot, self.clock) => Endpoint(g, Clock, Ready(0))
         None if physical_equal(slot, self.dns) => DisableDns(g)
         _ => Observed(g, pid)
       }
@@ -235,8 +271,13 @@ fn NativeSession::poll(self : NativeSession, now : Int64) -> @init.Watch {
 
 ///|
 fn NativeSlot::new(role : @profile.Role) -> NativeSlot {
+  NativeSlot::with_launch(launch(@profile.NativeLan.spec(role)))
+}
+
+///|
+fn NativeSlot::with_launch(program : @init.Launch) -> NativeSlot {
   {
-    worker: @init.Worker::new(launch(@profile.NativeLan.spec(role))),
+    worker: @init.Worker::new(program),
     child: None,
     binding: None,
     recovery_due: 0L,
@@ -250,11 +291,19 @@ fn NativeSlot::new(role : @profile.Role) -> NativeSlot {
 
 ///|
 fn NativeSession::new() -> NativeSession {
+  let dhcp = NativeSlot::new(Dhcp)
+  let dns = NativeSlot::new(Dns)
+  let clock = NativeSlot::new(Ntp)
+  let manager = launch(@profile.NativeLan.spec(Manager))
+  let https = NativeSlot::with_launch({ ..manager, role: Some(@profile.HTTPD), })
   {
     owner: 0,
     controller: None,
-    dhcp: NativeSlot::new(Dhcp),
-    dns: NativeSlot::new(Dns),
+    dhcp,
+    dns,
+    clock,
+    https,
+    slots: [dhcp, dns, https, clock],
   }
 }
 
@@ -267,7 +316,7 @@ fn native_workers() -> @init.Workers {
       if pid == session.owner {
         session.disconnect(now)
       }
-      for slot in [session.dhcp, session.dns] {
+      for slot in session.slots {
         if pid == slot.worker.pid() {
           if slot.child is Some(channel) {
             channel.close()
@@ -282,8 +331,9 @@ fn native_workers() -> @init.Workers {
     poll: now => session.poll(now),
     stop: now => {
       session.disconnect(now)
-      session.dhcp.worker.retire(now)
-      session.dns.worker.retire(now)
+      for slot in session.slots {
+        slot.worker.retire(now)
+      }
     },
   }
 }
