@@ -1,11 +1,16 @@
 ///|
 priv struct Census {
   children : Map[String, Map[String, String]]
+  at : Int64
   reference : String
 }
 
 ///|
-async fn census(vm : @lab.Console, supervised~ : Bool = false) -> Census {
+async fn census(
+  vm : @lab.Console,
+  supervised~ : Bool = false,
+  wakes~ : Bool = false,
+) -> Census {
   let profile = @lab.profile()
   let names = ["init", "network", "manager", "https", "ntp"]
   if profile != "dns" {
@@ -17,7 +22,7 @@ async fn census(vm : @lab.Console, supervised~ : Bool = false) -> Census {
   @async.with_timeout(18000, () => {
     for ;; {
       let children : Map[String, Map[String, String]] = Map([])
-      vm.send("snapshot")
+      vm.send(if wakes { "snapshot-wakes" } else { "snapshot" })
       for ;; {
         let line = vm.until("^MC1 ", timeout=5000)
         if line.has_prefix("MC1 retry") {
@@ -72,7 +77,7 @@ async fn census(vm : @lab.Console, supervised~ : Bool = false) -> Census {
           let parent = match name {
             "init" => "0"
             "network" | "manager" => "1"
-            "dhcp" | "dns" if supervised => "1"
+            "dhcp" | "dns" | "https" | "ntp" if supervised => "1"
             _ => children["network"]["pid"]
           }
           assert_eq(child["ppid"], parent)
@@ -93,7 +98,11 @@ async fn census(vm : @lab.Console, supervised~ : Bool = false) -> Census {
           }
         }
         assert_eq(total.to_string(), fields["total"])
-        return { children, reference: fields["dnsmasq"], }
+        return {
+          children,
+          at: @string.parse_int64(fields["at"]),
+          reference: fields["dnsmasq"],
+        }
       }
       @async.sleep(150)
     }
@@ -294,68 +303,8 @@ async test "independent workers preserve the wired lease and local DNS" {
       before.compare(census(vm))
       dns()
       renew()
-      // The upstream replies only to sequences translated to the WAN IP.
-      // Keep the same UDP flow alive across the actual owner exit.
-      let peer = @lab.qemu(
-        @lab.artifact("lab.sqfs"),
-        "OPENLEPUS_STATION=verify OPENLEPUS_ROLE=upstream OPENLEPUS_FORWARDING=1",
-      )
-      @lab.link(
-        peer,
-        "wan",
-        "11:02",
-        "server=off,addr.type=unix,addr.path=" + dir + "/wan",
-      )
-      let upstream = @lab.console(group, peer)
-      defer @async.protect_from_cancel(() => upstream.machine.stop())
-      ignore(upstream.until("^forwarding upstream ready$"))
-      let target = b"\xc0\x00\x02\x01"
-      async fn exchange(sequence : UInt64) {
-        let body = sequence.to_be_bytes()
-        @network.udp(
-          socket,
-          @network.client(10),
-          link.gateway,
-          ip,
-          target,
-          49156,
-          9000,
-          body,
-        )
-        assert_eq(link.receive(10, ip, 9000, src=target), body)
-      }
-      exchange(0UL)
       let owner = before.children["network"]["pid"]
-      vm.send("kill-owner")
-      ignore(vm.until("^init: kill-owner pid=" + owner + "$"))
-      let mut ready = false
-      @async.with_task_group(tasks => {
-        let observer = tasks.spawn(() => {
-          ignore(vm.until("^MC1 reaped role=network pid=" + owner + "$"))
-          ignore(vm.until("^retained static forwarding$"))
-          ignore(vm.until("^routing ready wan=eth1 lan=eth0$"))
-          ready = true
-        })
-        let mut sent = 0UL
-        let mut delayed = 0
-        while !ready {
-          let started = @async.now()
-          sent += 1UL
-          exchange(sent)
-          let wait = 100L - (@async.now() - started)
-          if wait > 0L {
-            @async.sleep(wait.to_int())
-          } else {
-            delayed += 1
-          }
-        }
-        observer.wait()
-        assert_true(sent > 0UL)
-        exchange(sent + 1UL)
-        println(
-          "takeover NAT replies=\{sent} delayed at least 100 ms=\{delayed}",
-        )
-      })
+      takeover(group, dir, vm, owner, socket, link, ip)
       let replacement = census(vm)
       assert_not_eq(replacement.children["network"]["pid"], owner)
       for role in ["init", "manager"] {
@@ -463,31 +412,67 @@ async test "HTTPS recovers without replacing LAN workers" {
   if @lab.profile() != "native" {
     return
   }
-  @lab.isolated(timeout=60000, (group, dir) => {
-    let args = provider_args(dir)
-    let port = @lab.free_port()
-    args.append([
-      "-netdev",
-      "user,id=lan,restrict=on,net=10.42.0.0/24,hostfwd=tcp:127.0.0.1:" +
-      port +
-      "-10.42.0.1:443",
-      "-device",
-      "virtio-net-device,netdev=lan,mac=52:54:00:00:12:01",
-    ])
-    let vm = @lab.console(group, args)
-    defer @async.protect_from_cancel(() => vm.machine.stop())
-    vm.milestones([
-      "routing ready wan=eth1 lan=eth0", "OpenLepus Router  manager ready",
-    ])
-    let ca = @lab.artifact("wired/server.crt")
-    ignore(@lab.check_https(dir, port, ca, true))
-    let before = census(vm)
-    before.interrupt(vm, "https")
-    let after = census(vm)
-    before.compare(after, replaced="https")
-    ignore(@lab.check_https(dir, port, ca, true))
-    after.compare(census(vm))
-  })
+  let mode = @env.get_env_var("OPENLEPUS_SUPERVISION_SAMPLE")
+  let wakes = mode == Some("schedstats")
+  let sample = wakes || mode == Some("1")
+  for supervised in [false, true] {
+    @lab.isolated(timeout=if sample { 150000 } else { 60000 }, (group, dir) => {
+      let args = provider_args(dir, supervised~)
+      let port = @lab.free_port()
+      args.append([
+        "-netdev",
+        "user,id=lan,restrict=on,net=10.42.0.0/24,hostfwd=tcp:127.0.0.1:" +
+        port +
+        "-10.42.0.1:443",
+        "-device",
+        "virtio-net-device,netdev=lan,mac=52:54:00:00:12:01",
+      ])
+      if wakes {
+        let i = args.search("-append").unwrap() + 1
+        args[i] = args[i] + " schedstats=enable"
+      }
+      let start = @async.now()
+      let vm = @lab.console(group, args)
+      defer @async.protect_from_cancel(() => vm.machine.stop())
+      vm.milestones([
+        "routing ready wan=eth1 lan=eth0", "OpenLepus Router  manager ready",
+      ])
+      let ready = @async.now()
+      let ca = @lab.artifact("wired/server.crt")
+      ignore(@lab.check_https(dir, port, ca, true))
+      if sample {
+        sample_idle(
+          vm,
+          supervised~,
+          wakes~,
+          ready - start,
+          @async.now() - start,
+        )
+      }
+      let before = census(vm, supervised~)
+      before.interrupt(vm, "https")
+      let after = census(vm, supervised~)
+      before.compare(after, replaced="https")
+      ignore(@lab.check_https(dir, port, ca, true))
+      after.compare(census(vm, supervised~))
+      if supervised {
+        let owner = after.children["network"]["pid"]
+        vm.send("kill-owner")
+        ignore(vm.until("^MC1 reaped role=network pid=" + owner + "$"))
+        ignore(@lab.check_https(dir, port, ca, true))
+        ignore(vm.until("^routing ready wan=eth1 lan=eth0$"))
+        let changed = census(vm, supervised~)
+        after.compare(changed, replaced="network")
+        let manager = changed.children["manager"]["pid"]
+        vm.send("restart")
+        ignore(vm.until("^MC1 reaped role=manager pid=" + manager + "$"))
+        // A new PID can precede the manager accepting authenticated peers.
+        ignore(vm.until("^OpenLepus Router  manager ready$"))
+        changed.compare(census(vm, supervised~), replaced="manager")
+        ignore(@lab.check_https(dir, port, ca, true))
+      }
+    })
+  }
 }
 
 ///|
@@ -523,18 +508,13 @@ async test "PID 1 retains native DHCP and DNS across Network replacement" {
     dns()
     let before = census(vm, supervised=true)
     let owner = before.children["network"]["pid"]
-    vm.send("kill-owner")
-    ignore(vm.until("^MC1 reaped role=network pid=" + owner + "$"))
-    // Finish both requests inside the two-second controller backoff.
-    @async.with_timeout(1500, () => {
+    takeover(group, dir, vm, owner, socket, link, ip, during=() => {
       dns()
       assert_eq(link.request(10, "desk", 3, Some(ip), unicast=true), ip)
     })
-    ignore(vm.until("^retained static forwarding$"))
-    ignore(vm.until("^routing ready wan=eth1 lan=eth0$"))
     let after = census(vm, supervised=true)
     assert_not_eq(after.children["network"]["pid"], owner)
-    for role in ["init", "manager", "dhcp", "dns"] {
+    for role in ["init", "manager", "dhcp", "dns", "https", "ntp"] {
       for key in ["pid", "start", "inode"] {
         assert_eq(before.children[role][key], after.children[role][key])
       }
@@ -563,11 +543,14 @@ async test "PID 1 retains native DHCP and DNS across Network replacement" {
     ignore(vm.until("^MC1 reaped role=manager pid=" + manager + "$"))
     dns()
     assert_eq(link.request(10, "desk", 3, Some(ip), unicast=true), ip)
+    let restarted = census(vm, supervised=true)
+    healthy.compare(restarted, replaced="manager")
+    restarted.interrupt(vm, "ntp")
     let latest = census(vm, supervised=true)
-    healthy.compare(latest, replaced="manager")
+    restarted.compare(latest, replaced="ntp")
 
     // Observe waitpid for every direct child before PID 1 requests reboot.
-    let pending = ["network", "manager", "dhcp", "dns"].map(role => {
+    let pending = ["network", "manager", "dhcp", "dns", "https", "ntp"].map(role => {
       latest.children[role]["pid"]
     })
     vm.send("reboot")
@@ -584,4 +567,145 @@ async test "PID 1 retains native DHCP and DNS across Network replacement" {
     })
     assert_eq(pending, [])
   })
+}
+
+///|
+async fn takeover(
+  group : @async.TaskGroup,
+  dir : String,
+  vm : @lab.Console,
+  owner : String,
+  socket : @socket.Tcp,
+  link : @network.Link,
+  ip : Bytes,
+  during? : async () -> Unit,
+) -> Unit {
+  // The upstream replies only to sequences translated to the WAN IP.
+  // Keep the same UDP flow alive across the actual owner exit.
+  let peer = @lab.qemu(
+    @lab.artifact("lab.sqfs"),
+    "OPENLEPUS_STATION=verify OPENLEPUS_ROLE=upstream OPENLEPUS_FORWARDING=1",
+  )
+  @lab.link(
+    peer,
+    "wan",
+    "11:02",
+    "server=off,addr.type=unix,addr.path=" + dir + "/wan",
+  )
+  let upstream = @lab.console(group, peer)
+  defer @async.protect_from_cancel(() => upstream.machine.stop())
+  ignore(upstream.until("^forwarding upstream ready$"))
+  let target = b"\xc0\x00\x02\x01"
+  async fn exchange(sequence : UInt64) {
+    let body = sequence.to_be_bytes()
+    @network.udp(
+      socket,
+      @network.client(10),
+      link.gateway,
+      ip,
+      target,
+      49156,
+      9000,
+      body,
+    )
+    assert_eq(link.receive(10, ip, 9000, src=target), body)
+  }
+  exchange(0UL)
+  vm.send("kill-owner")
+  ignore(vm.until("^init: kill-owner pid=" + owner + "$"))
+  let mut reaped = None
+  let mut probed = false
+  let mut ready = false
+  @async.with_task_group(tasks => {
+    let observer = tasks.spawn(() => {
+      ignore(vm.until("^MC1 reaped role=network pid=" + owner + "$"))
+      reaped = Some(@async.now())
+      ignore(vm.until("^retained static forwarding$"))
+      ignore(vm.until("^routing ready wan=eth1 lan=eth0$"))
+      ready = true
+    })
+    let mut sent = 0UL
+    let mut delayed = 0
+    let mut worst = 0L
+    let mut received = 0UL
+    defer println(
+      "takeover NAT supervised=\{during is Some(_)} sent=\{sent} replies=\{received} missing=\{sent-received} at_least_100_ms=\{delayed} max_ms=\{worst}",
+    )
+    while !ready {
+      let started = @async.now()
+      sent += 1UL
+      exchange(sent)
+      received += 1UL
+      let elapsed = @async.now() - started
+      worst = worst.max(elapsed)
+      if elapsed >= 100L {
+        delayed += 1
+      }
+      // One link reader owns all replies. Never let a concurrent
+      // DHCP or DNS receive consume a numbered forwarding packet.
+      if !probed && reaped is Some(at) && during is Some(check) {
+        check()
+        let gap = @async.now() - at
+        guard !ready && gap < 1500L else { fail("missed controller backoff") }
+        println("takeover lease and DNS completed after reap ms=\{gap}")
+        probed = true
+      }
+      let wait = 100L - (@async.now() - started)
+      if wait > 0L {
+        @async.sleep(wait.to_int())
+      }
+    }
+    observer.wait()
+    assert_true(sent > 0UL)
+    exchange(sent + 1UL)
+    assert_eq(probed, during is Some(_))
+  })
+}
+
+///|
+/// Native progress counts voluntary context switches of the main thread.
+async fn sample_idle(
+  vm : @lab.Console,
+  supervised~ : Bool,
+  wakes~ : Bool,
+  ready_ms : Int64,
+  https_ms : Int64,
+) -> Unit {
+  @async.sleep(5000)
+  let before = census(vm, supervised~, wakes~)
+  @async.sleep(60000)
+  let after = census(vm, supervised~, wakes~)
+  before.compare(after)
+  let elapsed = after.at - before.at
+  guard elapsed >= 59000L && elapsed <= 65000L else {
+    fail("invalid observation interval")
+  }
+  println(
+    "sample cpus=\{@lab.router_cpus()} supervised=\{supervised} ready_ms=\{ready_ms} https_ms=\{https_ms} window_ms=\{elapsed}",
+  )
+  for name, initial in before.children {
+    let last = after.children[name]
+    fn delta(key : String) -> Int64 raise {
+      let change = @string.parse_int64(last[key]) -
+        @string.parse_int64(initial[key])
+      guard change >= 0L else { fail("counter regressed") }
+      change
+    }
+    let extra = if wakes {
+      guard initial.get("threads") is Some(ids) &&
+        last.get("threads") == Some(ids) else {
+        fail("missing scheduler counters or changed threads for \{name}")
+      }
+      let n = delta("wakes")
+      " wakeups=\{n}"
+    } else {
+      ""
+    }
+    let cpu = delta("ticks")
+    let switches = delta("progress")
+    let pss = last["pss"]
+    println(
+      "cost role=\{name} pss_kib=\{pss} cpu_ticks=\{cpu} voluntary=\{switches}\{extra}",
+    )
+  }
 }

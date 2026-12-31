@@ -277,6 +277,7 @@ async fn Listeners::select_dhcp(
   for ;; {
     match @roles.NativeMessage::receive(fd) {
       Idle => @async.sleep(10)
+      Endpoint(_, _, Ready(_)) => continue
       Resolved(g, _, _) | DisableDns(g) if g <= self.dns_generation => continue
       Observed(g, _) if g < generation => continue
       Observed(g, pid) if g == generation => {
@@ -320,6 +321,7 @@ async fn Listeners::select_dns(
   for ;; {
     match @roles.NativeMessage::receive(fd) {
       Idle => @async.sleep(10)
+      Endpoint(_, _, Ready(_)) => continue
       Observed(n, _) if n <= self.dhcp_generation => continue
       Resolved(n, _, _) | DisableDns(n) if n < g => continue
       DisableDns(n) if n == g && expected is None => return

@@ -62,27 +62,52 @@ fn httpd_address(
 /// after the drop before advertising a live service.
 pub fn enter_httpd() -> (String, () -> Unit raise) {
   let parent = parent_pid()
-  let command = FixedArray::make(128, b'\x00')
   let args = @env.args()
-  guard parent > 1 &&
-    restricted_root() &&
-    matches_image(1, b"/init\x00") &&
-    read_command(parent, command, command.length()) is n &&
-    n > 1 &&
-    n < command.length() &&
-    command[n - 1] == b'\x00' else {
+  guard restricted_root() && matches_image(1, b"/init\x00") else {
     @env.exit(64)
   }
-  let owner = @utf8.decode_lossy(Bytes::from_array(command[:n - 1]))
-    .split("\u0000")
-    .map(v => v.to_owned())
-    .to_array()
-  guard httpd_address(args, owner, @env.get_env_var, Layout::read)
-    is Some(address) &&
-    matches_image(@linux.process_id(), c_string(args[0])) &&
-    matches_image(parent, c_string(owner[0])) &&
+  let layout = Layout::read()
+  let address = if layout == Some(NativeLan) {
+    guard parent == 1 &&
+      args is ["/sbin/lepus", HTTPD] &&
+      native_wiring(@env.get_env_var) &&
+      @env.get_env_var("OPENLEPUS_ROLE") == Some("router") &&
+      !has_wan_callback(@env.get_env_var) &&
+      read_boot_context(layout, @env.get_env_var) is Some(_) &&
+      claim_sender() &&
+      publisher.val is Some(fd) &&
+      NativeMessage::receive(fd) is Endpoint(1L, Https, Start(ip)) &&
+      ipv4_argument(ip) else {
+      @env.exit(64)
+    }
+    lan_channel.val = Some(fd)
+    ip
+  } else {
+    let command = FixedArray::make(128, b'\x00')
+    guard parent > 1 &&
+      read_command(parent, command, command.length()) is n &&
+      n > 1 &&
+      n < command.length() &&
+      command[n - 1] == b'\x00' else {
+      @env.exit(64)
+    }
+    let owner = @utf8.decode_lossy(Bytes::from_array(command[:n - 1]))
+      .split("\u0000")
+      .map(v => v.to_owned())
+      .to_array()
+    guard httpd_address(args, owner, @env.get_env_var, () => layout) is Some(ip) &&
+      matches_image(parent, c_string(owner[0])) else {
+      @env.exit(64)
+    }
+    ip
+  }
+  guard matches_image(@linux.process_id(), c_string(args[0])) &&
     acquire(b"/run/lepus-httpd.lock\x00") >= 0 &&
-    follow_controller(parent) else {
+    (if parent == 1 {
+      follow_parent(parent)
+    } else {
+      follow_controller(parent)
+    }) else {
     @env.exit(64)
   }
   (

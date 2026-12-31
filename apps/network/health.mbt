@@ -22,7 +22,9 @@ fn Wired::wired_checks(self : Wired) -> Checks[@model.Settings] {
       (
         ManagementProxy,
         @control.Reconciler(observe=_ => Daemon::Httpd.status(), repair=s => {
-          self.start_httpd(s)
+          if @roles.supervised_lan() is None {
+            self.start_httpd(s)
+          }
         }),
       ),
       (

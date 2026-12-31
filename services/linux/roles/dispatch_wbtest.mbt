@@ -711,14 +711,14 @@ test "only the native LAN pilot admits a no-argument provider under init" {
   let raw = ["/sbin/lepus", "dhcpd"]
   fn select(layout : Layout, args : Array[String]) -> (Layout, Entry)? {
     select_entry(
-      [Dhcp, Dns],
+      [Dhcp, Dns, Ntp],
       args,
       k => env.get(k),
       () => Some(layout),
       provider=true,
     )
   }
-  for raw in [raw, ["/sbin/lepus", "dnsd"]] {
+  for raw in [raw, ["/sbin/lepus", "dnsd"], ["/sbin/lepus", "ntpd"]] {
     guard select(NativeLan, raw) is Some((NativeLan, entry)) else {
       fail("expected supervised listener")
     }

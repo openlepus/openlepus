@@ -206,3 +206,53 @@ test "only the fixed wired static DNS binding can enter the native pilot" {
     assert_eq(NativeMessage::receive(channel.fd()), message)
   }
 }
+
+///|
+test "endpoint control accepts only an earlier token and a pinned child for replacement" {
+  guard Inbox::channel() is Some(channel) else { fail("socketpair failed") }
+  defer channel.close()
+  for role in [Endpoint::Https, Clock] {
+    for
+      action in [
+        EndpointAction::Start("10.42.0.1"),
+        Inspect,
+        Replace(1L, 72),
+        Ready(72),
+        Stop,
+        Ready(0),
+      ] {
+      let command = NativeMessage::Endpoint(2L, role, action)
+      assert_true(command.send(channel.sender()))
+      assert_eq(NativeMessage::receive(channel.fd()), command)
+    }
+    for
+      invalid in [
+        EndpointAction::Replace(2L, 72),
+        Replace(0L, 72),
+        Replace(1L, 1),
+        Ready(1),
+        Start("not an address"),
+      ] {
+      assert_false(
+        NativeMessage::Endpoint(2L, role, invalid).send(channel.sender()),
+      )
+    }
+  }
+  assert_eq(NativeMessage::receive(channel.fd()), Idle)
+  for
+    invalid in [
+      [9L, 2L, 4L, 2L, 72L],
+      [10L, 2L, 4L, 1L, 1L],
+      [9L, 1L, 2L, 0L],
+      [10L, 1L, 5L, 1L],
+      [9L, 1L, 1L, 4294967296L],
+    ] {
+    assert_true(
+      send_frame(
+        channel.sender(),
+        FixedArray::makei(invalid.length(), i => invalid[i]),
+      ),
+    )
+    assert_eq(NativeMessage::receive(channel.fd()), Closed)
+  }
+}

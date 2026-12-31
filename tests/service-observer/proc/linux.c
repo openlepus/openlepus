@@ -1,6 +1,7 @@
 // Synchronous Linux guest sampling. Capture errno before returning to the caller.
 #define _GNU_SOURCE
 #include <dirent.h>
+#include <stdio.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdint.h>
@@ -23,8 +24,10 @@ long boot_us(void) {
   return t.tv_sec * 1000000L + t.tv_nsec / 1000;
 }
 
-int guest_pids(char *out, int cap) {
-  DIR *dir = opendir("/proc");
+int guest_pids(char *out, int cap, int pid) {
+  char path[96] = "/proc";
+  if (pid > 0) snprintf(path, sizeof(path), "/proc/%d/task", pid);
+  DIR *dir = opendir(path);
   if (!dir) return -1;
   int n = 0;
   for (;;) {

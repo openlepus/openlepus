@@ -22,7 +22,25 @@ pub(all) struct DhcpPlan {
 
 ///|
 #derive(Eq, Debug)
+pub(all) enum Endpoint {
+  Https
+  Clock
+}
+
+///|
+#derive(Eq, Debug)
+pub(all) enum EndpointAction {
+  Start(String)
+  Stop
+  Inspect
+  Replace(Int64, Int32)
+  Ready(Int32)
+}
+
+///|
+#derive(Eq, Debug)
 pub(all) enum NativeMessage {
+  Endpoint(Int64, Endpoint, EndpointAction)
   Apply(Int64, DhcpPlan)
   Serve(Int64, DnsPlan)
   SnapshotDns(Int64)
@@ -69,6 +87,28 @@ fn mac_text(value : Int64) -> String {
 /// A disable has no pool. An apply always has a count, including zero.
 pub fn NativeMessage::send(self : NativeMessage, fd : Int32) -> Bool {
   match self {
+    Endpoint(g, role, action) => {
+      guard g > 0L else { return false }
+      let tag = match role {
+        Https => 9L
+        Clock => 10L
+      }
+      match action {
+        Start(address) => {
+          guard ip_word(address) is Some(ip) else { return false }
+          send_frame(fd, [tag, g, 1L, ip])
+        }
+        Stop => send_frame(fd, [tag, g, 2L])
+        Inspect => send_frame(fd, [tag, g, 3L])
+        Replace(token, pid) =>
+          token > 0L &&
+          token < g &&
+          pid > 1 &&
+          send_frame(fd, [tag, g, 4L, token, pid.to_int64()])
+        Ready(pid) =>
+          (pid == 0 || pid > 1) && send_frame(fd, [tag, g, 5L, pid.to_int64()])
+      }
+    }
     Serve(g, plan) => {
       guard g > 0L &&
         plan.subnet == Lan &&
@@ -142,6 +182,21 @@ pub fn NativeMessage::receive(fd : Int32) -> NativeMessage {
   }
   let g = words[1]
   guard g > 0L else { return Closed }
+  if words[0] is (9L | 10L) {
+    let role : Endpoint = if words[0] == 9L { Https } else { Clock }
+    let action : EndpointAction = match (words[2], size) {
+      (1L, 32L) if words[3] is (0L..<=4294967295L) => Start(dotted(words[3]))
+      (2L, 24L) => Stop
+      (3L, 24L) => Inspect
+      (4L, 40L) if words[3] > 0L &&
+        words[3] < g &&
+        words[4] is (2L..<=2147483647L) => Replace(words[3], words[4].to_int())
+      (5L, 32L) if words[3] is (0L | 2L..<=2147483647L) =>
+        Ready(words[3].to_int())
+      _ => return Closed
+    }
+    return Endpoint(g, role, action)
+  }
   match (words[0], size) {
     (4L, 32L) if words[2] is (0L..<=4294967295L) &&
       words[3] is (0L..<=4294967295L) =>
@@ -204,4 +259,11 @@ pub fn NativeMessage::receive(fd : Int32) -> NativeMessage {
 pub fn inspect_dns(fd : Int32, sequence : Int64) -> Bool {
   sequence > 1L &&
   control_write(fd, sequence.reinterpret_as_uint64().to_be_bytes()) == 8L
+}
+
+///|
+/// Signal readiness only after binding, publication and any privilege drop.
+pub fn endpoint_ready(role : Endpoint) -> Bool {
+  guard supervised_lan() is Some(fd) else { return false }
+  NativeMessage::Endpoint(1L, role, Ready(@linux.process_id())).send(fd)
 }

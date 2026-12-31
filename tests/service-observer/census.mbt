@@ -65,9 +65,12 @@ fn Layout::identify(
     [_] => 0
     [_, "network"] => NETWORK
     [_, "manager"] => MANAGER
-    [_, "httpd", "10.42.0.1"] => HTTPS
+    [_, "httpd"] if self.name == "single-lan" => HTTPS
+    [_, "ntpd"] if self.name == "single-lan" => NTP
+    [_, "httpd", "10.42.0.1"] if self.name != "single-lan" => HTTPS
     [_, "ntpd", "--pid-file=/run/ntp.pid", "10.42.0.1", "-"] if self.profile
-      is (Dhcp | Dns | Native) => NTP
+      is (Dhcp | Dns | Native) &&
+      self.name != "single-lan" => NTP
     [_, "dhcpd"] if self.profile is (Fixtures | Direct) ||
       self.name == "single-lan" => DHCP
     [_, "dnsd"] if self.profile is (Fixtures | Direct) ||
@@ -100,6 +103,7 @@ priv struct Child {
   start : Int64
   uid : Int32
   nnp : Int64
+  ticks : Int64
   progress : Int64
   pss : Int64
   inode : UInt64
@@ -188,6 +192,7 @@ fn Layout::inspect(
     pid,
     parent: task.parent,
     start: task.start,
+    ticks: task.ticks,
     uid,
     nnp,
     progress,
@@ -289,7 +294,7 @@ fn Layout::census(self : Layout, disabled : Bool) -> Sample raise {
     let parent = if r == 0 {
       0
     } else if r < DHCP ||
-      (r is (DHCP | DNS) && self.name == "single-lan") ||
+      self.name == "single-lan" ||
       (r is (DHCP | DNS) && self.profile == Direct) {
       1
     } else {
@@ -305,13 +310,49 @@ fn Layout::census(self : Layout, disabled : Bool) -> Sample raise {
 }
 
 ///|
-fn Layout::snapshot(self : Layout, s : Sample) -> Unit {
+/// Compare only the same live threads at both endpoints. A missing counter
+/// makes the sample unavailable, including kernels without scheduler stats.
+fn scheduler_fields(pid : Int32) -> String raise {
+  let tids = @proc.pids(pid~)
+  guard tids.contains(pid) else { raise Retry }
+  tids.sort()
+  let ids = []
+  let mut total = 0L
+  for tid in tids {
+    guard @proc.stat(tid) is Some(task) &&
+      @proc.text(@proc.path(pid, "task/\{tid}/sched"), 8192) is Some(buf) else {
+      raise Retry
+    }
+    let mut count = -1L
+    for line in buf.split("\n") {
+      if line.split_once(":") is Some((key, value)) &&
+        key.trim() == "nr_wakeups" {
+        count = @string.parse_int64(value.trim())
+        break
+      }
+    }
+    guard count >= 0L && same_process(tid, task.start) else { raise Retry }
+    ids.push("\{tid}:\{task.start}")
+    total += count
+  }
+  " threads=" + ids.join(",") + " wakes=\{total}"
+}
+
+///|
+fn Layout::snapshot(self : Layout, s : Sample, wakes~ : Bool) -> Unit {
   let mut total = 0L
   for r in 0..<names.length() {
     guard s.tasks.get(r) is Some(t) else { continue }
+    let extra = if wakes {
+      scheduler_fields(t.pid) catch {
+        _ => " wakes=unavailable"
+      }
+    } else {
+      ""
+    }
     total += t.pss
     println(
-      "MC1 role=\{names[r]} exe=\{self.paths[r]} pid=\{t.pid} ppid=\{t.parent} start=\{t.start} inode=\{t.inode} uid=\{t.uid} gid=\{t.uid} nnp=\{t.nnp} progress=\{t.progress} pss=\{t.pss}",
+      "MC1 role=\{names[r]} exe=\{self.paths[r]} pid=\{t.pid} ppid=\{t.parent} start=\{t.start} inode=\{t.inode} uid=\{t.uid} gid=\{t.uid} nnp=\{t.nnp} progress=\{t.progress} ticks=\{t.ticks} pss=\{t.pss}\{extra}",
     )
   }
   println(

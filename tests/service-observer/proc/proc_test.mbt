@@ -56,6 +56,7 @@ test "all worker IDs match and supplementary groups are empty" {
 test "sample the current process without following the observed executable path" {
   let pid = @proc.self()
   assert_true(@proc.pids().contains(pid))
+  assert_true(@proc.pids(pid~).contains(pid))
   assert_true(
     @proc.stat(pid) is Some({ parent, ticks, .. }) && parent > 0 && ticks >= 0,
   )

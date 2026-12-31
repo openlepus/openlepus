@@ -146,3 +146,52 @@ test "DNS takeover requires the current readback from the intended worker" {
     assert_false(slot.verified(72, reply))
   }
 }
+
+///|
+test "a blocked controller cannot hold up the supervisor or redirect a reply" {
+  let session = NativeSession::new()
+  guard @profile.Inbox::channel() is Some(channel) else {
+    fail("socketpair failed")
+  }
+  defer channel.close()
+  session.controller = Some(channel)
+  // Fill only PID 1's outgoing queue. Incoming stop orders must still drain.
+  let reply = @profile.NativeMessage::Endpoint(1L, Https, Ready(0))
+  let mut sent = 0
+  for _ in 0..<65536 {
+    if !reply.send(channel.fd()) {
+      break
+    }
+    sent += 1
+  }
+  assert_true(sent > 0 && sent < 65536)
+  assert_true(
+    @profile.NativeMessage::Endpoint(2L, Https, Stop).send(channel.sender()),
+  )
+  let watch = session.poll(1L)
+  assert_eq(watch.fd, -1)
+  assert_eq(watch.timeout, 0)
+  assert_false(watch.draining)
+  assert_true(session.controller is None)
+  for slot in session.slots {
+    assert_true(slot.pending is None)
+    assert_eq(slot.worker.pid(), 0)
+  }
+}
+
+///|
+test "only the selected endpoint can confirm its own private launch" {
+  let session = NativeSession::new()
+  let slot = session.https
+  slot.binding = Some(Endpoint(1L, Https, Start("10.42.0.1")))
+  assert_true(slot.verified(72, Endpoint(1L, Https, Ready(72))))
+  for
+    reply in [
+      @profile.NativeMessage::Endpoint(1L, Clock, Ready(72)),
+      Endpoint(2L, Https, Ready(72)),
+      Endpoint(1L, Https, Ready(73)),
+      Observed(1L, 72),
+    ] {
+    assert_false(slot.verified(72, reply))
+  }
+}

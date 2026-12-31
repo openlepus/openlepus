@@ -123,6 +123,7 @@ fn Daemon::native_role(self : Daemon) -> String {
   match self {
     Dhcpd(_) => @roles.DHCPD
     Dnsd(_) => @roles.DNSD
+    Httpd => @roles.HTTPD
     Ntpd => @roles.NTPD
     _ => ""
   }
@@ -193,14 +194,14 @@ async fn Daemon::matches(self : Daemon, pid : String) -> Bool {
   guard @fs.read_text(proc + "/comm").trim().to_owned() == self.program() else {
     return false
   }
-  let matches = match self {
-    Dhcpd(Lan) | Dnsd(Lan) if @roles.supervised_lan() is Some(_) =>
-      @fs.realpath(proc + "/exe") == "/sbin/lepus" &&
+  if self is (Dhcpd(Lan) | Dnsd(Lan) | Httpd | Ntpd) &&
+    @roles.supervised_lan() is Some(_) {
+    return @fs.realpath(proc + "/exe") == "/sbin/lepus" &&
       @fs.read_text(proc + "/cmdline") ==
       "/sbin/lepus\u0000" + self.native_role() + "\u0000" &&
-      @fs.read_text(proc + "/status")
-      .split("\n")
-      .any(line => line == "PPid:\t1")
+      live_direct_child(@fs.read_text(proc + "/stat"))
+  }
+  let matches = match self {
     Dhcpd(_) | Dnsd(_) =>
       self.native_command(
         @fs.realpath(proc + "/exe"),
@@ -267,13 +268,26 @@ fn ntp_command(
 }
 
 ///|
-/// Linux stat encloses comm in parentheses. The name itself can contain
-/// spaces and closing parentheses. Only a terminal state releases ownership.
+/// Linux comm can contain spaces and closing parentheses. The state and
+/// parent follow the last delimiter. A stopped child still has an owner.
+fn worker_state(stat : String) -> (Bool, StringView)? {
+  guard stat.rev_split_once(") ") is Some((_, tail)) &&
+    tail.split_once(" ") is Some((state, rest)) &&
+    state.length() == 1 else {
+    return None
+  }
+  Some((state == "Z" || state == "X", rest))
+}
+
+///|
+/// Read the parent and terminal state from the same final observation.
+fn live_direct_child(stat : String) -> Bool {
+  worker_state(stat) is Some((false, fields)) && fields.has_prefix("1 ")
+}
+
+///|
 fn exited_stat(stat : String) -> Bool {
-  let fields = stat.split(") ").to_array()
-  guard fields.length() >= 2 else { return false }
-  let tail = fields[fields.length() - 1]
-  tail.has_prefix("Z ") || tail.has_prefix("X ")
+  worker_state(stat) is Some((true, _))
 }
 
 ///|
