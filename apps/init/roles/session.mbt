@@ -1,6 +1,6 @@
 ///|
-/// The two LAN fixtures are available only for the lifetime of the controller
-/// that enabled them. A new owner receives a new socket and generation space.
+/// PID 1 owns the two LAN fixtures. A controller owns only its private
+/// command socket and the generation space of that session.
 priv struct Session {
   owner : Int32
   inbox : @profile.Inbox
@@ -16,9 +16,17 @@ fn Session::retire(self : Session, now : Int64) -> Unit {
 }
 
 ///|
+fn Session::disconnect(self : Session, now : Int64) -> Unit {
+  guard self.inbox.fd() >= 0 else { return }
+  self.inbox.close()
+  self.dhcp.disconnect(now)
+  self.dns.disconnect(now)
+}
+
+///|
 fn Session::reaped(self : Session, pid : Int32, now : Int64) -> Unit {
   if pid == self.owner {
-    self.retire(now)
+    self.disconnect(now)
   }
   self.dhcp.reaped(pid, now)
   self.dns.reaped(pid, now)
@@ -54,7 +62,7 @@ fn Session::drain(self : Session, now : Int64) -> Bool {
     match self.inbox.receive() {
       Idle => return true
       Closed => {
-        self.retire(now)
+        self.disconnect(now)
         return false
       }
       Update(intent) => self.update(intent, now)
@@ -76,7 +84,7 @@ fn Session::poll(self : Session, now : Int64) -> @init.Watch {
   } else {
     a
   }
-  let draining = fd < 0 && (self.dhcp.pid() > 1 || self.dns.pid() > 1)
+  let draining = fd < 0 && (self.dhcp.draining() || self.dns.draining())
   { fd, timeout, draining, }
 }
 
@@ -85,6 +93,10 @@ fn workers(layout : @profile.Layout) -> @init.Workers {
   let mut current : Session? = None
   {
     start: controller => {
+      if current is Some(old) &&
+        (old.inbox.fd() >= 0 || old.dhcp.draining() || old.dns.draining()) {
+        return -16 // EBUSY
+      }
       guard @profile.Inbox::open() is Some(inbox) else { return -5 }
       let pid = controller.spawn(sender=inbox.sender())
       inbox.seal()
@@ -92,12 +104,15 @@ fn workers(layout : @profile.Layout) -> @init.Workers {
         inbox.close()
         return pid
       }
-      current = Some({
-        owner: pid,
-        inbox,
-        dhcp: @init.Worker::new(launch(layout.spec(Dhcp))),
-        dns: @init.Worker::new(launch(layout.spec(Dns))),
-      })
+      let (dhcp, dns) = match current {
+        Some(old) => (old.dhcp.successor(), old.dns.successor())
+        None =>
+          (
+            @init.Worker::new(launch(layout.spec(Dhcp))),
+            @init.Worker::new(launch(layout.spec(Dns))),
+          )
+      }
+      current = Some({ owner: pid, inbox, dhcp, dns, })
       pid
     },
     reaped: (pid, now) => {

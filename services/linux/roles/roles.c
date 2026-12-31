@@ -3,6 +3,7 @@
 #include <fcntl.h>
 #include <grp.h>
 #include <signal.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/file.h>
@@ -10,6 +11,17 @@
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <unistd.h>
+
+// The control endpoint binds send/recv to byte buffers. Use distinct C
+// symbols for the intent socket's borrowed native words so generated C
+// never calls through a conflicting declaration of the same libc function.
+int64_t lepus_intent_send(int fd, int64_t *words, uint64_t size, int flags) {
+  return send(fd, words, size, flags);
+}
+
+int64_t lepus_intent_receive(int fd, int64_t *words, uint64_t size, int flags) {
+  return recv(fd, words, size, flags);
+}
 
 // All buffers are borrowed for the duration of the call. The caller rejects
 // a full buffer, including a valid prefix followed by more input.

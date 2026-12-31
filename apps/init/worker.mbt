@@ -24,11 +24,53 @@ struct Worker {
   mut generation : Int64
   mut enabled : Bool? // None after the owner exits or PID 1 starts shutdown.
   mut child : Child
+  mut hold_until : Int64?
 }
 
 ///|
 pub fn Worker::new(launch : Launch) -> Worker {
-  { launch, generation: 0L, enabled: Some(false), child: Shutdown(Retire), }
+  {
+    launch,
+    generation: 0L,
+    enabled: Some(false),
+    child: Shutdown(Retire),
+    hold_until: None,
+  }
+}
+
+///|
+/// The direct fixtures have one immutable launch plan per slot. Only a live
+/// child can bridge a session gap. A failed replacement cannot buy more time.
+pub fn Worker::disconnect(self : Worker, now : Int64) -> Unit {
+  if self.child is Running(_, _, _) &&
+    (self.enabled == Some(true) || self.hold_until is Some(_)) {
+    self.enabled = None
+    if self.hold_until is None {
+      // Allow the longest controller backoff (8 s) plus startup.
+      self.hold_until = Some(now + 10000L)
+    }
+  } else {
+    self.retire(now)
+  }
+}
+
+///|
+/// A fresh inbox starts a new generation space. Move waitpid responsibility
+/// out of the retired record so late calls cannot signal the transferred PID.
+pub fn Worker::successor(self : Worker) -> Worker {
+  let next = Worker::new(self.launch)
+  if self.enabled is None && self.hold_until is Some(_) {
+    next.child = self.child
+    next.hold_until = self.hold_until
+    self.child = Shutdown(Retire)
+    self.hold_until = None
+  }
+  next
+}
+
+///|
+pub fn Worker::draining(self : Worker) -> Bool {
+  self.pid() > 1 && self.hold_until is None
 }
 
 ///|
@@ -45,6 +87,14 @@ pub fn Worker::select(
   }
   self.generation = generation
   self.enabled = Some(enabled)
+  if self.hold_until is Some(deadline) &&
+    now < deadline &&
+    generation == 1L &&
+    enabled {
+    // Commit only when the entire batch has drained on a live channel.
+    return true
+  }
+  self.hold_until = None
   self.child = self.child.stop(Retire, now)
   true
 }
@@ -53,12 +103,19 @@ pub fn Worker::select(
 /// Invalidate the whole controller session, including deferred retries.
 pub fn Worker::retire(self : Worker, now : Int64) -> Unit {
   self.enabled = None
+  self.hold_until = None
   self.child = self.child.stop(Retire, now)
 }
 
 ///|
 pub fn Worker::reaped(self : Worker, pid : Int32, now : Int64) -> Unit {
   self.child = self.child.reaped(pid, now)
+  if self.hold_until is Some(_) && self.child is Waiting(_, _) {
+    self.hold_until = None
+    if self.enabled != Some(true) {
+      self.child = Shutdown(Retire)
+    }
+  }
 }
 
 ///|
@@ -68,6 +125,14 @@ pub fn Worker::pid(self : Worker) -> Int32 {
 
 ///|
 pub fn Worker::poll(self : Worker, now : Int64, ready~ : Bool) -> Int32 {
+  if self.hold_until is Some(deadline) {
+    if now >= deadline {
+      self.child = self.child.stop(Retire, now)
+    } else if !ready || self.enabled != Some(true) {
+      return (deadline - now).to_int()
+    }
+    self.hold_until = None
+  }
   self.child = self.child.escalate(now)
   if ready && self.enabled == Some(true) && self.launch.role is Some(name) {
     if self.child is Shutdown(Retire) {
