@@ -236,3 +236,62 @@ async test "a DNS observer requires a current worker and a complete provider sna
     }
   }
 }
+
+///|
+async test "a supervised DHCP lease needs a matching recovery report from the live instance" {
+  let settings = @model.Settings::initial()
+  let owner = owner_of(@fs.read_text("/proc/self/stat")).unwrap()
+  let report = recovered_pool(
+      interface="eth0",
+      address=settings.lan,
+      mask=settings.port(Lan).netmask(),
+      first=settings.first,
+      last=settings.last,
+    ) +
+    "\n"
+  let command = "/sbin/lepus\u0000dhcpd\u0000"
+  let source = LeaseSource(Some("native"))
+  let pool = recovered_binding(report, owner).unwrap()
+  assert_true(
+    source.matches_worker(
+      command,
+      settings,
+      uplink=Some("eth1"),
+      recovered=Some(pool),
+    ),
+  )
+  assert_false(source.matches_worker(command, settings, uplink=Some("eth1")))
+  assert_false(
+    source.matches_worker(
+      command,
+      settings,
+      uplink=Some("eth0"),
+      recovered=Some(pool),
+    ),
+  )
+  for
+    stale in [
+      { ..pool, interface: "wlan0", },
+      { ..pool, address: "10.42.0.2", },
+      { ..pool, mask: "255.255.0.0", },
+      { ..pool, first: "10.42.0.21", },
+      { ..pool, last: "10.42.0.151", },
+    ] {
+    assert_false(
+      source.matches_worker(
+        command,
+        settings,
+        uplink=Some("eth1"),
+        recovered=Some(stale),
+      ),
+    )
+  }
+  assert_true(
+    recovered_binding(report, { ..owner, started: owner.started + 1UL, })
+    is None,
+  )
+  assert_true(
+    recovered_binding(report, { ..owner, pid: owner.pid + 1, }) is None,
+  )
+  assert_true(recovered_binding("ready\n", owner) is None)
+}

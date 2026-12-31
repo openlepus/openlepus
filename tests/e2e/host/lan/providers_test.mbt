@@ -517,6 +517,7 @@ async test "PID 1 retains native DHCP across Network replacement" {
       timeout=1000,
     )
     let ip = link.bind(10, "desk")
+    link.lookup(10, ip, "desk", Some(ip))
     let before = census(vm, supervised=true)
     let owner = before.children["network"]["pid"]
     vm.send("kill-owner")
@@ -533,8 +534,10 @@ async test "PID 1 retains native DHCP across Network replacement" {
       }
     }
     assert_eq(link.request(10, "desk", 3, Some(ip), unicast=true), ip)
+    link.lookup(10, ip, "desk", Some(ip))
     after.interrupt(vm, "dhcp")
     after.compare(census(vm, supervised=true), replaced="dhcp")
+    link.lookup(10, ip, "desk", Some(ip))
     assert_eq(link.request(10, "desk", 3, Some(ip), unicast=true), ip)
   })
 }

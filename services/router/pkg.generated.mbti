@@ -46,6 +46,8 @@ pub async fn prepare_lan_services() -> String?
 
 pub async fn publish(Event) -> Unit
 
+pub async fn recovered_pool(interface~ : String, address~ : String, mask~ : String, first~ : String, last~ : String) -> String
+
 pub async fn report_dns(@service.Subnet, @dns.Stats) -> Unit
 
 pub async fn restart() -> Unit

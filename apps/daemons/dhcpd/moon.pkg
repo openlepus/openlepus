@@ -19,6 +19,7 @@ import {
   "openlepus/services/linux/ethernet",
   "openlepus/services/linux/ports",
   "openlepus/services/linux/roles",
+  "openlepus/services/router",
 }
 
 supported_targets = "native"

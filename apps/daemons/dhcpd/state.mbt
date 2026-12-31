@@ -83,8 +83,25 @@ async fn Recovery::publish(
 ) -> Unit {
   let (status, contents) = match self {
     Loading => ("loading", "#invalid\n")
-    Ready(engine) =>
-      ("ready", owner.report_table(engine.snapshot().unwrap(), now))
+    Ready(engine) => {
+      let snapshot = engine.snapshot().unwrap()
+      let status = if @roles.supervised_dhcp() is Some(_) {
+        guard @env.get_env_var("OPENLEPUS_LAN") is Some(interface) else {
+          fail("missing supervised LAN")
+        }
+        let pool = snapshot.pool
+        @router.recovered_pool(
+          interface~,
+          address=dotted(pool.network.server_id),
+          mask=dotted(pool.network.mask),
+          first=dotted(pool.first),
+          last=dotted(pool.last),
+        )
+      } else {
+        "ready"
+      }
+      (status, owner.report_table(snapshot, now))
+    }
     ReadOnly(engine) =>
       ("readonly", owner.report_table(engine.snapshot().unwrap(), now))
     Invalid => ("invalid", "#invalid\n")

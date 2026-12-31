@@ -46,6 +46,10 @@ async fn State::lease_storage(self : State) -> @model.LeaseStorage {
     "ready\n" => Ready
     "readonly\n" => ReadOnly
     "failed\n" => Failed
+    _ if data.has_prefix("ready ") &&
+      @roles.Layout::read() == Some(NativeDhcp) &&
+      self.lease_owner() is Some(owner) &&
+      recovered_binding(data, owner) is Some(_) => Ready
     _ => Invalid
   }
 }
@@ -60,4 +64,48 @@ fn dhcp_status(
     (Ready | ReadOnly as storage, Some(_)) => { storage, pool, }
     (storage, _) => { storage, pool: None, }
   }
+}
+
+///|
+/// The supervised worker has no pool in argv. Bind its volatile readiness
+/// report to the instance that actually recovered the lease store.
+#derive(ToJson, FromJson)
+priv struct RecoveredPool {
+  owner : Owner
+  interface : String
+  address : String
+  mask : String
+  first : String
+  last : String
+}
+
+///|
+pub async fn recovered_pool(
+  interface~ : String,
+  address~ : String,
+  mask~ : String,
+  first~ : String,
+  last~ : String,
+) -> String {
+  guard owner_of(@fs.read_text("/proc/self/stat")) is Some(owner) else {
+    fail("missing DHCP owner")
+  }
+  let report : RecoveredPool = { owner, interface, address, mask, first, last, }
+  "ready " + @json.to_json(report).stringify()
+}
+
+///|
+fn recovered_binding(data : String, owner : Owner) -> RecoveredPool? {
+  guard data.has_prefix("ready ") &&
+    data.has_suffix("\n") &&
+    data.length() <= 512 else {
+    return None
+  }
+  let pool : RecoveredPool = @json.from_json(
+    @json.parse(data[6:].to_owned(), reject_duplicate_keys=true),
+  ) catch {
+    _ => return None
+  }
+  guard pool.owner == owner && pool.interface == "eth0" else { return None }
+  Some(pool)
 }
