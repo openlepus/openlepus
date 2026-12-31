@@ -349,10 +349,10 @@ async fn Listeners::status(
   address : String,
 ) -> @model.Condition {
   let result = self.sample(() => {
-    let (dns, process) = self.worker(Dns).dns_status(address) catch {
-        err if @async.is_being_cancelled() => raise err
-        _ => (Unknown, Unknown)
-      }
+    let (dns, process) = self.dns_status(address) catch {
+      err if @async.is_being_cancelled() => raise err
+      _ => (Unknown, Unknown)
+    }
     if self.layout == Combined {
       return (dns, process)
     }

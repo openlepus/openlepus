@@ -56,19 +56,96 @@ async fn query_dns(target : @socket.Addr, marker : String) -> @model.Condition {
 }
 
 ///|
-/// Only an absent daemon AND a local port refusal allow a new instance.
-/// A process which did not respond stays untouched, as does any ambiguous
-/// identity. Recheck ownership after the transaction, including readback.
-async fn Daemon::dns_status(
-  self : Daemon,
+/// A channel belongs to one foreground child. Only a verified local answer
+/// arms it. Corroborate silence with Linux job-control stops, never CPU use,
+/// a sleeping worker, a debugger stop or a failed upstream request.
+priv enum DnsWatch {
+  Starting
+  Armed
+  Paused(UInt64, Int64, Int32)
+}
+
+///|
+fn stopped_since(stat : String, pid : Int32) -> UInt64? {
+  guard stat.has_prefix("\{pid} (") &&
+    stat.rev_split_once(") ") is Some((_, tail)) else {
+    return None
+  }
+  let fields = tail.split(" ").to_array()
+  guard fields.length() >= 20 && fields[0] == "T" else { return None }
+  Some(@string.parse_uint64(fields[19], radix=10)) catch {
+    _ => None
+  }
+}
+
+///|
+fn DnsWatch::miss(
+  self : DnsWatch,
+  started : UInt64,
+  now_ms : Int64,
+) -> DnsWatch {
+  match self {
+    Starting => Starting
+    Paused(previous, last, count) if previous == started &&
+      now_ms - last >= 2000L &&
+      now_ms - last <= 32000L => Paused(started, now_ms, count + 1)
+    _ => Paused(started, now_ms, 1)
+  }
+}
+
+///|
+async fn Listeners::dns_status(
+  self : Listeners,
   address : String,
 ) -> (@model.Condition, @model.Condition) {
-  let before = self.pid()
+  let daemon = self.worker(Dns)
+  let active = self.channel
+  let (watch, generation) = match active {
+    Some(channel) => {
+      let previous = channel.watch
+      channel.watch = if previous is Starting { Starting } else { Armed }
+      (previous, channel.generation)
+    }
+    None => (Starting, 0UL)
+  }
+  let before = daemon.pid()
   let target = @socket.Addr(@socket.IpAddr(address[:]), 53)
+  let start = @linux.Clock::Monotonic.milliseconds()
   let result = @async.with_timeout_opt(500, () => {
-    query_dns(target, self.dns_marker())
+    query_dns(target, daemon.dns_marker())
   })
-  guard before == self.pid() else { return (Unknown, Unknown) }
+  guard before == daemon.pid() else { return (Unknown, Unknown) }
+  if daemon is Dnsd(Lan) &&
+    active is Some(channel) &&
+    channel.generation == generation &&
+    before == Some(channel.process.pid) &&
+    self.current(channel) &&
+    !self.writing &&
+    channel.process.try_wait() is None {
+    if result is Some(Ready) {
+      channel.watch = Armed
+    } else if result is None && !(watch is Starting) {
+      let pid = channel.process.pid
+      let stat = @fs.read_text("/proc/\{pid}/stat")
+      let now = @linux.Clock::Monotonic.milliseconds()
+      if now - start >= 500L &&
+        now - start <= 1000L &&
+        stopped_since(stat, pid) is Some(started) &&
+        channel.generation == generation &&
+        self.current(channel) &&
+        !self.writing &&
+        !@async.is_being_cancelled() &&
+        channel.process.try_wait() is None {
+        channel.watch = watch.miss(started, now)
+        if channel.watch is Paused(_, _, 3) {
+          // Reap the pinned child before the normal reconciliation path
+          // can launch its successor. Keep the DHCP observation separate.
+          self.retire(Dns)
+          return (Drifted, Drifted)
+        }
+      }
+    }
+  }
   let dns : @model.Condition = match (before, result) {
     (Some(_), Some(Ready)) => Ready
     (None, Some(Drifted)) => Drifted

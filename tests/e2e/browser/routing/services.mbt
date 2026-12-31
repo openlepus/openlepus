@@ -218,6 +218,19 @@ async fn services(lab : Lab) -> Unit {
   assert_eq(workers("dns-status"), initial)
   let dns = initial.copy()
   let dhcp = leases.copy()
+  if dual() {
+    // Unlike the brief pause above, leave this worker stopped. No client
+    // may resume it or request a restart on the supervisor’s behalf.
+    command("pause-lan-dns")
+    verify(lab.dns(en, lan="TimedOut"))
+    repaired.push("LanDhcpDns")
+    verify(lab.dns(en, recovery=("LanDhcpDns", expected_repairs("LanDhcpDns"))))
+    let after = workers("dns-status")
+    assert_true(@string.parse_int(after[0]) > 1 && after[0] != dns[0])
+    dns[0] = after[0]
+    assert_eq(after, dns)
+    assert_eq(workers("dhcp-status"), dhcp)
+  }
   for kind in (if combined { ["dns"] } else { ["dns", "dhcp"] }) {
     for i, role in ["lan", "radio"] {
       let stop = "stop-" + role + "-" + kind
