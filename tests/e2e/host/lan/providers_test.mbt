@@ -145,6 +145,7 @@ async fn Census::interrupt(
 async fn provider_args(
   dir : String,
   supervised~ : Bool = false,
+  reuse~ : Bool = false,
 ) -> Array[String] {
   let profile = @lab.profile()
   assert_true(profile is ("dhcp" | "dns" | "native"))
@@ -216,7 +217,7 @@ async fn provider_args(
   let i = args.search("-append").unwrap() + 1
   args[i] = args[i].replace_all(old="init=/init", new="init=/observer")
   args.append(["-smp", @lab.router_cpus()])
-  @lab.state_disk(args, dir)
+  @lab.state_disk(args, dir, reuse~)
   @lab.link(
     args,
     "wan",
@@ -232,15 +233,8 @@ async test "independent workers preserve the wired lease and local DNS" {
   let budget = if @lab.profile() == "native" { 164000 } else { 90000 }
   @lab.isolated(timeout=budget, (group, dir) => {
     let args = provider_args(dir)
-    let listener = @socket.TcpServer(@socket.Addr::parse("127.0.0.1:0"))
+    let listener = lan_listener(args)
     defer listener.close()
-    @lab.link(
-      args,
-      "lan",
-      "12:01",
-      "server=off,addr.type=inet,addr.host=127.0.0.1,addr.port=" +
-      listener.local_addr().port.to_string(),
-    )
     let vm = @lab.console(group, args)
     defer @async.protect_from_cancel(() => vm.machine.stop())
     ignore(vm.until("^routing ready wan=eth1 lan=eth0$"))
@@ -433,15 +427,8 @@ async test "PID 1 retains native DHCP and DNS across Network replacement" {
   }
   @lab.isolated(timeout=164000, (group, dir) => {
     let args = provider_args(dir, supervised=true)
-    let listener = @socket.TcpServer(@socket.Addr::parse("127.0.0.1:0"))
+    let listener = lan_listener(args)
     defer listener.close()
-    @lab.link(
-      args,
-      "lan",
-      "12:01",
-      "server=off,addr.type=inet,addr.host=127.0.0.1,addr.port=" +
-      listener.local_addr().port.to_string(),
-    )
     let vm = @lab.console(group, args)
     defer @async.protect_from_cancel(() => vm.machine.stop())
     ignore(vm.until("^routing ready wan=eth1 lan=eth0$"))
@@ -738,4 +725,52 @@ async fn Census::exercise_watchdog(
     before = after
   }
   before
+}
+
+///|
+async fn lan_listener(args : Array[String]) -> @socket.TcpServer {
+  let listener = @socket.TcpServer(@socket.Addr::parse("127.0.0.1:0"))
+  @lab.link(
+    args,
+    "lan",
+    "12:01",
+    "server=off,addr.type=inet,addr.host=127.0.0.1,addr.port=" +
+    listener.local_addr().port.to_string(),
+  )
+  listener
+}
+
+///|
+async test "wired layout rollback preserves offline leases in both directions" {
+  guard @lab.profile() == "native" else { return }
+  @lab.isolated(timeout=90000, (group, dir) => {
+    let prior = []
+    for index, supervised in [false, true, false] {
+      let args = provider_args(dir, supervised~, reuse=index > 0)
+      let listener = lan_listener(args)
+      defer listener.close()
+      let vm = @lab.console(group, args)
+      defer @async.protect_from_cancel(() => vm.machine.stop())
+      ignore(vm.until("^routing ready wan=eth1 lan=eth0$"))
+      let socket = listener.accept()
+      defer socket.close()
+      let link = @network.Link::new(
+        socket,
+        b"\x52\x54\x00\x00\x12\x01",
+        timeout=1000,
+      )
+      let client = 10 + index
+      let name = "desk" + index.to_string()
+      let ip = link.bind(client, name)
+      // The earlier clients stay offline. Their names and addresses must
+      // come from durable leases, even after returning to the first layout.
+      for old, address in prior {
+        assert_not_eq(ip, address)
+        link.lookup(client, ip, "desk" + old.to_string(), Some(address))
+      }
+      link.lookup(client, ip, name, Some(ip))
+      prior.push(ip)
+      ignore(census(vm, supervised~))
+    }
+  })
 }
