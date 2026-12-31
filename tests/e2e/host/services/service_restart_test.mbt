@@ -102,7 +102,6 @@ async fn wait_for(condition : () -> Bool, timeout~ : Int32 = 10000) -> Unit {
 ///|
 async fn restart_session(group : @async.TaskGroup, dir : String) -> Unit {
   let image = observed_init(dir)
-  let port = @lab.free_port()
   let switch_listener = @socket.TcpServer(@socket.Addr::parse("127.0.0.1:0"))
   defer switch_listener.close()
   let switch_port = switch_listener.local_addr().port.to_string()
@@ -136,9 +135,10 @@ async fn restart_session(group : @async.TaskGroup, dir : String) -> Unit {
   defer @async.protect_from_cancel(() => router.machine.stop())
   ignore(router.until("^routing ready wan=eth1 lan=eth0$"))
   wait_for(() => !state.workers.is_empty())
-  @network.relay(group, switch_listener, port, [@network.client(10)], (
+  @network.relay(group, switch_listener, [@network.client(10)], (
     client,
     _,
+    port,
   ) => {
     let link = @network.Link::new(
       client,

@@ -41,7 +41,6 @@ async fn wired_session(
   browser_timeout~ : Int32 = 170000,
   run : async (@lab.Console, @network.Link, String) -> String,
 ) -> Unit {
-  let port = @lab.free_port()
   let switch_listener = @socket.TcpServer(@socket.Addr::parse("127.0.0.1:0"))
   defer switch_listener.close()
   let switch_port = switch_listener.local_addr().port.to_string()
@@ -107,10 +106,9 @@ async fn wired_session(
   @network.relay(
     group,
     switch_listener,
-    port,
     clients.map(@network.client),
     check_lease~,
-    (client, relay) => {
+    (client, relay, port) => {
       guests["client"] = relay
       let link = @network.Link::new(
         client,

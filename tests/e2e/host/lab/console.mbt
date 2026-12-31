@@ -142,3 +142,37 @@ pub async fn console(
   })
   { machine, lines, }
 }
+
+///|
+/// Have QEMU bind the loopback port itself. A free port sampled before
+/// firmware startup may belong to another guest by the time the client boots.
+#callsite(autofill(loc))
+pub async fn forwarded_console(
+  group : @async.TaskGroup,
+  args : Array[String],
+  backend~ : String,
+  guest~ : Int32,
+  role~ : String = "guest",
+  loc~ : SourceLoc,
+  on_line~ : (String) -> Unit = _ => (),
+  on_chunk? : (String) -> Unit,
+) -> (Console, String) {
+  let listener = @socket.TcpServer(@socket.Addr::parse("127.0.0.1:0"))
+  defer listener.close()
+  args.append([
+    "-qmp",
+    "tcp:127.0.0.1:" + listener.local_addr().port.to_string(),
+    "-netdev",
+    "user,id=" +
+    backend +
+    ",restrict=on,hostfwd=tcp:127.0.0.1:0-10.0.2.15:" +
+    guest.to_string(),
+    "-device",
+    "virtio-net-device,netdev=" + backend + ",mac=52:54:00:00:03:01",
+  ])
+  let vm = console(group, args, role~, loc~, on_line~, on_chunk?)
+  errdefer @async.protect_from_cancel(() => vm.machine.stop())
+  let monitor = MediaMonitor::accept(listener)
+  defer monitor.close()
+  (vm, monitor.forwarded_port(guest, backend~))
+}

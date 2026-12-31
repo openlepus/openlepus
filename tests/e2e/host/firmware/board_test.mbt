@@ -4,8 +4,8 @@ struct Board {
   dir : String
   disk : String
   guests : Map[String, @lab.Console]
-  port : String
-  rescue : String
+  mut port : String
+  mut rescue : String
   wan : String
   mut changing : Bool
   mut lease : String
@@ -41,8 +41,8 @@ async fn board(
         dir,
         disk,
         guests: {},
-        port: @lab.free_port(),
-        rescue: @lab.free_port(),
+        port: "",
+        rescue: "",
         wan: @lab.free_port(),
         changing: false,
         lease: "",
@@ -156,19 +156,6 @@ async fn Board::boot(
       ])
     }
   }
-  if (router && install && !third) || role == "client" {
-    let (name, forward) = if router {
-      ("rescue", self.rescue + "-10.0.2.15:80")
-    } else {
-      ("host", self.port + "-10.0.2.15:443")
-    }
-    args.append([
-      "-netdev",
-      "user,id=" + name + ",restrict=on,hostfwd=tcp:127.0.0.1:" + forward,
-      "-device",
-      "virtio-net-device,netdev=" + name + ",mac=52:54:00:00:03:01",
-    ])
-  }
   if router {
     let file = match fault {
       None => "file=" + self.disk
@@ -185,7 +172,7 @@ async fn Board::boot(
       @lab.installed_drive(direct~),
     ])
   }
-  let vm = @lab.console(self.group, args, role~, on_chunk?, on_line=line => {
+  let on_line = (line : String) => {
     if line.contains("Rescue upload") ||
       line.contains("Rescue peak") ||
       line.contains("update: verified") {
@@ -203,7 +190,27 @@ async fn Board::boot(
         self.changing = false
       }
     }
-  })
+  }
+  let vm = if (router && install && !third) || role == "client" {
+    let (backend, guest) = if router { ("rescue", 80) } else { ("host", 443) }
+    let (vm, port) = @lab.forwarded_console(
+      self.group,
+      args,
+      backend~,
+      guest~,
+      role~,
+      on_line~,
+      on_chunk?,
+    )
+    if router {
+      self.rescue = port
+    } else {
+      self.port = port
+    }
+    vm
+  } else {
+    @lab.console(self.group, args, role~, on_chunk?, on_line~)
+  }
   self.guests[role] = vm
   vm
 }

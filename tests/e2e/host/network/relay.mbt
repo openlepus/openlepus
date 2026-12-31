@@ -3,12 +3,11 @@
 pub async fn relay(
   group : @async.TaskGroup,
   router : @socket.TcpServer,
-  port : String,
   clients : Array[Bytes],
   check_lease~ : Bool = false,
   installed~ : Bool = false,
   on_line~ : (String) -> Unit = _ => (),
-  run : async (@socket.Tcp, @lab.Console) -> Unit,
+  run : async (@socket.Tcp, @lab.Console, String) -> Unit,
 ) -> Unit {
   // The host owns the listening port from before QEMU starts. Never release
   // an ephemeral port and ask the router to bind it later.
@@ -28,13 +27,13 @@ pub async fn relay(
     "server=off,addr.type=inet,addr.host=127.0.0.1,addr.port=" +
     listener.local_addr().port.to_string(),
   )
-  args.append([
-    "-netdev",
-    "user,id=host,restrict=on,hostfwd=tcp:127.0.0.1:" + port + "-10.0.2.15:443",
-    "-device",
-    "virtio-net-device,netdev=host,mac=52:54:00:00:03:01",
-  ])
-  let relay = @lab.console(group, args, on_line~)
+  let (relay, port) = @lab.forwarded_console(
+    group,
+    args,
+    backend="host",
+    guest=443,
+    on_line~,
+  )
   defer @async.protect_from_cancel(() => relay.machine.stop())
   let down = listener.accept()
   defer down.close()
@@ -50,6 +49,6 @@ pub async fn relay(
       ignore(relay.lease())
     }
     ignore(relay.until("^relay ready$"))
-    run(client, relay)
+    run(client, relay, port)
   })
 }
