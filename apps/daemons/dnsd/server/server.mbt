@@ -205,3 +205,8 @@ pub async fn serve(
     ready(server)
   })
 }
+
+///|
+pub fn Server::upstreams(self : Server) -> (String?, String?) {
+  self.forwarder.upstreams()
+}

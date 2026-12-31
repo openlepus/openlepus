@@ -304,3 +304,9 @@ pub fn Forwarder::remaining_ms(
     attempt.deadline_ms,
   )
 }
+
+///|
+/// Private upstream endpoints for the worker's control reply only.
+pub fn Forwarder::upstreams(self : Forwarder) -> (String?, String?) {
+  (self.resolver, self.alternate)
+}

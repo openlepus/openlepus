@@ -241,6 +241,20 @@ async fn wan(lab : Lab) -> Unit {
   ignore(check_dns(recovery, page, en, true, previous=before))
   linux_wan(ip=b, gateway="198.51.100.1", resolver="203.0.113.54")
   assert_eq(workers("dns-status"), services)
+  if dual() {
+    // No WAN change can rescue a replacement that missed the current pair.
+    let dhcp = workers("dhcp-status")
+    command("stop-lan-dns")
+    live(second)
+    let repaired = workers("dns-status")
+    assert_true(
+      @string.parse_int(repaired[0]) > 1 && repaired[0] != services[0],
+    )
+    assert_eq(repaired[1], services[1])
+    assert_eq(workers("dhcp-status"), dhcp)
+    linux_wan(ip=b, gateway="198.51.100.1", resolver="203.0.113.54")
+    ignore(check_dns(lab.subscription(en), page, en, true))
+  }
   send("router", "kill-owner")
   ignore(
     @string.parse_int(

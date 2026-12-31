@@ -152,14 +152,21 @@ fn Wired::lan_dns_args(
 const WAN_SERVERS = "/run/wan.servers"
 
 ///|
-/// A reload reads only this file and clears cached answers. Do not restart
-/// DHCP, alter the station resolver, or reload on a time-only renewal.
+/// Keep the desired pair for targeted repairs. Only the reference adapter
+/// needs a servers file.
 async fn Wired::set_resolver(
   self : Wired,
   resolver : String?,
   alternate~ : String? = None,
   reload~ : Bool,
 ) -> Unit {
+  if self.services.worker(Dns) is Dnsd(_) {
+    self.services.desired = { primary: resolver, alternate, }
+    if reload {
+      self.services.reload_dns()
+    }
+    return
+  }
   let content = match resolver {
     Some(ip) if alternate is Some(other) =>
       "server=\{ip}@\{self.wan}\nserver=\{other}@\{self.wan}\n"

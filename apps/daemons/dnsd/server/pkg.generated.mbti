@@ -21,6 +21,7 @@ type Server
 pub fn Server::local_addr(Self) -> @socket.Addr
 pub async fn Server::replace(Self, String?, alternate? : String) -> Unit
 pub fn Server::stats(Self) -> @dns.Stats
+pub fn Server::upstreams(Self) -> (String?, String?)
 
 // Type aliases
 

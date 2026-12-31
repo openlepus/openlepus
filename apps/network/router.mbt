@@ -116,7 +116,7 @@ async fn router(
         poll()
       }
       if board.lab_control is Some(inspect) {
-        inspect(Observe)
+        inspect(Observe(ports.services))
       }
       if restart_control is Some(service) {
         service.poll(ports, owner) catch {

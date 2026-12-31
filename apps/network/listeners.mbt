@@ -38,6 +38,7 @@ priv struct Listeners {
   mut writing : Bool
   mut group : @async.TaskGroup?
   mut channel : DnsChannel?
+  mut desired : @router.Resolvers
   mut replacement : Replacement?
 }
 
@@ -62,6 +63,7 @@ fn Listeners::new(
     writing: false,
     group: None,
     channel: None,
+    desired: { primary: None, alternate: None, },
     replacement: None,
     dns: @service.Runtime::new((subnet, @service.Dns), accepts=_ => true).unwrap(),
     dhcp: @service.Runtime::new((subnet, @service.Dhcp), accepts=_ => true).unwrap(),
