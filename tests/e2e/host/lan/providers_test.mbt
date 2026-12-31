@@ -559,7 +559,14 @@ async fn takeover(
     )
     assert_eq(link.receive(10, ip, 9000, src=target), body)
   }
+  async fn path() -> String {
+    vm.send("wired-path")
+    let line = vm.until("^MC1 path ", timeout=3000)
+    guard line.has_prefix("MC1 path sockets=") else { fail(line) }
+    line
+  }
   exchange(0UL)
+  let initial = if during is Some(_) { Some(path()) } else { None }
   vm.send("kill-owner")
   ignore(vm.until("^init: kill-owner pid=" + owner + "$"))
   let mut reaped = None
@@ -569,6 +576,9 @@ async fn takeover(
     let observer = tasks.spawn(() => {
       ignore(vm.until("^MC1 reaped role=network pid=" + owner + "$"))
       reaped = Some(@async.now())
+      if initial is Some(expected) {
+        assert_eq(path(), expected)
+      }
       ignore(vm.until("^retained static forwarding$"))
       ignore(vm.until("^routing ready wan=eth1 lan=eth0$"))
       ready = true
@@ -605,6 +615,9 @@ async fn takeover(
       }
     }
     observer.wait()
+    if initial is Some(expected) {
+      assert_eq(path(), expected)
+    }
     assert_true(sent > 0UL)
     exchange(sent + 1UL)
     assert_eq(probed, during is Some(_))

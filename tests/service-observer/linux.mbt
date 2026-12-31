@@ -33,7 +33,7 @@ fn access(path : Bytes, mode : Int32) -> Int32 {
 
 ///|
 #borrow(name, out)
-extern "C" fn wan_snapshot(
+extern "C" fn ipv4_snapshot(
   name : Bytes,
   out : FixedArray[UInt32],
   cap : Int32,
@@ -43,7 +43,7 @@ extern "C" fn wan_snapshot(
 fn wan_addresses() -> Int32 {
   for cap = 16; ; cap = cap * 2 {
     let out = FixedArray::make(cap, 0U)
-    let n = wan_snapshot(b"eth1\x00", out, cap)
+    let n = ipv4_snapshot(b"eth1\x00", out, cap)
     if n == -2 && cap < 65536 {
       continue
     }
