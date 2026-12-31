@@ -56,6 +56,8 @@ Linux mounts a read-only SquashFS root from [Compact SD](bpi-r3-hardware.md#comp
 
 On the wired router the network controller owns the active network and confirmed settings. The manager can restart while forwarding continues. DNS uses DHCP lease information to answer local questions even when the WAN is down.
 
+The Linux controller checks for changes and confirmations in separate [wired](../apps/network/router.mbt) and [wireless](../apps/network/wireless.mbt) loops. They wait 200 ms and 500 ms respectively between passes, even with no browser connected. Processing and service activation add to those waits. HTTP 202 acknowledges delivery to the [inbox](../services/router/requests.mbt). Check the active settings to see what took effect. The controller checks the trial identity and the original monotonic deadline before saving. A confirmation at or after the deadline is too late.
+
 During a LAN address change the controller keeps the last confirmed configuration. The operator reconnects at the new address and confirms before the deadline. If the deadline expires, the controller restores the previous configuration even with the browser closed.
 
 [Verification](development.md#verification-inventory) covers selected decisions with MoonBit Prove. Independent clients check that the running device actually restores access.
