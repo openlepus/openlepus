@@ -291,16 +291,7 @@ async test "independent workers preserve the wired lease and local DNS" {
     let mut before = census(vm)
     before.compare(census(vm))
     if @lab.profile() == "native" {
-      // A sibling launched under PID 1 has a valid parent and executable.
-      // It must exit before touching the live owner's workers or inbox.
-      vm.send("duplicate-owner")
-      let contender = vm.until("^MC1 duplicate pid=").split("=").to_array()[1].to_owned()
-      assert_true(@string.parse_int(contender) > 1)
-      assert_true(contender != before.children["network"]["pid"])
-      ignore(
-        vm.until("^init: reaped pid=" + contender + " status=64$", timeout=5000),
-      )
-      before.compare(census(vm))
+      before.reject_duplicate(vm, supervised=false)
       dns()
       renew()
       let owner = before.children["network"]["pid"]
@@ -319,47 +310,7 @@ async test "independent workers preserve the wired lease and local DNS" {
       }
       renew()
       dns()
-      before = replacement
-      let pid = before.children["dns"]["pid"]
-      vm.send("brief-dns")
-      ignore(vm.until("^init: brief-dns pid=" + pid + "$", timeout=16000))
-      ignore(vm.until("^MC1 resumed role=dns pid=" + pid + "$", timeout=32000))
-      dns()
-      renew()
-      before.compare(census(vm))
-      for attempt in 1..<4 {
-        if attempt == 3 {
-          // Exercise five normal two-second probe intervals before the
-          // last fault. Check continuity, including the process lifetimes.
-          for _ in 0..<5 {
-            @async.sleep(2000)
-            dns()
-          }
-          renew()
-          before.compare(census(vm))
-        }
-        let child = before.children["dns"]["pid"]
-        vm.send("pause-dns")
-        ignore(vm.until("^init: pause-dns pid=" + child + "$"))
-        let paused = @async.now()
-        renew()
-        ignore(
-          vm.until("^MC1 reaped role=dns pid=" + child + "$", timeout=32000),
-        )
-        let reaped = @async.now()
-        let after = census(vm)
-        before.compare(after, replaced="dns")
-        let replaced = @async.now()
-        dns()
-        let answered = @async.now()
-        renew()
-        dns()
-        after.compare(census(vm))
-        println(
-          "DNS suspension \{attempt} elapsed ms reap=\{reaped-paused} replacement=\{replaced-paused} answer=\{answered-paused}",
-        )
-        before = after
-      }
+      before = replacement.exercise_watchdog(vm, dns, renew, supervised=false)
     }
     for role in ["dhcp", "dns", "ntp"] {
       if !before.children.contains(role) {
@@ -480,7 +431,7 @@ async test "PID 1 retains native DHCP and DNS across Network replacement" {
   if @lab.profile() != "native" {
     return
   }
-  @lab.isolated(timeout=95000, (group, dir) => {
+  @lab.isolated(timeout=164000, (group, dir) => {
     let args = provider_args(dir, supervised=true)
     let listener = @socket.TcpServer(@socket.Addr::parse("127.0.0.1:0"))
     defer listener.close()
@@ -507,6 +458,7 @@ async test "PID 1 retains native DHCP and DNS across Network replacement" {
     }
     dns()
     let before = census(vm, supervised=true)
+    before.reject_duplicate(vm, supervised=true)
     let owner = before.children["network"]["pid"]
     takeover(group, dir, vm, owner, socket, link, ip, during=() => {
       dns()
@@ -528,15 +480,12 @@ async test "PID 1 retains native DHCP and DNS across Network replacement" {
     let recovered = census(vm, supervised=true)
     renewed.compare(recovered, replaced="dns")
     dns()
-    let pid = recovered.children["dns"]["pid"]
-    vm.send("pause-dns")
-    ignore(vm.until("^init: pause-dns pid=" + pid + "$"))
-    assert_eq(link.request(10, "desk", 3, Some(ip), unicast=true), ip)
-    ignore(vm.until("^MC1 reaped role=dns pid=" + pid + "$", timeout=32000))
-    let healthy = census(vm, supervised=true)
-    recovered.compare(healthy, replaced="dns")
-    dns()
-    assert_eq(link.request(10, "desk", 3, Some(ip), unicast=true), ip)
+    let healthy = recovered.exercise_watchdog(
+      vm,
+      dns,
+      () => assert_eq(link.request(10, "desk", 3, Some(ip), unicast=true), ip),
+      supervised=true,
+    )
 
     let manager = healthy.children["manager"]["pid"]
     vm.send("restart")
@@ -708,4 +657,72 @@ async fn sample_idle(
       "cost role=\{name} pss_kib=\{pss} cpu_ticks=\{cpu} voluntary=\{switches}\{extra}",
     )
   }
+}
+
+///|
+async fn Census::reject_duplicate(
+  before : Census,
+  vm : @lab.Console,
+  supervised~ : Bool,
+) -> Unit {
+  // A sibling launched under PID 1 has a valid parent and executable.
+  // It must exit before touching the live owner's workers or inbox.
+  vm.send("duplicate-owner")
+  let contender = vm.until("^MC1 duplicate pid=").split("=").to_array()[1].to_owned()
+  assert_true(@string.parse_int(contender) > 1)
+  assert_true(contender != before.children["network"]["pid"])
+  ignore(
+    vm.until("^init: reaped pid=" + contender + " status=64$", timeout=5000),
+  )
+  before.compare(census(vm, supervised~))
+}
+
+///|
+async fn Census::exercise_watchdog(
+  self : Census,
+  vm : @lab.Console,
+  dns : async () -> Unit,
+  renew : async () -> Unit,
+  supervised~ : Bool,
+) -> Census {
+  let mut before = self
+  let pid = before.children["dns"]["pid"]
+  vm.send("brief-dns")
+  ignore(vm.until("^init: brief-dns pid=" + pid + "$", timeout=16000))
+  ignore(vm.until("^MC1 resumed role=dns pid=" + pid + "$", timeout=32000))
+  dns()
+  renew()
+  before.compare(census(vm, supervised~))
+  for attempt in 1..<4 {
+    if attempt == 3 {
+      // Exercise five normal two-second probe intervals before the
+      // last fault. Check continuity, including the process lifetimes.
+      for _ in 0..<5 {
+        @async.sleep(2000)
+        dns()
+      }
+      renew()
+      before.compare(census(vm, supervised~))
+    }
+    let child = before.children["dns"]["pid"]
+    vm.send("pause-dns")
+    ignore(vm.until("^init: pause-dns pid=" + child + "$"))
+    let paused = @async.now()
+    renew()
+    ignore(vm.until("^MC1 reaped role=dns pid=" + child + "$", timeout=32000))
+    let reaped = @async.now()
+    let after = census(vm, supervised~)
+    before.compare(after, replaced="dns")
+    let replaced = @async.now()
+    dns()
+    let answered = @async.now()
+    renew()
+    dns()
+    after.compare(census(vm, supervised~))
+    println(
+      "DNS suspension supervised=\{supervised} attempt=\{attempt} elapsed ms reap=\{reaped-paused} replacement=\{replaced-paused} answer=\{answered-paused}",
+    )
+    before = after
+  }
+  before
 }
