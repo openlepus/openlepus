@@ -154,39 +154,36 @@ test "PID path, listener, LAN assignment and resolver policy form one launch pla
 }
 
 ///|
-async test "only a lease worker consumes a bounded, complete snapshot for its WAN" {
-  let root = @fs.tmpdir(prefix="lepus-dnsd")
-  defer @fs.remove(root, recursive=true)
-  let path = root + "/wan.servers"
-  let board = config(wired("board", "192.0.2.1"), Some("eth0"))
-  let radio = config(wireless(), Some("wlan0"))
-  // Neither mode can depend on the lease file being present.
-  assert_eq(board.snapshot(path), (Some("192.0.2.1:53"), None))
-  assert_eq(radio.snapshot(path), (None, None))
+test "only a lease worker accepts a complete set for the next generation" {
   let worker = config(wired("lab", "lease"), Some("eth0"))
-  @fs.write_text(path, "")
-  assert_eq(worker.snapshot(path), (None, None))
-  @fs.write_text(path, "server=192.0.2.9@eth1\n")
-  assert_eq(worker.snapshot(path), (Some("192.0.2.9:53"), None))
-  @fs.write_text(path, "server=192.168.100.101@eth1\n")
-  assert_eq(worker.snapshot(path), (Some("192.168.100.101:53"), None))
-  @fs.write_text(path, "server=192.0.2.9@eth1\nserver=192.0.2.8@eth1\n")
-  assert_eq(worker.snapshot(path), (Some("192.0.2.9:53"), Some("192.0.2.8:53")))
-  assert_eq(board.snapshot(path), (Some("192.0.2.1:53"), None))
-  assert_eq(radio.snapshot(path), (None, None))
+  let pair : @router.Resolvers = {
+    primary: Some("192.0.2.9"),
+    alternate: Some("192.0.2.8"),
+  }
+  let empty : @router.Resolvers = { primary: None, alternate: None, }
+  let frame = pair.encode(1UL)
+  assert_eq(
+    worker.lease(frame, 1UL),
+    (Some("192.0.2.9:53"), Some("192.0.2.8:53")),
+  )
+  assert_eq(worker.lease(empty.encode(2UL), 2UL), (None, None))
+  assert_eq(worker.lease(pair.encode(3UL), 3UL), worker.lease(frame, 1UL))
   for
-    invalid in [
-      "\n", "server=@eth1\n", "server=192.0.2.9@eth1", "server=192.0.2.9@eth0\n",
-      "server=192.0.2.9@eth1\r\n", "server=192.0.2.9:53@eth1\n", "server=10.42.0.1@eth1\n",
-      "server=0.1.2.3@eth1\n", "server=127.0.0.1@eth1\n", "server=192.0.2.9@eth1\nserver=192.0.2.9@eth1\n",
-      "server=192.0.2.9@eth1\nserver=192.0.2.8@eth0\n", "server=192.0.2.9@eth1\nserver=10.42.0.1@eth1\n",
-      "server=192.0.2.9@eth1\nserver=192.0.2.8@eth1", "server=1.1.1.1@eth1\nserver=2.2.2.2@eth1\nserver=3.3.3.3@eth1\n",
+    (plan, input, expected) in [
+      (config(wired("board", "192.0.2.1"), Some("eth0")), frame, 1UL),
+      (config(wireless(), Some("wlan0")), frame, 1UL),
+      (worker, frame, 3UL),
+      (worker, b"", 1UL),
+      (worker, frame + b"!", 1UL),
+      (worker, 1UL.to_be_bytes() + b"\x00\x00\x00\x00\x01\x01\x01\x01", 1UL),
+      (worker, 1UL.to_be_bytes() + b"\x01\x01\x01\x01\x01\x01\x01\x01", 1UL),
+      (worker, { ..pair, alternate: Some("10.42.0.1"), }.encode(1UL), 1UL),
+      (worker, { ..pair, primary: Some("127.0.0.1"), }.encode(1UL), 1UL),
     ] {
-    @fs.write_text(path, invalid)
-    try worker.snapshot(path) catch {
+    try plan.lease(input, expected) catch {
       _ => ()
     } noraise {
-      _ => fail("invalid resolver snapshot accepted")
+      _ => fail("invalid set accepted")
     }
   }
 }

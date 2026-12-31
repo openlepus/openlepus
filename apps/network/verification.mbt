@@ -2,7 +2,7 @@
 /// Only lab_board supplies this adapter. Its commands are absent from the
 /// direct device and gated off on installed systems.
 priv enum Checkpoint {
-  Observe
+  Observe(Listeners)
   Activation
   Rollback
 }
@@ -144,7 +144,7 @@ fn previous_client(cmdline : String) -> Bool {
 }
 
 ///|
-async fn report_wan() -> Unit {
+async fn report_wan(services : Listeners) -> Unit {
   let wan = discover_ports().wan
   for kind in ["addr", "route"] {
     let result = @process.run(
@@ -160,7 +160,19 @@ async fn report_wan() -> Unit {
       }
     }
   }
-  if @fs.exists(WAN_SERVERS) {
+  if services.worker(Dns) is Dnsd(_) {
+    if services.channel is Some(channel) &&
+      channel.installed is Some(pair) &&
+      services.current(channel) &&
+      !services.writing &&
+      channel.process.try_wait() is None {
+      for address in [pair.primary, pair.alternate] {
+        if address is Some(ip) {
+          println("owner: wan server=\{ip}@\{wan}")
+        }
+      }
+    }
+  } else if @fs.exists(WAN_SERVERS) {
     for line in @fs.read_text(WAN_SERVERS).split("\n") {
       if !line.is_empty() {
         println("owner: wan \{line}")
@@ -190,12 +202,12 @@ async fn lab_control(point : Checkpoint) -> Unit {
     _ => return
   }
   let name = match (action, point) {
-    ("wan-status", Observe) => {
+    ("wan-status", Observe(services)) => {
       @fs.remove(path, allow_missing=true)
-      report_wan()
+      report_wan(services)
       return
     }
-    ("wan-carrier", Observe) => {
+    ("wan-carrier", Observe(_)) => {
       @fs.remove(path, allow_missing=true)
       let wan = discover_ports().wan
       let value = @fs.read_text("/sys/class/net/" + wan + "/carrier")
@@ -204,15 +216,15 @@ async fn lab_control(point : Checkpoint) -> Unit {
       println("owner: wan carrier=\{value}")
       return
     }
-    ("owner-status", Observe) => {
+    ("owner-status", Observe(_)) => {
       @fs.remove(path, allow_missing=true)
       report_instances()
       return
     }
     ("hold-activation", Activation) => "activation"
     ("hold-rollback", Rollback) => "rollback"
-    ("hold-activation" | "hold-rollback", Observe) => return
-    (_, Observe) => {
+    ("hold-activation" | "hold-rollback", Observe(_)) => return
+    (_, Observe(_)) => {
       @fs.remove(path, allow_missing=true)
       dns_action(action) catch {
         err if @async.is_being_cancelled() => raise err

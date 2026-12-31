@@ -62,48 +62,40 @@ fn config(
 }
 
 ///|
-/// This is the controller's atomic WAN snapshot. An empty file revokes both
-/// addresses. Reject a partial pair, mixed interfaces and duplicate targets.
-fn Config::lease(self : Config, text : String) -> (String?, String?) raise {
-  if text.is_empty() {
-    return (None, None)
-  }
-  let suffix = "@" + self.wan
-  fn address(line : StringView) -> String raise {
-    let end = line.length() - suffix.length()
-    guard end > 7 && line.has_prefix("server=") && line.has_suffix(suffix) else {
-      fail("invalid WAN resolver")
+fn Config::lease(
+  self : Config,
+  frame : Bytes,
+  generation : UInt64,
+) -> (String?, String?) raise {
+  guard self.source == FromLease else { fail("unexpected resolver source") }
+  let pair = @router.Resolvers::decode(frame, generation)
+  fn peer(ip : String?) -> String? raise {
+    if ip is Some(ip) {
+      Some(upstream(ip, self.listen))
+    } else {
+      None
     }
-    upstream(line[7:end], self.listen)
   }
-  match text.split("\n").to_array() {
-    [first, ""] => (Some(address(first)), None)
-    [first, second, ""] if first != second =>
-      (Some(address(first)), Some(address(second)))
-    _ => fail("invalid WAN resolver set")
-  }
+  (peer(pair.primary), peer(pair.alternate))
 }
 
 ///|
-async fn Config::snapshot(self : Config, path : String) -> (String?, String?) {
-  match self.source {
-    LocalOnly => (None, None)
-    Static(ip) => (Some(upstream(ip, self.listen)), None)
-    FromLease => {
-      let file = @fs.open(path, mode=ReadOnly)
-      defer file.close()
-      let size = file.size()
-      // At most two lines of "server=" + fifteen IPv4 characters + "@ethX\n".
-      guard file.kind() == Regular && size is (0L..<=56L) else {
-        fail("invalid resolver file")
-      }
-      self.lease(@utf8.decode(file.read_exactly(size.to_int())))
+/// Read back the forwarding core, including its own cache generation.
+fn installed(server : @server.Server) -> Bytes raise {
+  fn host(peer : String?) -> String? raise {
+    guard peer is Some(peer) else { return None }
+    guard peer.split_once(":") is Some((ip, "53")) else {
+      fail("invalid DNS endpoint")
     }
+    Some(ip.to_owned())
   }
+  let (primary, alternate) = server.upstreams()
+  let pair : @router.Resolvers = {
+    primary: host(primary),
+    alternate: host(alternate),
+  }
+  pair.encode(server.stats().generation)
 }
-
-///|
-const SERVERS = "/run/wan.servers"
 
 ///|
 /// Lock a stable inode independently of the listener address. Replacing
@@ -126,7 +118,12 @@ pub async fn run(args : Array[String]) -> Unit {
   )
   let lock = plan.claim()
   defer lock.close()
-  let (initial, alternate) = plan.snapshot(SERVERS)
+  let (initial, alternate) = match plan.source {
+    FromLease =>
+      plan.lease(@stdio.stdin.read_exactly(@router.RESOLVER_FRAME), 1UL)
+    LocalOnly => (None, None)
+    Static(ip) => (Some(upstream(ip, plan.listen)), None)
+  }
   serve(
     plan.listen,
     plan.records,
@@ -144,15 +141,21 @@ pub async fn run(args : Array[String]) -> Unit {
           })
         }
         group.spawn_bg(no_wait=true, () => plan.monitor(server))
-        @stdio.stdout.write(b"1")
-        while @stdio.stdin.text.read_line() is Some(line) {
-          guard plan.source == FromLease else {
-            fail("unexpected resolver source")
-          }
-          guard line == "reload" else { fail("invalid resolver command") }
-          let (primary, next) = plan.snapshot(SERVERS)
+        @stdio.stdout.write(
+          if plan.source == FromLease {
+            installed(server)
+          } else {
+            b"1"
+          },
+        )
+        while @stdio.stdin.peek() is Some(_) {
+          let frame = @stdio.stdin.read_exactly(@router.RESOLVER_FRAME)
+          let (primary, next) = plan.lease(
+            frame,
+            server.stats().generation + 1UL,
+          )
           server.replace(primary, alternate?=next)
-          @stdio.stdout.write(b"1")
+          @stdio.stdout.write(installed(server))
         }
       })
     },

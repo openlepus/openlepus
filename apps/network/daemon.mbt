@@ -61,6 +61,7 @@ async fn Daemon::start_foreground(
   path : String,
   args : Array[String],
   extra_env? : Map[String, String],
+  resolvers? : @router.Resolvers,
 ) -> @process.Process {
   let (ready, channel) = match self {
     Httpd => (b"https ready\n", false)
@@ -87,7 +88,14 @@ async fn Daemon::start_foreground(
     child.cancel()
     ignore(child.wait())
   })
-  guard child.stdout.read_exactly(ready.length()) == ready &&
+  let expected = if resolvers is Some(pair) {
+    let frame = pair.encode(1UL)
+    child.stdin.write(frame)
+    frame
+  } else {
+    ready
+  }
+  guard child.stdout.read_exactly(expected.length()) == expected &&
     self.pid() == Some(child.pid) else {
     fail("foreground daemon unavailable")
   }

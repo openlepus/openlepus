@@ -4,8 +4,8 @@
 priv struct DnsChannel {
   process : @process.Process
   instance : @service.Instance
-  lease : Bool
   mut generation : UInt64
+  mut installed : @router.Resolvers?
   mut watch : DnsWatch
 }
 
@@ -51,7 +51,7 @@ async fn Listeners::retire(self : Listeners, role : @service.Role) -> Unit {
 
 ///|
 /// The foreground provider handles only its own role. Startup requires a
-/// readiness byte and a matching role, PID file and live process.
+/// verified readiness and a matching role, PID file and live process.
 async fn Listeners::start_provider(
   self : Listeners,
   daemon : Daemon,
@@ -78,13 +78,24 @@ async fn Listeners::start_provider(
     }
     extra_env["OPENLEPUS_RESERVATIONS"] = @json.to_json(reservations).stringify()
   }
-  let child = daemon.start_foreground(group, path, prefix + args, extra_env~)
+  let resolvers = if dns && source == "lease" {
+    Some(self.desired)
+  } else {
+    None
+  }
+  let child = daemon.start_foreground(
+    group,
+    path,
+    prefix + args,
+    extra_env~,
+    resolvers?,
+  )
   if dns {
     self.channel = Some({
       process: child,
       instance: @service.capture(self.dns),
-      lease: source == "lease",
       generation: 1UL,
+      installed: resolvers,
       watch: Starting,
     })
   }
@@ -99,9 +110,9 @@ fn Listeners::current(self : Listeners, channel : DnsChannel) -> Bool {
 }
 
 ///|
-/// A WAN change updates the snapshot first. A failed or missed reload must
+/// A WAN change updates desired state first. A failed or missed reload must
 /// not invalidate the WAN lease or leave an old resolver serving requests.
-/// A targeted repair reads the latest snapshot before acknowledging startup.
+/// A targeted repair verifies the latest pair before acknowledging startup.
 async fn Listeners::reload_dns(self : Listeners) -> Unit {
   guard self.subnet == Lan else { return }
   let daemon = self.worker(Dns)
@@ -113,19 +124,19 @@ async fn Listeners::reload_dns(self : Listeners) -> Unit {
 }
 
 ///|
-async fn send_reload(child : @process.Process) -> Unit {
-  child.stdin.write(b"reload\n")
+async fn send_reload(child : @process.Process, frame : Bytes) -> Unit {
+  child.stdin.write(frame)
 }
 
 ///|
 async fn Listeners::reload_channel(
   self : Listeners,
   identify : async () -> Int32?,
-  send~ : async (@process.Process) -> Unit = send_reload,
+  send~ : async (@process.Process, Bytes) -> Unit = send_reload,
 ) -> Unit {
   guard !self.writing &&
     self.channel is Some(channel) &&
-    channel.lease &&
+    channel.installed is Some(_) &&
     self.current(channel) else {
     return
   }
@@ -144,14 +155,17 @@ async fn Listeners::reload_channel(
   })
   self.invalidate_dns()
   let child = channel.process
+  let desired = self.desired
   @async.with_timeout(750, () => {
     guard child.try_wait() is None &&
       identify() == Some(child.pid) &&
       self.current(channel) else {
       fail("DNS worker unavailable")
     }
-    send(child)
-    guard child.stdout.read_exactly(1) == b"1" &&
+    let frame = desired.encode(channel.generation + 1UL)
+    send(child, frame)
+    guard child.stdout.read_exactly(@router.RESOLVER_FRAME) == frame &&
+      self.desired == desired &&
       child.try_wait() is None &&
       self.current(channel) else {
       fail("DNS reload unconfirmed")
@@ -160,8 +174,7 @@ async fn Listeners::reload_channel(
     err if @async.is_being_cancelled() => raise err
     _ => return
   }
-  // The worker replaces its entire set before returning each ACK. The
-  // channel is retired on any ambiguity, so both generations stay in step.
+  channel.installed = Some(desired)
   channel.generation += 1UL
   channel.watch = Starting
   confirmed = true

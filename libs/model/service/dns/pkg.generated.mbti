@@ -51,6 +51,7 @@ pub fn Forwarder::replace(Self, String?, alternate? : String) -> Unit
 pub fn Forwarder::stats(Self) -> Stats
 pub fn Forwarder::timeout(Self, Attempt, Int64) -> Step
 pub fn Forwarder::unavailable(Self, Attempt, Int64) -> Step
+pub fn Forwarder::upstreams(Self) -> (String?, String?)
 
 type LanNames
 pub fn LanNames::new(ArrayView[(String, UInt32)]) -> Self?

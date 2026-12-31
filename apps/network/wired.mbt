@@ -103,7 +103,11 @@ async fn Wired::activate(
     set_ntp(None)
     self.set_resolver(None, reload=false)
   } else if mode is (Trial | Restore | Takeover) {
-    @fs.remove(WAN_SERVERS, allow_missing=true)
+    if self.services.worker(Dns) is Dnsd(_) {
+      self.services.desired = { primary: None, alternate: None, }
+    } else {
+      @fs.remove(WAN_SERVERS, allow_missing=true)
+    }
     @fs.remove(WAN_NTP, allow_missing=true)
   }
   start_wired(step => {

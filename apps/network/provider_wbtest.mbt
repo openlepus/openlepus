@@ -113,9 +113,7 @@ test "readback requires the configured role, path, PID argument and subnet" {
 extern "C" fn test_signal_child(pid : Int32, signal : Int32) -> Int32 = "kill"
 
 ///|
-/// The child accepts only complete lines and acknowledges each command.
-/// Its graceful exit code reports the count, but bounded owner cleanup may
-/// kill it. Observe the send boundary to prove that no command was issued.
+/// Mirror a complete frame or return deliberately incorrect evidence.
 async fn test_channel(
   group : @async.TaskGroup,
   services : Listeners,
@@ -123,13 +121,14 @@ async fn test_channel(
 ) -> DnsChannel {
   let script =
     #|printf 1
-    #|count=0
-    #|while IFS= read -r command; do
-    #|  [ "$command" = reload ] || exit 33
-    #|  count=$((count+1))
+    #|if [ "$1" = 1 ]; then
+    #|  head -c 16
+    #|else
+    #|  head -c 16 >/dev/null
     #|  printf '%s' "$1"
-    #|done
-    #|exit "$count"
+    #|fi
+    #|cat >/dev/null
+    #|exit 1
   let process = @process.spawn(
     group,
     "/bin/sh",
@@ -143,8 +142,8 @@ async fn test_channel(
   {
     process,
     instance: @service.capture(services.dns),
-    lease: true,
     generation: 1UL,
+    installed: Some(services.desired),
     watch: Starting,
   }
 }
@@ -159,16 +158,21 @@ async test "lease reload is scoped to the current epoch and exact child" {
       let channel = test_channel(group, services)
       let pid = channel.process.pid
       let sent : Array[Int32] = []
-      async fn send(child : @process.Process) -> Unit {
+      async fn send(child : @process.Process, frame : Bytes) -> Unit {
         sent.push(child.pid)
-        send_reload(child)
+        send_reload(child, frame)
       }
-      services.channel = Some({ ..channel, lease: false, })
+      services.channel = Some({ ..channel, installed: None, })
       services.reload_channel(() => fail("static source consulted"), send~)
       assert_eq(channel.generation, 1UL)
       assert_eq(sent, [])
       services.channel = Some(channel)
+      services.desired = {
+        primary: Some("192.0.2.53"),
+        alternate: Some("192.0.2.54"),
+      }
       services.reload_channel(() => Some(pid), send~)
+      assert_eq(channel.installed, Some(services.desired))
       assert_eq(channel.generation, 2UL)
       assert_eq(sent, [pid])
       assert_true(services.current(channel))
@@ -337,13 +341,31 @@ async test "an unmatched or missing acknowledgement retires only the DNS child" 
       services.dns.start()
       services.dhcp.start()
       let before = services.dhcp.snapshot()
-      for reply in ["0", ""] {
-        let channel = test_channel(group, services, reply~)
+      for fault in ["stale", "wrong pair", "timeout"] {
+        let channel = test_channel(
+          group,
+          services,
+          reply=if fault == "timeout" { "" } else { "1" },
+        )
         services.channel = Some(channel)
         let sent : Array[Int32] = []
-        services.reload_channel(() => Some(channel.process.pid), send=child => {
+        services.reload_channel(() => Some(channel.process.pid), send=(
+          child,
+          frame,
+        ) => {
           sent.push(child.pid)
-          send_reload(child)
+          let wrong : @router.Resolvers = {
+            primary: Some("192.0.2.53"),
+            alternate: None,
+          }
+          send_reload(
+            child,
+            match fault {
+              "stale" => services.desired.encode(1UL)
+              "wrong pair" => wrong.encode(2UL)
+              _ => frame
+            },
+          )
         })
         assert_eq(sent, [channel.process.pid])
         assert_eq(channel.generation, 1UL)
@@ -390,9 +412,9 @@ async test "stale identities and cancellation cannot reuse an outstanding reload
           services.dns.start()
           Some(old.process.pid)
         },
-        send=child => {
+        send=(child, frame) => {
           sent.push(child.pid)
-          send_reload(child)
+          send_reload(child, frame)
         },
       )
       assert_eq(sent, [])
