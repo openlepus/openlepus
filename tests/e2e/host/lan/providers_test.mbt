@@ -262,6 +262,12 @@ async test "independent workers preserve the wired lease and local DNS" {
     before.compare(census(vm))
     if @lab.profile() == "native" {
       let pid = before.children["dns"]["pid"]
+      vm.send("brief-dns")
+      ignore(vm.until("^init: brief-dns pid=" + pid + "$", timeout=16000))
+      ignore(vm.until("^MC1 resumed role=dns pid=" + pid + "$", timeout=32000))
+      dns()
+      renew()
+      before.compare(census(vm))
       vm.send("pause-dns")
       ignore(vm.until("^init: pause-dns pid=" + pid + "$"))
       renew()

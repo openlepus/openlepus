@@ -62,7 +62,7 @@ fn Profile::command(self : Profile, line : Bytes) -> Command? {
       Some(Intent)
     (Dhcp | Native | Fixtures | Direct, b"kill-dhcp") => Some(Interrupt(DHCP))
     (Dns | Native | Fixtures | Direct, b"kill-dns") => Some(Interrupt(DNS))
-    (Native, b"pause-dns") => Some(Interrupt(DNS))
+    (Native, b"pause-dns" | b"brief-dns") => Some(Interrupt(DNS))
     (Native, b"kill-httpd") => Some(Interrupt(HTTPS))
     (Dhcp | Dns | Native, b"kill-ntp") => Some(Interrupt(NTP))
     (Dhcp | Dns | Native, _) => None
@@ -120,6 +120,20 @@ fn Layout::execute(self : Layout, line : Bytes) -> Bool {
 }
 
 ///|
+/// Synchronize with real probes so a short stop cannot pass between checks.
+fn wait_dns_check(condition : String) -> Bool {
+  let end = @proc.now() + 15000000L
+  while @proc.now() < end {
+    if @proc.text("/run/dns/lan.check", 1024) is Some(check) &&
+      check.contains("\"\{condition}\"") {
+      return true
+    }
+    @proc.sleep_us(20000)
+  }
+  false
+}
+
+///|
 /// Pin the observed task and recheck its start time before signalling.
 fn interrupt(s : Sample, role : Int32, line : Bytes) -> Bool {
   guard s.tasks.get(role) is Some(t) && t.pid > 1 else { return false }
@@ -129,15 +143,10 @@ fn interrupt(s : Sample, role : Int32, line : Bytes) -> Bool {
   guard (same_process(t.pid, t.start) catch { _ => false }) else {
     return false
   }
-  let pause = line == b"pause-dns"
-  if pause {
-    // A cold guest has no prior check. Let the controller probe the
-    // worker before suspending it, even if the client was ready first.
-    let until = @proc.now() + 5000000L
-    while @proc.text("/run/dns/lan.check", 1024) is None {
-      guard @proc.now() < until else { return false }
-      @proc.sleep_us(20000)
-    }
+  let brief = line == b"brief-dns"
+  let pause = brief || line == b"pause-dns"
+  if pause && !wait_dns_check("Ready") {
+    return false
   }
   guard send_signal(
       fd,
@@ -153,6 +162,14 @@ fn interrupt(s : Sample, role : Int32, line : Bytes) -> Bool {
     return false
   }
   println("init: \{@utf8.decode_lossy(line)} pid=\{t.pid}")
+  if brief {
+    let missed = wait_dns_check("TimedOut")
+    guard send_signal(fd, 18) == 0 && missed && wait_dns_check("Ready") else {
+      return false
+    }
+    println("MC1 resumed role=dns pid=\{t.pid}")
+    return true
+  }
   // Exit is insufficient. Require reaping, including the owner's adopted workers.
   let end = @proc.now() + (if pause { 30000000L } else { 4000000L })
   for r, child in s.tasks {
