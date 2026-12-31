@@ -3,7 +3,7 @@ struct Network {
   group : @async.TaskGroup
   dir : String
   scenario : String
-  port : String
+  mut port : String
   mut monitor : @socket.Tcp?
   guests : Map[String, @lab.Console]
   trace : Array[String]
@@ -56,12 +56,19 @@ async fn Network::start(self : Network, role : String) -> @lab.Console {
   let control = router &&
     (wan || (self.scenario == "interrupted" && @lab.profile() == "native"))
   // Have QEMU connect to the test. No guest monitor listens on the host.
-  let listener = if control {
+  let forwards = role == "client" || (router && wired)
+  let listener = if control || forwards {
     Some(@socket.TcpServer(@socket.Addr::parse("127.0.0.1:0")))
   } else {
     None
   }
   defer (if listener is Some(server) { server.close() })
+  if listener is Some(server) {
+    args.append([
+      "-qmp",
+      "tcp:127.0.0.1:" + server.local_addr().port.to_string(),
+    ])
+  }
   if router {
     let cpus = match self.scenario {
       "absent" => "1"
@@ -70,12 +77,6 @@ async fn Network::start(self : Network, role : String) -> @lab.Console {
     }
     guard cpus is ("1" | "2" | "3" | "4") else { fail("invalid CPU count") }
     args.append(["-smp", cpus])
-    if listener is Some(server) {
-      args.append([
-        "-qmp",
-        "tcp:127.0.0.1:" + server.local_addr().port.to_string(),
-      ])
-    }
     @lab.state_disk(args, self.dir, ro=self.scenario == "read-only")
   }
   let endpoint = (if router { "server=on" } else { "server=off" }) +
@@ -103,7 +104,7 @@ async fn Network::start(self : Network, role : String) -> @lab.Console {
       endpoint + "lan",
     )
   }
-  if role == "client" || (router && wired) {
+  if forwards {
     let (name, net, target, mac) = if wired {
       ("lan", ",net=10.42.0.0/24", "10.42.0.1", "12:01")
     } else {
@@ -115,9 +116,7 @@ async fn Network::start(self : Network, role : String) -> @lab.Console {
       name +
       ",restrict=on" +
       net +
-      ",hostfwd=tcp:127.0.0.1:" +
-      self.port +
-      "-" +
+      ",hostfwd=tcp:127.0.0.1:0-" +
       target +
       ":443",
       "-device",
@@ -158,15 +157,26 @@ async fn Network::start(self : Network, role : String) -> @lab.Console {
   })
   self.guests[role] = console
   if listener is Some(server) {
-    @async.with_timeout(10000, () => {
-      let socket = server.accept()
-      self.monitor = Some(socket)
-      guard socket.read_until(b"\n") is Some(hello) &&
-        @utf8.decode(hello).contains("QMP") else {
-        fail("missing QMP greeting")
-      }
-      qmp(socket, { "execute": "qmp_capabilities" })
-    })
+    if forwards {
+      // The lease client and wired router each own their own HTTPS forward.
+      // Let QEMU bind it before publishing the port to the browser.
+      let monitor = @lab.MediaMonitor::accept(server)
+      defer monitor.close()
+      self.port = monitor.forwarded_port(
+        443,
+        backend=if wired { "lan" } else { "host" },
+      )
+    } else {
+      @async.with_timeout(10000, () => {
+        let socket = server.accept()
+        self.monitor = Some(socket)
+        guard socket.read_until(b"\n") is Some(hello) &&
+          @utf8.decode(hello).contains("QMP") else {
+          fail("missing QMP greeting")
+        }
+        qmp(socket, { "execute": "qmp_capabilities" })
+      })
+    }
   }
   console
 }

@@ -60,3 +60,23 @@ async test "a local UDP transaction distinguishes a reply, silence and a refused
     assert_eq(query_dns(reserved.local_addr(), "wired"), Drifted)
   })
 }
+
+///|
+test "only repeated stops of one previously responsive DNS child permit recovery" {
+  let tail = " 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 123 20"
+  let stat = "42 (dns) name) T" + tail
+  assert_eq(stopped_since(stat, 42), Some(123UL))
+  assert_eq(stopped_since(stat, 43), None)
+  assert_eq(stopped_since("42 (dns) T 0", 42), None)
+  for state in ["S", "R", "D", "t", "Z"] {
+    assert_eq(stopped_since("42 (dns) T name) " + state + tail, 42), None)
+  }
+  assert_true(DnsWatch::Starting.miss(123UL, 0L) is Starting)
+  let first = DnsWatch::Armed.miss(123UL, 0L)
+  let second = first.miss(123UL, 2500L)
+  assert_true(second is Paused(_, _, 2))
+  assert_true(second.miss(123UL, 7000L) is Paused(_, _, 3))
+  assert_true(second.miss(124UL, 7000L) is Paused(_, _, 1))
+  assert_true(second.miss(123UL, 2600L) is Paused(_, _, 1))
+  assert_true(second.miss(123UL, 35000L) is Paused(_, _, 1))
+}

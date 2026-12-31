@@ -145,6 +145,7 @@ async fn test_channel(
     instance: @service.capture(services.dns),
     lease: true,
     generation: 1UL,
+    watch: Starting,
   }
 }
 

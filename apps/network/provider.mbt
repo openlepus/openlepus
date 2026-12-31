@@ -6,6 +6,7 @@ priv struct DnsChannel {
   instance : @service.Instance
   lease : Bool
   mut generation : UInt64
+  mut watch : DnsWatch
 }
 
 ///|
@@ -84,6 +85,7 @@ async fn Listeners::start_provider(
       instance: @service.capture(self.dns),
       lease: source == "lease",
       generation: 1UL,
+      watch: Starting,
     })
   }
 }
@@ -161,5 +163,6 @@ async fn Listeners::reload_channel(
   // The worker replaces its entire set before returning each ACK. The
   // channel is retired on any ambiguity, so both generations stay in step.
   channel.generation += 1UL
+  channel.watch = Starting
   confirmed = true
 }

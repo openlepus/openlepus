@@ -28,7 +28,7 @@ async fn browser(
         group,
         dir,
         scenario,
-        port: @lab.free_port(),
+        port: "",
         monitor: None,
         guests: {},
         trace: [],
