@@ -12,6 +12,10 @@ test "DNS needs the active worker, a matching reload and two fresh reports" {
   let reused = { ..owner, started: 9UL, }
   let f = @dns.Forwarder::new(Some("192.0.2.53"), 8, 1, 500L).unwrap()
   let report : DnsReport = { owner, at: 21UL, stats: f.stats(), }
+  assert_true(report.can_skip(f.stats(), 22UL))
+  assert_true(report.can_skip(f.stats(), 23UL))
+  assert_false(report.can_skip(f.stats(), 24UL))
+  assert_false(report.can_skip(f.stats(), 20UL))
   let check : DnsCheck = { owner, at: 20UL, generation: 1UL, readiness: Ready, }
   let sample = fn(r : DnsReport, c : DnsCheck, worker : Owner?, now : UInt64) {
     r.observation(c, worker, now, local_only=false)
@@ -33,6 +37,7 @@ test "DNS needs the active worker, a matching reload and two fresh reports" {
   assert_eq(report.observation(check, worker, 22UL, local_only=true), None)
   f.replace(None)
   let reloaded = { ..report, stats: f.stats(), }
+  assert_false(report.can_skip(reloaded.stats, 22UL))
   let updated = { ..check, generation: 2UL, }
   assert_eq(sample(reloaded, check, worker, 22UL), None)
   assert_eq(sample(report, updated, worker, 22UL), None)

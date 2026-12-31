@@ -44,10 +44,10 @@ fn LeaseRow::at(self : LeaseRow, now : UInt64, epoch : UInt64) -> @model.Lease {
 /// worker-local revision counters alone distinguish a replacement worker.
 #derive(Eq)
 priv struct LeaseStamp {
-  table : @fs.Timestamp
-  pidfile : @fs.Timestamp?
-  storage : @fs.Timestamp?
-  active : @fs.Timestamp?
+  table : (Int64, Int32)
+  pidfile : (Int64, Int32)?
+  storage : (Int64, Int32)?
+  active : (Int64, Int32)?
 }
 
 ///|
@@ -121,30 +121,31 @@ fn LeaseSource::listening(self : LeaseSource, enabled : Bool) -> Unit {
 ///|
 /// A retained table remains useful if the worker is absent. An ambiguous
 /// PID does not identify a worker and never grants control or proves health.
-async fn State::lease_owner(self : State) -> Owner? {
-  try {
-    let path = self.root + "/" + self.leases.pidfile
-    let pid = @string.parse_int(@fs.read_text(path).trim(), radix=10)
-    guard pid > 1 else { return None }
-    owner_of(@fs.read_text("/proc/\{pid}/stat"))
-  } catch {
-    err if @async.is_being_cancelled() => raise err
-    _ => None
+fn State::lease_owner(self : State) -> Owner? {
+  let path = self.root + "/" + self.leases.pidfile
+  guard @roles.worker_stat(path) is Some((pid, stat)) &&
+    owner_of(stat) is Some(owner) &&
+    owner.pid == pid else {
+    return None
   }
+  Some(owner)
 }
 
 ///|
-async fn State::lease_stamp(self : State, names~ : Bool = false) -> LeaseStamp {
-  async fn modified(path : String) -> @fs.Timestamp? {
-    Some(@fs.ctime(path)) catch {
-      err if @async.is_being_cancelled() => raise err
+fn State::lease_stamp(self : State, names~ : Bool = false) -> LeaseStamp raise {
+  fn modified(path : String) -> (Int64, Int32)? {
+    Some(@linux.runtime_ctime(path)) catch {
       _ => None
     }
   }
-  let active = if names { Some(@fs.ctime(self.path(Active))) } else { None }
+  let active = if names {
+    Some(@linux.runtime_ctime(self.path(Active)))
+  } else {
+    None
+  }
   {
     active,
-    table: @fs.ctime(self.path(Leases)),
+    table: @linux.runtime_ctime(self.path(Leases)),
     pidfile: modified(self.root + "/" + self.leases.pidfile),
     storage: if self.leases.native {
       modified(self.path(LeaseStorage))

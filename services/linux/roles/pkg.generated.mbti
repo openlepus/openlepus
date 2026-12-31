@@ -33,6 +33,8 @@ pub fn installed_virt() -> Bool
 
 pub fn read_boot_context(Layout?, (String) -> String?) -> @model.BootContext?
 
+pub fn worker_stat(String) -> (Int32, String)?
+
 // Errors
 
 // Types and methods

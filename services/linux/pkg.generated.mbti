@@ -18,6 +18,8 @@ pub fn process_id() -> Int32
 
 pub fn r3_state_partition(String) -> Bool
 
+pub fn runtime_ctime(String) -> (Int64, Int32) raise
+
 pub fn state_writable(String, String, device? : (String, String), live? : Bool) -> Bool raise
 
 // Errors
