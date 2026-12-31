@@ -1,5 +1,13 @@
 ///|
 test "only terminal stat states count as an exit even with deceptive comm" {
+  assert_true(live_direct_child("3 (worker) Z 2) T 1 2 3"))
+  for
+    stat in [
+      "3 (worker) S 1) S 11 2 3", "3 (worker) Z 1 2 3", "3 (worker) X 1 2 3", "3 (worker) S",
+      "",
+    ] {
+    assert_false(live_direct_child(stat))
+  }
   assert_true(exited_stat("3 (dnsmasq) Z 1 2 3\n"))
   assert_true(exited_stat("3 (worker) name) X 1 2 3\n"))
   for
