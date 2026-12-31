@@ -263,6 +263,18 @@ async test "independent workers preserve the wired lease and local DNS" {
     let mut before = census(vm)
     before.compare(census(vm))
     if @lab.profile() == "native" {
+      // A sibling launched under PID 1 has a valid parent and executable.
+      // It must exit before touching the live owner's workers or inbox.
+      vm.send("duplicate-owner")
+      let contender = vm.until("^MC1 duplicate pid=").split("=").to_array()[1].to_owned()
+      assert_true(@string.parse_int(contender) > 1)
+      assert_true(contender != before.children["network"]["pid"])
+      ignore(
+        vm.until("^init: reaped pid=" + contender + " status=64$", timeout=5000),
+      )
+      before.compare(census(vm))
+      dns()
+      renew()
       let pid = before.children["dns"]["pid"]
       vm.send("brief-dns")
       ignore(vm.until("^init: brief-dns pid=" + pid + "$", timeout=16000))

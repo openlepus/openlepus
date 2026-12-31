@@ -65,6 +65,7 @@ fn Profile::command(self : Profile, line : Bytes) -> Command? {
     (Native, b"pause-dns" | b"brief-dns") => Some(Interrupt(DNS))
     (Native, b"kill-httpd") => Some(Interrupt(HTTPS))
     (Dhcp | Dns | Native, b"kill-ntp") => Some(Interrupt(NTP))
+    (Native, b"duplicate-owner") => Some(Duplicate)
     (Dhcp | Dns | Native, _) => None
     (_, b"reboot") => Some(Reboot)
     (_, b"restart") => Some(Interrupt(MANAGER))
