@@ -47,7 +47,7 @@ async fn State::lease_storage(self : State) -> @model.LeaseStorage {
     "readonly\n" => ReadOnly
     "failed\n" => Failed
     _ if data.has_prefix("ready ") &&
-      @roles.Layout::read() == Some(NativeDhcp) &&
+      @roles.Layout::read() == Some(NativeLan) &&
       self.lease_owner() is Some(owner) &&
       recovered_binding(data, owner) is Some(_) => Ready
     _ => Invalid

@@ -1,5 +1,6 @@
 import {
   "openlepus/model",
+  "openlepus/model/service",
   "openlepus/services/linux",
   "openlepus/services/linux/ports",
   "moonbitlang/core/encoding/utf8",

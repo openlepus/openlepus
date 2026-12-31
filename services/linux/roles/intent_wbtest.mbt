@@ -134,22 +134,27 @@ test "a native DHCP session carries complete bindings and correlated observation
     reservations: Array::make(@model.MAX_RESERVATIONS, entry),
   }
   for binding in [plan, full] {
-    let msg = DhcpMessage::Apply(1L, binding)
+    let msg = NativeMessage::Apply(1L, binding)
     assert_true(msg.send(channel.sender()))
-    assert_eq(DhcpMessage::receive(channel.fd()), msg)
-    assert_true(DhcpMessage::Observed(1L, 72).send(channel.fd()))
-    assert_eq(DhcpMessage::receive(channel.sender()), Observed(1L, 72))
+    assert_eq(NativeMessage::receive(channel.fd()), msg)
+    assert_true(NativeMessage::Observed(1L, 72).send(channel.fd()))
+    assert_eq(NativeMessage::receive(channel.sender()), Observed(1L, 72))
   }
   full.reservations.push(entry)
   for bad in [full, { ..plan, interface: "wlan0", }, { ..plan, first: "bad", }] {
-    assert_false(DhcpMessage::Apply(2L, bad).send(channel.sender()))
+    assert_false(NativeMessage::Apply(2L, bad).send(channel.sender()))
   }
-  assert_eq(DhcpMessage::receive(channel.fd()), Idle)
-  assert_true(DhcpMessage::Disable(2L).send(channel.sender()))
-  assert_eq(DhcpMessage::receive(channel.fd()), Disable(2L))
+  assert_eq(NativeMessage::receive(channel.fd()), Idle)
+  assert_true(NativeMessage::Disable(2L).send(channel.sender()))
+  assert_eq(NativeMessage::receive(channel.fd()), Disable(2L))
   for
     invalid in [
       [3L, 1L, 1L],
+      [4L, 1L, 1L],
+      [4L, 1L, 1L, 4294967296L],
+      [6L, 1L, 1L, 1L],
+      [7L, 0L],
+      [8L, 1L, 1L],
       [2L, 1L, 1L],
       [1L, 0L],
       [3L, 1L, 1L, 1L, 0L, 0L, 0L, 0L],
@@ -161,8 +166,43 @@ test "a native DHCP session carries complete bindings and correlated observation
         FixedArray::makei(invalid.length(), i => invalid[i]),
       ),
     )
-    assert_eq(DhcpMessage::receive(channel.fd()), Closed)
+    assert_eq(NativeMessage::receive(channel.fd()), Closed)
   }
   channel.seal()
-  assert_eq(DhcpMessage::receive(channel.fd()), Closed)
+  assert_eq(NativeMessage::receive(channel.fd()), Closed)
+}
+
+///|
+test "only the fixed wired static DNS binding can enter the native pilot" {
+  guard Inbox::channel() is Some(channel) else { fail("socketpair failed") }
+  defer channel.close()
+  let plan : DnsPlan = {
+    subnet: Lan,
+    interface: "eth0",
+    address: "10.42.0.1",
+    wan: Some("eth1"),
+    resolver: Static("192.0.2.1"),
+    lab: false,
+  }
+  for
+    invalid in [
+      { ..plan, subnet: Radio, },
+      { ..plan, interface: "eth1", },
+      { ..plan, wan: None, },
+      { ..plan, resolver: FromLease, },
+      { ..plan, lab: true, },
+    ] {
+    assert_false(NativeMessage::Serve(1L, invalid).send(channel.sender()))
+  }
+  for
+    message in [
+      NativeMessage::Serve(1L, plan),
+      SnapshotDns(2L),
+      Resolved(2L, 72, "192.0.2.1"),
+      StalledDns(2L, 72),
+      DisableDns(3L),
+    ] {
+    assert_true(message.send(channel.sender()))
+    assert_eq(NativeMessage::receive(channel.fd()), message)
+  }
 }

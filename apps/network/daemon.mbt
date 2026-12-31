@@ -14,8 +14,8 @@ priv enum Daemon {
 ///|
 fn Daemon::pidfile(self : Daemon) -> String {
   match self {
-    LanDns | Dnsd(Lan) => "/run/dns.pid"
-    RadioDns | Dnsd(Radio) => "/run/wlan.pid"
+    LanDns | Dnsd(Lan) => @roles.dns_pidfile(Lan)
+    RadioDns | Dnsd(Radio) => @roles.dns_pidfile(Radio)
     LanDhcp | Dhcpd(Lan) => "/run/dhcp.pid"
     RadioDhcp | Dhcpd(Radio) => "/run/wlan-dhcp.pid"
     Httpd => "/run/https.pid"
@@ -176,20 +176,12 @@ fn Daemon::native_command(
         "",
       ],
     ) => !@ports.r3_uplink(uplink)
-    (Dnsd(Lan), ["--pid-file=/run/dns.pid", dev, _, profile, _, wan, ""]) =>
-      @ports.dns_worker(wan, dev, profile, uplink, virt=@roles.installed_virt())
-    (
-      Dnsd(Radio),
-      [
-        "--pid-file=/run/wlan.pid",
-        "wlan0",
-        "10.43.0.1",
-        "lab",
-        "local",
-        "-",
-        "",
-      ],
-    ) => !@ports.r3_uplink(uplink)
+    (Dnsd(subnet), [.. args, ""]) => {
+      let fields = args.map(field => field.to_owned())
+      @roles.DnsPlan::parse(fields[:], uplink, virt=@roles.installed_virt())
+      is Some(plan) &&
+      plan.subnet == subnet
+    }
     _ => false
   }
 }
@@ -202,9 +194,10 @@ async fn Daemon::matches(self : Daemon, pid : String) -> Bool {
     return false
   }
   let matches = match self {
-    Dhcpd(Lan) if @roles.supervised_dhcp() is Some(_) =>
+    Dhcpd(Lan) | Dnsd(Lan) if @roles.supervised_lan() is Some(_) =>
       @fs.realpath(proc + "/exe") == "/sbin/lepus" &&
-      @fs.read_text(proc + "/cmdline") == "/sbin/lepus\u0000dhcpd\u0000" &&
+      @fs.read_text(proc + "/cmdline") ==
+      "/sbin/lepus\u0000" + self.native_role() + "\u0000" &&
       @fs.read_text(proc + "/status")
       .split("\n")
       .any(line => line == "PPid:\t1")

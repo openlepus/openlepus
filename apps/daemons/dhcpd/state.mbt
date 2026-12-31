@@ -85,7 +85,7 @@ async fn Recovery::publish(
     Loading => ("loading", "#invalid\n")
     Ready(engine) => {
       let snapshot = engine.snapshot().unwrap()
-      let status = if @roles.supervised_dhcp() is Some(_) {
+      let status = if @roles.supervised_lan() is Some(_) {
         guard @env.get_env_var("OPENLEPUS_LAN") is Some(interface) else {
           fail("missing supervised LAN")
         }

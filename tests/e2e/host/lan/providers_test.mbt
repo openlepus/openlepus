@@ -42,7 +42,7 @@ async fn census(vm : @lab.Console, supervised~ : Bool = false) -> Census {
         assert_eq(
           fields["layout"],
           if supervised {
-            "single-dhcp"
+            "single-lan"
           } else {
             "single"
           },
@@ -72,7 +72,7 @@ async fn census(vm : @lab.Console, supervised~ : Bool = false) -> Census {
           let parent = match name {
             "init" => "0"
             "network" | "manager" => "1"
-            "dhcp" if supervised => "1"
+            "dhcp" | "dns" if supervised => "1"
             _ => children["network"]["pid"]
           }
           assert_eq(child["ppid"], parent)
@@ -156,7 +156,7 @@ async fn provider_args(
   @fs.write_text(
     dir + "/layout",
     if supervised {
-      "single-dhcp\n"
+      "single-lan\n"
     } else {
       "single\n"
     },
@@ -491,11 +491,11 @@ async test "HTTPS recovers without replacing LAN workers" {
 }
 
 ///|
-async test "PID 1 retains native DHCP across Network replacement" {
+async test "PID 1 retains native DHCP and DNS across Network replacement" {
   if @lab.profile() != "native" {
     return
   }
-  @lab.isolated(timeout=60000, (group, dir) => {
+  @lab.isolated(timeout=95000, (group, dir) => {
     let args = provider_args(dir, supervised=true)
     let listener = @socket.TcpServer(@socket.Addr::parse("127.0.0.1:0"))
     defer listener.close()
@@ -517,27 +517,71 @@ async test "PID 1 retains native DHCP across Network replacement" {
       timeout=1000,
     )
     let ip = link.bind(10, "desk")
-    link.lookup(10, ip, "desk", Some(ip))
+    async fn dns() {
+      link.lookup(10, ip, "desk", Some(ip))
+    }
+    dns()
     let before = census(vm, supervised=true)
     let owner = before.children["network"]["pid"]
     vm.send("kill-owner")
     ignore(vm.until("^MC1 reaped role=network pid=" + owner + "$"))
-    // Require a unicast renewal inside the controller restart gap.
-    assert_eq(link.request(10, "desk", 3, Some(ip), unicast=true), ip)
+    // Finish both requests inside the two-second controller backoff.
+    @async.with_timeout(1500, () => {
+      dns()
+      assert_eq(link.request(10, "desk", 3, Some(ip), unicast=true), ip)
+    })
     ignore(vm.until("^retained static forwarding$"))
     ignore(vm.until("^routing ready wan=eth1 lan=eth0$"))
     let after = census(vm, supervised=true)
     assert_not_eq(after.children["network"]["pid"], owner)
-    for role in ["init", "manager", "dhcp"] {
+    for role in ["init", "manager", "dhcp", "dns"] {
       for key in ["pid", "start", "inode"] {
         assert_eq(before.children[role][key], after.children[role][key])
       }
     }
     assert_eq(link.request(10, "desk", 3, Some(ip), unicast=true), ip)
-    link.lookup(10, ip, "desk", Some(ip))
+    dns()
     after.interrupt(vm, "dhcp")
-    after.compare(census(vm, supervised=true), replaced="dhcp")
-    link.lookup(10, ip, "desk", Some(ip))
+    let renewed = census(vm, supervised=true)
+    after.compare(renewed, replaced="dhcp")
+    renewed.interrupt(vm, "dns")
+    let recovered = census(vm, supervised=true)
+    renewed.compare(recovered, replaced="dns")
+    dns()
+    let pid = recovered.children["dns"]["pid"]
+    vm.send("pause-dns")
+    ignore(vm.until("^init: pause-dns pid=" + pid + "$"))
     assert_eq(link.request(10, "desk", 3, Some(ip), unicast=true), ip)
+    ignore(vm.until("^MC1 reaped role=dns pid=" + pid + "$", timeout=32000))
+    let healthy = census(vm, supervised=true)
+    recovered.compare(healthy, replaced="dns")
+    dns()
+    assert_eq(link.request(10, "desk", 3, Some(ip), unicast=true), ip)
+
+    let manager = healthy.children["manager"]["pid"]
+    vm.send("restart")
+    ignore(vm.until("^MC1 reaped role=manager pid=" + manager + "$"))
+    dns()
+    assert_eq(link.request(10, "desk", 3, Some(ip), unicast=true), ip)
+    let latest = census(vm, supervised=true)
+    healthy.compare(latest, replaced="manager")
+
+    // Observe waitpid for every direct child before PID 1 requests reboot.
+    let pending = ["network", "manager", "dhcp", "dns"].map(role => {
+      latest.children[role]["pid"]
+    })
+    vm.send("reboot")
+    @async.with_timeout(12000, () => {
+      for ;; {
+        let line = vm.until("^init: ")
+        if line == "init: reboot" {
+          break
+        }
+        if line.split(" ").to_array() is ["init:", "reaped", pid, _] {
+          pending.retain(value => "pid=" + value != pid.to_owned())
+        }
+      }
+    })
+    assert_eq(pending, [])
   })
 }

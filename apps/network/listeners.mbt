@@ -35,6 +35,8 @@ priv struct Listeners {
   option : String?
   dns : @service.Runtime[(@service.Subnet, @service.Role), @model.Condition]
   dhcp : @service.Runtime[(@service.Subnet, @service.Role), @model.Condition]
+  supervisor : @async.Mutex
+  mut dns_generation : Int64
   mut dhcp_generation : Int64
   mut writing : Bool
   mut group : @async.TaskGroup?
@@ -61,6 +63,8 @@ fn Listeners::new(
     subnet,
     layout,
     option,
+    supervisor: @async.Mutex(),
+    dns_generation: 0L,
     dhcp_generation: 0L,
     writing: false,
     group: None,
@@ -122,7 +126,7 @@ async fn retire_workers(
 }
 
 ///|
-async fn Listeners::stop(self : Listeners, retain_dhcp~ : Bool = false) -> Unit {
+async fn Listeners::stop(self : Listeners, retain_lan~ : Bool = false) -> Unit {
   guard !self.writing else { fail("listener transition in progress") }
   self.writing = true
   defer {
@@ -132,10 +136,7 @@ async fn Listeners::stop(self : Listeners, retain_dhcp~ : Bool = false) -> Unit 
   self.dhcp.stop()
   self.invalidate_dns()
   retire_workers(self.workers(), role => {
-    if !(retain_dhcp &&
-      role == Dhcp &&
-      self.subnet == Lan &&
-      @roles.supervised_dhcp() is Some(_)) {
+    if !(retain_lan && self.subnet == Lan && @roles.supervised_lan() is Some(_)) {
       self.retire(role)
     }
   })
@@ -267,10 +268,7 @@ async fn Listeners::start(
     }
     // PID 1 retries its own child. A repair observation must not reset
     // the supervisor's backoff or launch a competing instance.
-    if repair &&
-      role == Dhcp &&
-      self.subnet == Lan &&
-      @roles.supervised_dhcp() is Some(_) {
+    if repair && self.subnet == Lan && @roles.supervised_lan() is Some(_) {
       continue
     }
     if repair && !self.missing(role) {
@@ -318,7 +316,9 @@ async fn Listeners::launch(
     retire=role => {
       // A failed native handshake already joined its own child. With no
       // channel, a matching PID file could belong to another generation.
-      if self.worker(role) is Dnsd(_) && self.channel is None {
+      if self.worker(role) is Dnsd(_) &&
+        self.channel is None &&
+        @roles.supervised_lan() is None {
         return
       }
       self.retire(role)
@@ -387,7 +387,7 @@ async fn Listeners::status(
     self.dns.snapshot().value is Some(readiness) {
     @router.check_dns(
       self.subnet,
-      Some((channel.process.pid, channel.generation, readiness)),
+      Some((channel.owner.pid(), channel.generation, readiness)),
     )
   }
   result

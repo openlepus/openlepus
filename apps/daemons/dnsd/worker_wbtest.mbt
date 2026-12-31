@@ -38,7 +38,7 @@ test "switch DNS requires board records and the exact WAN and LAN mapping" {
   input[2] = "lan0"
   input[6] = "wan"
   let plan = config(input, Some("lan0"), uplink=Some("wan"))
-  assert_eq(plan.wan, "wan")
+  assert_eq(plan.binding.wan, Some("wan"))
   for
     (role, wan, uplink) in [
       ("lab", "wan", Some("wan")),
@@ -81,11 +81,15 @@ test "the guest plan scopes the R4 marker and the lab-only origin by subnet" {
   let board = config(wired("board", "192.0.2.1"), Some("eth0"))
   assert_eq(board.pidfile, "/run/dns.pid")
   assert_eq(board.listen.to_string(), "10.42.0.1:53")
-  assert_eq(board.source, Static("192.0.2.1"))
+  assert_eq(board.binding.resolver, Static("192.0.2.1"))
   let lab = config(wired("lab", "lease"), Some("eth0"))
-  assert_eq(lab.source, FromLease)
+  assert_eq(lab.binding.resolver, FromLease)
   let radio = config(wireless(), Some("wlan0"))
-  assert_eq(radio.source, LocalOnly)
+  assert_eq(radio.binding.resolver, LocalOnly)
+  let wired_local = config(wired("lab", "local"), Some("eth0"))
+  assert_eq(wired_local.binding.resolver, radio.binding.resolver)
+  assert_eq(wired_local.binding.subnet, Lan)
+  assert_eq(radio.binding.subnet, Radio)
   assert_eq(radio.listen.to_string(), "10.43.0.1:53")
   assert_eq(radio.pidfile, "/run/wlan.pid")
   let ready = b"\x05ready\x09openlepus\x04test"
@@ -137,7 +141,7 @@ test "PID path, listener, LAN assignment and resolver policy form one launch pla
   let swapped = base.copy()
   swapped[2] = "eth1"
   swapped[6] = "eth0"
-  assert_eq(config(swapped, Some("eth1")).wan, "eth0")
+  assert_eq(config(swapped, Some("eth1")).binding.wan, Some("eth0"))
   for
     (index, value) in [
       (1, "--pid-file=/run/dns.pid"),

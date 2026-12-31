@@ -140,7 +140,7 @@ async fn test_channel(
   )
   assert_eq(process.stdout.read_exactly(1), b"1")
   {
-    process,
+    owner: Child(process),
     instance: @service.capture(services.dns),
     generation: 1UL,
     installed: Some(services.desired),
@@ -156,7 +156,7 @@ async test "lease reload is scoped to the current epoch and exact child" {
       services.attach(group)
       services.dns.start()
       let channel = test_channel(group, services)
-      let pid = channel.process.pid
+      let pid = channel.owner.child().pid
       let sent : Array[Int32] = []
       async fn send(child : @process.Process, frame : Bytes) -> Unit {
         sent.push(child.pid)
@@ -181,17 +181,17 @@ async test "lease reload is scoped to the current epoch and exact child" {
       services.reload_channel(() => fail("retired source consulted"), send~)
       assert_eq(sent, [pid])
       services.retire(Dns)
-      assert_true(channel.process.wait() is (1 | -9))
+      assert_true(channel.owner.child().wait() is (1 | -9))
       let next = test_channel(group, services)
       services.channel = Some(next)
-      assert_false(next.process.pid == pid)
+      assert_false(next.owner.child().pid == pid)
       // Force the permitted hard-stop path instead of depending on whether
       // this host schedules a graceful EOF before the owner's 250 ms limit.
-      assert_eq(test_signal_child(next.process.pid, 19), 0)
+      assert_eq(test_signal_child(next.owner.child().pid, 19), 0)
       services.reload_channel(() => Some(pid), send~)
       assert_true(services.channel is None)
       assert_eq(sent, [pid])
-      assert_eq(next.process.wait(), -9)
+      assert_eq(next.owner.child().wait(), -9)
     })
   })
 }
@@ -214,7 +214,7 @@ async test "scoped DNS replacement joins its owned child before launching" {
         retire_existing=Some(role => services.retire(role)),
         launch=role => {
           assert_eq(role, Dns)
-          assert_true(old.process.try_wait() is Some(_))
+          assert_true(old.owner.child().try_wait() is Some(_))
           assert_false(services.current(old))
           services.channel = Some(test_channel(group, services))
         },
@@ -273,15 +273,15 @@ async test "DNS replacement retry joins a failed child before relaunch" {
       let (instance, child) = failed_dns_replacement(group, services, retire=role => {
         services.retire(role)
       })
-      assert_true(old.process.try_wait() is Some(_))
-      assert_true(child.process.try_wait() is Some(_))
+      assert_true(old.owner.child().try_wait() is Some(_))
+      assert_true(child.owner.child().try_wait() is Some(_))
       assert_true(services.channel is None)
       services.start(
         repair=false,
         retry=Some(instance),
         retire_existing=Some(_ => fail("retired child was consulted")),
         launch=_ => {
-          assert_true(child.process.try_wait() is Some(_))
+          assert_true(child.owner.child().try_wait() is Some(_))
           services.channel = Some(test_channel(group, services))
         },
         retire=role => services.retire(role),
@@ -307,7 +307,7 @@ async test "DNS replacement cannot retry while cleanup leaves a live child" {
       let (instance, child) = failed_dns_replacement(group, services, retire=_ => {
         fail("cleanup unconfirmed")
       })
-      assert_true(child.process.try_wait() is None)
+      assert_true(child.owner.child().try_wait() is None)
       let mut launched = false
       let rejected = try {
         services.start(
@@ -324,10 +324,10 @@ async test "DNS replacement cannot retry while cleanup leaves a live child" {
       }
       assert_true(rejected)
       assert_false(launched)
-      assert_true(child.process.try_wait() is None)
+      assert_true(child.owner.child().try_wait() is None)
       assert_eq(services.dhcp.snapshot(), peer)
       services.retire(Dns)
-      assert_true(child.process.try_wait() is Some(_))
+      assert_true(child.owner.child().try_wait() is Some(_))
     })
   })
 }
@@ -349,7 +349,7 @@ async test "an unmatched or missing acknowledgement retires only the DNS child" 
         )
         services.channel = Some(channel)
         let sent : Array[Int32] = []
-        services.reload_channel(() => Some(channel.process.pid), send=(
+        services.reload_channel(() => Some(channel.owner.child().pid), send=(
           child,
           frame,
         ) => {
@@ -367,9 +367,9 @@ async test "an unmatched or missing acknowledgement retires only the DNS child" 
             },
           )
         })
-        assert_eq(sent, [channel.process.pid])
+        assert_eq(sent, [channel.owner.child().pid])
         assert_eq(channel.generation, 1UL)
-        assert_true(channel.process.wait() is (1 | -9))
+        assert_true(channel.owner.child().wait() is (1 | -9))
         assert_true(services.channel is None)
         assert_eq(services.dhcp.snapshot(), before)
         assert_false(services.writing)
@@ -388,7 +388,7 @@ async test "exiting a radio session closes its pipes and reaps the foreground wo
       services.dns.start()
       let channel = test_channel(group, services)
       services.channel = Some(channel)
-      child = Some(channel.process)
+      child = Some(channel.owner.child())
     })
     assert_true(services.channel is None && services.group is None)
     assert_true(child.unwrap().try_wait() is Some(_))
@@ -404,13 +404,13 @@ async test "stale identities and cancellation cannot reuse an outstanding reload
       services.dns.start()
       let old = test_channel(group, services)
       services.channel = Some(old)
-      assert_eq(test_signal_child(old.process.pid, 19), 0)
+      assert_eq(test_signal_child(old.owner.child().pid, 19), 0)
       let sent : Array[Int32] = []
       services.reload_channel(
         () => {
           services.dns.stop()
           services.dns.start()
-          Some(old.process.pid)
+          Some(old.owner.child().pid)
         },
         send=(child, frame) => {
           sent.push(child.pid)
@@ -419,14 +419,14 @@ async test "stale identities and cancellation cannot reuse an outstanding reload
       )
       assert_eq(sent, [])
       services.retire(Dns)
-      assert_eq(old.process.wait(), -9)
+      assert_eq(old.owner.child().wait(), -9)
       let current = test_channel(group, services, reply="")
       services.channel = Some(current)
       let checked = @async.Semaphore(1, initial_value=0)
       let task = group.spawn(() => {
         services.reload_channel(() => {
           checked.release()
-          Some(current.process.pid)
+          Some(current.owner.child().pid)
         })
       })
       checked.acquire()
@@ -437,7 +437,7 @@ async test "stale identities and cancellation cannot reuse an outstanding reload
       }
       assert_false(services.writing)
       assert_true(services.channel is None)
-      assert_true(current.process.try_wait() is Some(_))
+      assert_true(current.owner.child().try_wait() is Some(_))
     })
   })
 }
@@ -484,4 +484,10 @@ test "native DHCP captures private reservations with its own LAN pool" {
   for wrong in [Daemon::Dhcpd(Radio), Dnsd(Lan), LanDhcp] {
     assert_true((Some(plan.arguments(wrong)) catch { _ => None }) is None)
   }
+}
+
+///|
+fn DnsOwner::child(self : DnsOwner) -> @process.Process {
+  guard self is Child(child) else { abort("expected child") }
+  child
 }

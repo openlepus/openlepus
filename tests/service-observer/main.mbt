@@ -19,7 +19,7 @@ fn profile(layout : Bytes, services : String?) -> Profile? {
     ) => Some(Direct)
     (b"single", Some("dhcp")) => Some(Dhcp)
     (b"single", Some("dns")) => Some(Dns)
-    (b"single" | b"single-dhcp", Some("native")) => Some(Native)
+    (b"single" | b"single-lan", Some("native")) => Some(Native)
     _ => None
   }
 }
@@ -54,7 +54,11 @@ priv enum Command {
 }
 
 ///|
-fn Profile::command(self : Profile, line : Bytes) -> Command? {
+fn Profile::command(
+  self : Profile,
+  line : Bytes,
+  supervised~ : Bool = false,
+) -> Command? {
   match (self, line) {
     (_, b"snapshot") => Some(Snapshot(false))
     (Direct, b"snapshot-disabled") => Some(Snapshot(true))
@@ -66,6 +70,8 @@ fn Profile::command(self : Profile, line : Bytes) -> Command? {
     (Native, b"kill-httpd") => Some(Interrupt(HTTPS))
     (Dhcp | Dns | Native, b"kill-ntp") => Some(Interrupt(NTP))
     (Native, b"kill-owner") => Some(Interrupt(NETWORK))
+    (Native, b"restart") if supervised => Some(Interrupt(MANAGER))
+    (Native, b"reboot") if supervised => Some(Reboot)
     (Native, b"duplicate-owner") => Some(Duplicate)
     (Dhcp | Dns | Native, _) => None
     (_, b"reboot") => Some(Reboot)
@@ -81,7 +87,8 @@ fn Profile::command(self : Profile, line : Bytes) -> Command? {
 ///|
 /// Retry transient observations, never repeat an action.
 fn Layout::execute(self : Layout, line : Bytes) -> Bool {
-  let cmd = match self.profile.command(line) {
+  let cmd = match
+    self.profile.command(line, supervised=self.name == "single-lan") {
     None => return false
     Some(Reboot) => return signal(1, 2) == 0 // SIGINT
     Some(Intent) => {
@@ -123,10 +130,13 @@ fn Layout::execute(self : Layout, line : Bytes) -> Bool {
 
 ///|
 /// Synchronize with real probes so a short stop cannot pass between checks.
-fn wait_dns_check(condition : String) -> Bool {
+fn wait_dns_check(pid : Int32, condition : String) -> Bool {
   let end = @proc.now() + 15000000L
   while @proc.now() < end {
     if @proc.text("/run/dns/lan.check", 1024) is Some(check) &&
+      (Some(@json.parse(check)) catch { _ => None })
+      is Some({ "owner": { "pid": actual, .. }, .. }) &&
+      actual == @json.to_json(pid) &&
       check.contains("\"\{condition}\"") {
       return true
     }
@@ -152,7 +162,7 @@ fn Layout::interrupt(
   }
   let brief = line == b"brief-dns"
   let pause = brief || line == b"pause-dns"
-  if pause && !wait_dns_check("Ready") {
+  if pause && !wait_dns_check(t.pid, "Ready") {
     return false
   }
   guard send_signal(
@@ -170,8 +180,8 @@ fn Layout::interrupt(
   }
   println("init: \{@utf8.decode_lossy(line)} pid=\{t.pid}")
   if brief {
-    let missed = wait_dns_check("TimedOut")
-    guard send_signal(fd, 18) == 0 && missed && wait_dns_check("Ready") else {
+    let missed = wait_dns_check(t.pid, "TimedOut")
+    guard send_signal(fd, 18) == 0 && missed && wait_dns_check(t.pid, "Ready") else {
       return false
     }
     println("MC1 resumed role=dns pid=\{t.pid}")
@@ -181,7 +191,7 @@ fn Layout::interrupt(
   let end = @proc.now() + (if pause { 30000000L } else { 4000000L })
   for r, child in s.tasks {
     let retained = (self.profile == Direct && r is (DHCP | DNS)) ||
-      (self.name == "single-dhcp" && r == DHCP)
+      (self.name == "single-lan" && r is (DHCP | DNS))
     if r != role && !(role == NETWORK && r >= DHCP && !retained) {
       continue
     }

@@ -83,7 +83,7 @@ async fn Wired::activate(
   if mode is (Trial | Restore | Takeover) {
     Daemon::Httpd.stop()
     Daemon::Ntpd.stop()
-    self.services.stop(retain_dhcp=retained && mode is Takeover)
+    self.services.stop(retain_lan=retained && mode is Takeover)
     if mode is Trial && @router.lease_conflict(s) {
       fail("management address leased during admission")
     }

@@ -110,11 +110,11 @@ async fn claim(path : String) -> @fs.File {
 /// leaves a committed lease. Neither case can produce two active owners.
 pub async fn run(args : Array[String]) -> Unit {
   @runtime.require_provider(Dhcp)
-  let supervisor = @roles.supervised_dhcp()
+  let supervisor = @roles.supervised_lan()
   let uplink = @env.get_env_var("OPENLEPUS_WAN")
   let ((owner, dev, pool), fixed) = match supervisor {
     Some(fd) => {
-      guard @roles.DhcpMessage::receive(fd) is Apply(1L, plan) &&
+      guard @roles.NativeMessage::receive(fd) is Apply(1L, plan) &&
         @ports.accepts_lan(plan.interface, uplink) else {
         fail("missing supervisor binding")
       }
@@ -184,7 +184,7 @@ pub async fn run(args : Array[String]) -> Unit {
     return suspended()
   }
   if supervisor is Some(fd) {
-    guard @roles.DhcpMessage::Observed(1L, @linux.process_id()).send(fd) else {
+    guard @roles.NativeMessage::Observed(1L, @linux.process_id()).send(fd) else {
       fail("DHCP supervisor disconnected")
     }
   }

@@ -149,15 +149,15 @@ async fn check_dns_replacement() -> Unit {
         }
       })
       assert_eq(@diagnostics.service_command(["restart", "lan-dnsd"]), 0)
-      assert_true(old.process.try_wait() is Some(_))
+      assert_true(old.owner.child().try_wait() is Some(_))
       guard board.services.channel is Some(replacement) else {
         fail("replacement DNS child missing")
       }
-      assert_true(replacement.process.pid != old.process.pid)
-      assert_true(replacement.process.try_wait() is None)
+      assert_true(replacement.owner.child().pid != old.owner.child().pid)
+      assert_true(replacement.owner.child().try_wait() is None)
       assert_eq(board.services.dhcp.snapshot(), peer)
       board.services.retire(Dns)
-      assert_true(replacement.process.try_wait() is Some(_))
+      assert_true(replacement.owner.child().try_wait() is Some(_))
     })
   })
 }

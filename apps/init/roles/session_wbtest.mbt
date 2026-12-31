@@ -85,7 +85,7 @@ test "a queued native disable wins before any launch or acknowledgement" {
     fail("socketpair failed")
   }
   defer channel.close()
-  let slot = NativeSlot::new()
+  let slot = NativeSession::new()
   slot.controller = Some(channel)
   let binding : @profile.DhcpPlan = {
     interface: "eth0",
@@ -97,19 +97,52 @@ test "a queued native disable wins before any launch or acknowledgement" {
   }
   for i in 1..<=16 {
     assert_true(
-      @profile.DhcpMessage::Apply(i.to_int64(), binding).send(channel.sender()),
+      @profile.NativeMessage::Apply(i.to_int64(), binding).send(
+        channel.sender(),
+      ),
     )
   }
-  assert_true(@profile.DhcpMessage::Disable(17L).send(channel.sender()))
-  assert_true(@profile.DhcpMessage::Apply(16L, binding).send(channel.sender()))
+  assert_true(@profile.NativeMessage::Disable(17L).send(channel.sender()))
+  assert_true(
+    @profile.NativeMessage::Apply(16L, binding).send(channel.sender()),
+  )
   assert_eq(slot.poll(0L).timeout, 0)
-  assert_eq(slot.worker.pid(), 0)
-  assert_eq(@profile.DhcpMessage::receive(channel.sender()), Idle)
+  assert_eq(slot.dhcp.worker.pid(), 0)
+  assert_eq(@profile.NativeMessage::receive(channel.sender()), Idle)
   assert_eq(slot.poll(1L).timeout, -1)
-  assert_eq(@profile.DhcpMessage::receive(channel.sender()), Observed(17L, 0))
-  assert_eq(slot.worker.pid(), 0)
-  assert_true(@profile.DhcpMessage::Apply(18L, binding).send(channel.sender()))
+  assert_eq(@profile.NativeMessage::receive(channel.sender()), Observed(17L, 0))
+  assert_eq(slot.dhcp.worker.pid(), 0)
+  assert_true(
+    @profile.NativeMessage::Apply(18L, binding).send(channel.sender()),
+  )
   channel.seal()
   assert_eq(slot.poll(2L).fd, -1)
-  assert_eq(slot.worker.pid(), 0)
+  assert_eq(slot.dhcp.worker.pid(), 0)
+}
+
+///|
+test "DNS takeover requires the current readback from the intended worker" {
+  let slot = NativeSlot::new(Dns)
+  let plan : @profile.DnsPlan = {
+    subnet: Lan,
+    interface: "eth0",
+    address: "10.42.0.1",
+    lab: false,
+    resolver: Static("192.0.2.1"),
+    wan: Some("eth1"),
+  }
+  slot.binding = Some(Serve(1L, plan))
+  slot.sequence = 2L
+  assert_true(slot.verified(72, Resolved(2L, 72, "192.0.2.1")))
+  for
+    reply in [
+      @profile.NativeMessage::Resolved(1L, 72, "192.0.2.1"),
+      Resolved(2L, 73, "192.0.2.1"),
+      Resolved(2L, 72, "192.0.2.2"),
+      Observed(1L, 72),
+      Idle,
+      Closed,
+    ] {
+    assert_false(slot.verified(72, reply))
+  }
 }
