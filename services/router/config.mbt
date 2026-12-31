@@ -44,9 +44,11 @@ pub async fn configure(
   // Capture the target before checking authority. A replacement that races
   // validation must never inherit this request.
   let generation = match change {
-    Confirm(_, _) => None
-    Wired(_) => Some(wired.generation()) catch { _ => None }
-    Wireless(_) => Some(wireless.generation()) catch { _ => None }
+    Confirm(Wired, _) | Wired(_) => Some(wired.generation()) catch { _ => None }
+    Confirm(Wireless, _) | Wireless(_) =>
+      Some(wireless.generation()) catch {
+        _ => None
+      }
   }
   async fn submit() -> Outcome {
     let confirm = match change {
@@ -75,11 +77,12 @@ pub async fn configure(
           @metrics.uptime_seconds() < current.to_uint64() else {
           return Expired
         }
+        guard generation is Some(owner) else { return ControllerUnavailable }
         let path = match kind {
           Wired => wired.confirmation
           Wireless => wireless.confirmation
         }
-        replace(path, tagged(ack.encode(), operation), permission=0o600)
+        submit_owned(path, owner, ack.encode(), operation)
         Saving
       }
       _ if current != 0 => Pending
