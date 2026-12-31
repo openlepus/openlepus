@@ -51,7 +51,11 @@ priv enum Activation {
 }
 
 ///|
-async fn Wired::retains(self : Wired, s : @model.Settings) -> Bool {
+async fn Wired::retains(
+  self : Wired,
+  s : @model.Settings,
+  repair_forwarding~ : Bool = false,
+) -> Bool {
   // Only a replacement controller can inherit an already verified data path.
   // Trials and rollback must still apply their own settings.
   if s.wan_mode == Static &&
@@ -63,11 +67,13 @@ async fn Wired::retains(self : Wired, s : @model.Settings) -> Bool {
       s.port(Lan),
       s.gateway,
     ) {
-    match self.forwarding_status(s) {
-      Ready => true
-      Drifted => false
-      Unknown | TimedOut | Disabled =>
-        fail("cannot verify forwarding during takeover")
+    if repair_forwarding {
+      // Only the confirmed owner can repair before attaching listeners.
+      // Activation reads the installed state again before publishing ready.
+      self.enable_forwarding(s)
+      true
+    } else {
+      self.forwarding_status(s) == Ready
     }
   } else {
     false

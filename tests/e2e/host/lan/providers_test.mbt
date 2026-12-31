@@ -867,13 +867,27 @@ async test "supervised wired trials preserve the original confirmation window" {
     assert_eq(ticket("10.42.0.170"), second)
     // A 202 acknowledges delivery. The owner still needs fresh evidence
     // before persisting a configuration with a broken forwarding path.
-    vm.send("disable-forwarding")
-    ignore(vm.until("^MC1 forwarding disabled$", timeout=3000))
+    async fn disable_forwarding() {
+      vm.send("disable-forwarding")
+      ignore(vm.until("^MC1 forwarding disabled$", timeout=3000))
+    }
+    disable_forwarding()
     post("confirm", second, "202")
     assert_eq(vm.until("^settings ", timeout=40000), "settings restored")
     vm.send("wired-path")
-    ignore(vm.until("^MC1 path sockets=", timeout=3000))
+    let sockets = vm.until("^MC1 path sockets=", timeout=3000)
     assert_eq(ticket("10.42.0.160"), "")
     post("confirm", second, "409")
+
+    // Break only forwarding while no Network owner can repair it. The
+    // successor must restore the switch without cycling any listener.
+    let confirmed = census(vm, supervised=true)
+    confirmed.interrupt(vm, "network")
+    disable_forwarding()
+    ignore(vm.until("^routing ready wan=eth1 lan=eth0$"))
+    vm.send("wired-path")
+    assert_eq(vm.until("^MC1 path ", timeout=3000), sockets)
+    confirmed.compare(census(vm, supervised=true), replaced="network")
+    assert_eq(ticket("10.42.0.160"), "")
   })
 }

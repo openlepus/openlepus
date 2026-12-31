@@ -80,7 +80,7 @@ async fn router(
       uptime() < deadline {
       owner.trial = trial
       Retain
-    } else if ports.retains(initial) {
+    } else if ports.retains(initial, repair_forwarding=pilot) {
       Retain
     } else {
       Restore
