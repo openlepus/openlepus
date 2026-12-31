@@ -97,3 +97,49 @@ test "the watchdog default samples Linux monotonic milliseconds" {
   let after = @linux.Monotonic.milliseconds()
   assert_true(before <= sample && sample <= after)
 }
+
+///|
+async test "a DNS probe loses authority across reload, cancellation and replacement" {
+  @async.with_timeout(3000, () => {
+    @async.with_task_group(group => {
+      let services = Listeners::new(Lan, option=Some("native"))
+      services.attach(group)
+      services.dns.start()
+      let old = test_channel(group, services)
+      services.channel = Some(old)
+      let pid = old.process.pid
+      let generation = old.generation
+      fn accepted(revision : UInt64) -> Bool raise {
+        services.accepts_dns_probe(old, revision, Some(pid), cancelled=false)
+      }
+      assert_true(accepted(generation))
+      assert_false(
+        services.accepts_dns_probe(
+          old,
+          generation,
+          Some(pid + 1),
+          cancelled=false,
+        ),
+      )
+      assert_false(
+        services.accepts_dns_probe(old, generation, Some(pid), cancelled=true),
+      )
+      services.writing = true
+      assert_false(accepted(generation))
+      services.writing = false
+      old.generation += 1UL
+      assert_false(accepted(generation))
+      assert_true(accepted(old.generation))
+      services.dns.stop()
+      assert_false(accepted(old.generation))
+      services.dns.start()
+      assert_false(accepted(old.generation))
+      services.retire(Dns)
+      let next = test_channel(group, services)
+      services.channel = Some(next)
+      assert_false(accepted(old.generation))
+      assert_true(next.process.try_wait() is None)
+      services.retire(Dns)
+    })
+  })
+}

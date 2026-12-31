@@ -106,6 +106,24 @@ fn dns_timeout_sample(start_ms : Int64, now_ms : Int64) -> Int64? {
 }
 
 ///|
+/// Both the UDP reply and the later process observation can outlive a
+/// reload or stop. Recheck the pinned child after each asynchronous read.
+fn Listeners::accepts_dns_probe(
+  self : Listeners,
+  channel : DnsChannel,
+  generation : UInt64,
+  pid : Int32?,
+  cancelled~ : Bool,
+) -> Bool raise {
+  !cancelled &&
+  !self.writing &&
+  channel.generation == generation &&
+  pid == Some(channel.process.pid) &&
+  self.current(channel) &&
+  channel.process.try_wait() is None
+}
+
+///|
 async fn Listeners::dns_status(
   self : Listeners,
   address : String,
@@ -129,11 +147,12 @@ async fn Listeners::dns_status(
   guard before == daemon.pid() else { return (Unknown, Unknown) }
   if daemon is Dnsd(Lan) &&
     active is Some(channel) &&
-    channel.generation == generation &&
-    before == Some(channel.process.pid) &&
-    self.current(channel) &&
-    !self.writing &&
-    channel.process.try_wait() is None {
+    self.accepts_dns_probe(
+      channel,
+      generation,
+      before,
+      cancelled=@async.is_being_cancelled(),
+    ) {
     if result is Some(Ready) {
       channel.watch = Armed
     } else if result is None && !(watch is Starting) {
@@ -141,11 +160,12 @@ async fn Listeners::dns_status(
       let stat = @fs.read_text("/proc/\{pid}/stat")
       if dns_timeout_sample(start, @monotonic.now_ms()) is Some(now) &&
         stopped_since(stat, pid) is Some(started) &&
-        channel.generation == generation &&
-        self.current(channel) &&
-        !self.writing &&
-        !@async.is_being_cancelled() &&
-        channel.process.try_wait() is None {
+        self.accepts_dns_probe(
+          channel,
+          generation,
+          before,
+          cancelled=@async.is_being_cancelled(),
+        ) {
         channel.watch = watch.miss(started, now)
         if channel.watch is Paused(_, _, 3) {
           // Reap the pinned child before the normal reconciliation path
