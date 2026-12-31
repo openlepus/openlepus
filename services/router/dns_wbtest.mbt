@@ -209,11 +209,22 @@ async test "a missing DNS directory recovers with two fresh reports and the orig
   replace(pidfile + ".check", ready)
   assert_true(state.read_dns(Lan) is None)
   let path = state.dns_reports(Lan)
-  replace_report(path + ".stats", stats)
+  publish_stats(path + ".stats", stats)
   @fs.remove(root + "/dns", recursive=true)
   replace_report(path + ".check", ready)
   assert_true(state.read_dns(Lan) is None)
-  replace_report(path + ".stats", stats)
+  // A dead writer may have left a partial staging file behind.
+  @fs.write_text(path + ".stats.tmp", "partial")
+  publish_stats(path + ".stats", stats)
+  assert_true(
+    try {
+      publish_stats(path + ".stats", "x".repeat(4097))
+      false
+    } catch {
+      _ => true
+    },
+  )
+  assert_eq(@fs.read_text(path + ".stats"), stats)
   let (published, probe, current) = State(root).read_dns(Lan).unwrap()
   assert_true(
     published.observation(probe, current, 21UL, local_only=false) is Some(_),
@@ -222,7 +233,7 @@ async test "a missing DNS directory recovers with two fresh reports and the orig
   // The worker and controller can both start before the directory exists.
   @fs.remove(root + "/dns", recursive=true)
   @async.with_task_group(group => {
-    group.spawn_bg(() => replace_report(path + ".stats", stats))
+    group.spawn_bg(() => publish_stats(path + ".stats", stats))
     group.spawn_bg(() => replace_report(path + ".check", ready))
   })
   assert_true(state.read_dns(Lan) is Some(_))

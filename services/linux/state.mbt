@@ -59,3 +59,33 @@ pub fn runtime_ctime(path : String) -> (Int64, Int32) raise {
   }
   (ts[0], ts[1].to_int())
 }
+
+///|
+#borrow(path, tmp, data)
+extern "C" fn publish_runtime(
+  path : Bytes,
+  tmp : Bytes,
+  data : Bytes,
+  size : Int32,
+) -> Int32 = "openlepus_publish_runtime"
+
+///|
+/// Single writer, private local tmpfs only. False requests directory
+/// creation. A short write or any other failure leaves the old report.
+pub fn publish_runtime_report(path : String, body : String) -> Bool raise {
+  let bytes = @utf8.encode(body)
+  guard !path.contains("\u0000") && bytes.length() is (1..<=4096) else {
+    fail("invalid runtime report")
+  }
+  match
+    publish_runtime(
+      @utf8.encode(path + "\u0000"),
+      @utf8.encode(path + ".tmp\u0000"),
+      bytes,
+      bytes.length(),
+    ) {
+    0 => true
+    2 => false // ENOENT
+    _ => fail("runtime publication failed")
+  }
+}

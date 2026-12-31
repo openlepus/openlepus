@@ -51,6 +51,19 @@ fn DnsReport::can_skip(
 }
 
 ///|
+async fn publish_stats(path : String, body : String) -> Unit {
+  if !@linux.publish_runtime_report(path, body) {
+    guard path.rev_split_once("/") is Some((dir, _)) else {
+      fail("invalid report path")
+    }
+    @fs.mkdir(dir.to_owned(), permission=0o700, allow_existing=true)
+    guard @linux.publish_runtime_report(path, body) else {
+      fail("missing DNS report directory")
+    }
+  }
+}
+
+///|
 pub async fn report_dns(subnet : @service.Subnet, stats : @dns.Stats) -> Unit {
   guard live.native_dns() else { return }
   let at = dns_boot_seconds()
@@ -70,7 +83,7 @@ pub async fn report_dns(subnet : @service.Subnet, stats : @dns.Stats) -> Unit {
     }
   }
   let report : DnsReport = { owner, at, stats, }
-  replace_report(
+  publish_stats(
     live.dns_reports(subnet) + ".stats",
     @json.to_json(report).stringify(),
   )

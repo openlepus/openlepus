@@ -1,5 +1,7 @@
 #define _GNU_SOURCE
 #include <errno.h>
+#include <fcntl.h>
+#include <stdio.h>
 #include <signal.h>
 #include <stdint.h>
 #include <sys/stat.h>
@@ -27,4 +29,20 @@ int openlepus_run_ctime(const char *path, int64_t *out) {
   out[0] = s.st_ctim.tv_sec;
   out[1] = s.st_ctim.tv_nsec;
   return 0;
+}
+
+// The caller owns one report on private /run tmpfs. Borrow all buffers
+// only for this call. A crash can leave a staging name but never a partial
+// report. Create a new inode rather than opening a stale link or FIFO.
+int openlepus_publish_runtime(const char *path, const char *tmp,
+                              const void *data, int size) {
+  if (unlink(tmp) && errno != ENOENT) return errno;
+  int fd = open(tmp, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
+  if (fd < 0) return errno;
+  ssize_t n = write(fd, data, size);
+  int err = n < 0 ? errno : n == size ? 0 : EIO;
+  if (close(fd) && !err) err = errno;
+  if (!err && rename(tmp, path)) err = errno;
+  if (err) unlink(tmp);
+  return err;
 }
