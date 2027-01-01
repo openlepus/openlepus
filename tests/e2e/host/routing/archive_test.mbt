@@ -26,7 +26,10 @@ async test "wired device archive excludes peer programs, radio tools and test id
   names.sort()
   assert_eq(names, ["etc/admin.crt", "etc/admin.key"])
   let peer = @lab.load("lab.cpio")
-  assert_false(@shared.open_archive(peer).paths().contains("bin/busybox"))
+  let peer_files = @shared.open_archive(peer).paths()
+  for name in ["bin/busybox", "usr/sbin/dnsmasq"] {
+    assert_false(peer_files.contains(name), msg=name)
+  }
   let a = @lab.identity("admin", lab, [peer, wired, keys])
   let b = @lab.identity("wired", keys, [peer, wired, lab])
   assert_true(a != b)

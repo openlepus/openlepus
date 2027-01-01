@@ -948,9 +948,7 @@ fn lab_pipeline(
   // includes credentials. Only the disposable wired boot appends them.
   let peers = work + "/lab.list"
   let list_peers = task("List peer files", () => {
-    listing(peers, pages + "/initramfs.list", [
-      "network", "peer-ip", "reference", "lab",
-    ])
+    listing(peers, pages + "/initramfs.list", ["network", "peer-ip", "lab"])
   })
   let peer_image = (list_peers & unpack) +
     archive(build, work, peers, work + "/lab.cpio") +
@@ -959,7 +957,7 @@ fn lab_pipeline(
   let lab_card = task("Create lab identity", identity(admin, "Lab"))
   let lab_files = (lab_card & list_peers) +
     task("List router files", () => {
-      listing(admin + "/list", peers, ["admin", "radio", "device"])
+      listing(admin + "/list", peers, ["reference", "admin", "radio", "device"])
     })
   let router = (unpack & lab_files) +
     archive(build, work, admin + "/list", admin + "/router.cpio") +
