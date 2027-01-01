@@ -293,7 +293,7 @@ async test "independent workers preserve the wired lease and local DNS" {
       dns()
       renew()
       let owner = before.children["network"]["pid"]
-      takeover(group, dir, vm, owner, socket, link, ip)
+      takeover(group, dir, vm, owner, link, ip)
       let replacement = census(vm)
       assert_not_eq(replacement.children["network"]["pid"], owner)
       for role in ["init", "manager"] {
@@ -441,7 +441,7 @@ async test "PID 1 retains native DHCP and DNS across Network replacement" {
     let before = census(vm, supervised=true)
     before.reject_duplicate(vm, supervised=true)
     let owner = before.children["network"]["pid"]
-    takeover(group, dir, vm, owner, socket, link, ip, during=() => {
+    takeover(group, dir, vm, owner, link, ip, during=() => {
       dns()
       assert_eq(link.request(10, "desk", 3, Some(ip), unicast=true), ip)
     })
@@ -505,7 +505,6 @@ async fn takeover(
   dir : String,
   vm : @lab.Console,
   owner : String,
-  socket : @socket.Tcp,
   link : @network.Link,
   ip : Bytes,
   during? : async () -> Unit,
@@ -525,28 +524,13 @@ async fn takeover(
   let upstream = @lab.console(group, peer)
   defer @async.protect_from_cancel(() => upstream.machine.stop())
   ignore(upstream.until("^forwarding upstream ready$"))
-  let target = b"\xc0\x00\x02\x01"
-  async fn exchange(sequence : UInt64) {
-    let body = sequence.to_be_bytes()
-    @network.udp(
-      socket,
-      @network.client(10),
-      link.gateway,
-      ip,
-      target,
-      49156,
-      9000,
-      body,
-    )
-    assert_eq(link.receive(10, ip, 9000, src=target), body)
-  }
   async fn path() -> String {
     vm.send("wired-path")
     let line = vm.until("^MC1 path ", timeout=3000)
     guard line.has_prefix("MC1 path sockets=") else { fail(line) }
     line
   }
-  exchange(0UL)
+  link.forward(10, ip, 0UL)
   let initial = if during is Some(_) { Some(path()) } else { None }
   vm.send("kill-owner")
   ignore(vm.until("^init: kill-owner pid=" + owner + "$"))
@@ -574,7 +558,7 @@ async fn takeover(
     while !ready {
       let started = @async.now()
       sent += 1UL
-      exchange(sent)
+      link.forward(10, ip, sent)
       received += 1UL
       let elapsed = @async.now() - started
       worst = worst.max(elapsed)
@@ -600,7 +584,7 @@ async fn takeover(
       assert_eq(path(), expected)
     }
     assert_true(sent > 0UL)
-    exchange(sent + 1UL)
+    link.forward(10, ip, sent + 1UL)
     assert_eq(probed, during is Some(_))
   })
 }
