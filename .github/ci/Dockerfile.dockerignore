@@ -12,6 +12,7 @@
 !tools/setup/alpine-packages.sh
 !platform/
 !platform/linux/
+!platform/linux/device.packages
 !platform/linux/lab.packages
 !tests/
 !tests/e2e/

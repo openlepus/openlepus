@@ -1,12 +1,4 @@
 dnsmasq
-gmp
-jansson
-libmnl
-libncursesw
-libnftnl
-musl
-nftables
-readline
 libcrypto3
 libssl3
 zlib

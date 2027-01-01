@@ -797,6 +797,9 @@ fn device_pipeline(
   extracted~ : String? = None,
   native_shell~ : Bool = false,
 ) -> (Plan, Array[String]) raise {
+  guard !manifest.contains("dnsmasq") else {
+    fail("Reference daemon in device inputs")
+  }
   guard !live || (hardware && !local_tf && !watchdog && !native_shell) else {
     fail("Live requires a dedicated board image")
   }
@@ -827,7 +830,7 @@ fn device_pipeline(
   let unpack = match extracted {
     Some(path) =>
       task("Reuse training packages", () => @fs.rename(path, work + "/lab"))
-    None => packages(build, work, manifest.filter(name => name != "dnsmasq"))
+    None => packages(build, work, manifest)
   }
   let init = if watchdog {
     "watchdog-init"
@@ -2245,7 +2248,7 @@ async fn main {
     }
     ["release", .. options] => {
       let build = root(Some(""))
-      let manifest = @fs.read_lines("platform/linux/lab.packages")
+      let manifest = @fs.read_lines("platform/linux/device.packages")
       staged(mode, build, work => {
         release_pipeline(build, work, manifest, options)
       })
@@ -2272,7 +2275,7 @@ async fn main {
       let hardware = !options.is_empty() && !watchdog
       let native_shell = options
         is ["--hardware" | "--tf-local", "--native-shell", ..]
-      let lines = @fs.read_lines("platform/linux/lab.packages")
+      let lines = @fs.read_lines("platform/linux/device.packages")
       let build = root(Some(""))
       if target == "device" {
         let tool = "/kernel/out/usr/gen_init_cpio"
@@ -2298,6 +2301,7 @@ async fn main {
           )
         })
       } else {
+        lines.append(@fs.read_lines("platform/linux/lab.packages"))
         staged(mode, build, work => lab_pipeline(build, work, lines))
       }
     }
@@ -2488,7 +2492,12 @@ async test "package extraction precedes archive assembly" {
 
 ///|
 async test "device builds one private archive without the reference daemon" {
-  let (plan, outputs) = device_pipeline("build", "stage", ["a", "dnsmasq"])
+  ignore(
+    @test.expect_error(() => {
+      device_pipeline("build", "stage", ["musl", "dnsmasq"])
+    }),
+  )
+  let (plan, outputs) = device_pipeline("build", "stage", ["musl"])
   assert_eq(outputs, ["device"])
   let view = plan.inspect()
   let image = view.find("Pack wired/boot.cpio")[0]
