@@ -130,13 +130,18 @@ async test "only a fresh disk or completed primary can begin allocation" {
   assert_true(disk.recover(pool, 100UL) is Invalid)
   @fs.remove(path + ".tmp")
   // Interruption between the first empty archive and marker creation.
+  let stage = root + "/.dhcp-lan.v1.init"
+  @fs.write_text(stage, "partial archive")
   let empty = restart(disk, pool, 100UL).snapshot().unwrap()
+  assert_false(@fs.exists(stage))
   @fs.remove(marker)
+  @fs.write_text(stage, "partial marker")
   let fresh = disk.recover(pool, 100UL)
   assert_true(fresh is Ready(_))
   fresh.publish(lan, root, 100UL)
   assert_eq(@fs.read_text(root + "/dhcp.storage"), "ready\n")
   assert_eq(@fs.read_binary(marker), MAGIC)
+  assert_false(@fs.exists(stage))
   assert_true(disk.checkpoint(root, empty, sample, 100UL))
   @fs.remove(marker)
   assert_true(disk.recover(pool, 100UL) is Invalid)

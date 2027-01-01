@@ -51,12 +51,20 @@ fn archive_name(owner : Authority) -> String {
 }
 
 ///|
+/// Outside the archive namespace, since no lease can have been granted
+/// before the first archive and marker are both durable.
+fn initial_stage(owner : Authority) -> String {
+  "." + archive_name(owner) + ".init"
+}
+
+///|
 /// Only the boot-time reset owner removes these files, before any
 /// authoritative worker starts. Never use a prefix glob on persistent data.
 pub fn reset_files() -> Array[String] {
   let files = []
   for owner in [lan, radio] {
     let archive = archive_name(owner)
+    files.push(initial_stage(owner))
     files.push(archive + ".tmp")
     files.push(archive)
     files.push(archive + ".initialized")
@@ -109,21 +117,41 @@ async fn Volume::sync(self : Volume) -> Unit {
 }
 
 ///|
+/// The exclusive worker can reuse the same scratch name for both records.
+/// Only publish complete files, and sync the archive before the marker.
+async fn Volume::install(
+  self : Volume,
+  name : String,
+  contents : Bytes,
+  initial~ : Bool,
+) -> Unit {
+  guard self.writable else { fail("read-only DHCP volume") }
+  let path = self.root + "/" + name
+  let stage = if initial {
+    self.root + "/" + initial_stage(self.owner)
+  } else {
+    path + ".tmp"
+  }
+  @fs.remove(stage, allow_missing=true)
+  write_new(stage, contents)
+  @fs.rename(stage, path, replace=name != self.marker())
+  self.sync()
+}
+
+///|
 /// Exactly one authoritative record. A previous copy cannot safely answer
 /// after a later binding, so no backup is ever read, even on failure.
 async fn Volume::commit(
   self : Volume,
   snapshot : @dhcp.Snapshot,
   now : UInt64,
+  initial~ : Bool = false,
 ) -> Unit {
-  guard self.writable else { fail("read-only DHCP volume") }
-  let path = self.root + "/" + self.archive()
-  let stage = path + ".tmp"
-  let contents = self.owner.encode_archive(snapshot, self.boot, now)
-  @fs.remove(stage, allow_missing=true)
-  write_new(stage, contents)
-  @fs.rename(stage, path)
-  self.sync()
+  self.install(
+    self.archive(),
+    self.owner.encode_archive(snapshot, self.boot, now),
+    initial~,
+  )
 }
 
 ///|
@@ -194,14 +222,13 @@ async fn Volume::recover(
   }
   try {
     if refresh {
-      self.commit(engine.snapshot().unwrap(), now)
+      self.commit(engine.snapshot().unwrap(), now, initial=!initialized)
     } else {
       // A previous owner may have died between rename and directory sync.
       self.sync()
     }
     if !initialized {
-      write_new(self.root + "/" + self.marker(), self.owner.magic)
-      self.sync()
+      self.install(self.marker(), self.owner.magic, initial=true)
     }
   } catch {
     err => {

@@ -510,8 +510,9 @@ async test "a confirmed reset retires lease authority and preserves identity acr
   defer @fs.remove(root, recursive=true)
   let marker = root + "/reset"
   let files = [
-    "settings", "settings.setup", "wireless.prev", "dhcp-lan.v1", "dhcp-lan.v1.tmp",
-    "dhcp-lan.v1.initialized", "dhcp-radio.v1", "dhcp-radio.v1.tmp", "dhcp-radio.v1.initialized",
+    "settings", "settings.setup", "wireless.prev", ".dhcp-lan.v1.init", "dhcp-lan.v1",
+    "dhcp-lan.v1.tmp", "dhcp-lan.v1.initialized", ".dhcp-radio.v1.init", "dhcp-radio.v1",
+    "dhcp-radio.v1.tmp", "dhcp-radio.v1.initialized",
   ]
   let retained = [
     "identity", "identity.tmp", "calibration", "dhcp-lan.v2", "dhcp-radio.v1.other",
