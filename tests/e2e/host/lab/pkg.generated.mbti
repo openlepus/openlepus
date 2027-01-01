@@ -25,6 +25,9 @@ pub fn checksum(Bytes) -> Bytes
 #callsite(autofill(loc))
 pub async fn console(role? : String, loc~ : SourceLoc, @async.TaskGroup, Array[String], on_line? : (String) -> Unit, on_chunk? : (String) -> Unit) -> Console
 
+#callsite(autofill(loc))
+pub async fn console_with_forward(@async.TaskGroup, Array[String], backend~ : String, guest~ : Int32, role? : String, loc~ : SourceLoc, on_line? : (String) -> Unit, on_chunk? : (String) -> Unit) -> (Console, String)
+
 pub async fn damaged_disk(String) -> Unit
 
 pub fn dhcp_options(Bytes) -> Map[Int32, Bytes] raise

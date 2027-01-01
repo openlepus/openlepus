@@ -120,10 +120,10 @@ struct Capture {
 }
 
 ///|
-pub fn capture(dir : String, port : Int32, mode : String) -> Capture {
+pub fn capture(dir : String, mode : String) -> Capture {
   let filter = if mode == "" {
     ""
-  } else if mode is ("guest" | "both") && port > 0 && port <= 65535 {
+  } else if mode is ("guest" | "both") {
     "filter-dump,id=first,netdev=lan,maxlen=96,file=" +
     dir.replace_all(old=",", new=",,") +
     "/first.pcap"

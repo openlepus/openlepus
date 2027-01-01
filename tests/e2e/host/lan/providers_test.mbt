@@ -377,13 +377,12 @@ async test "HTTPS recovers without replacing LAN workers" {
   for supervised in [false, true] {
     @lab.isolated(timeout=if sample { 150000 } else { 60000 }, (group, dir) => {
       let args = provider_args(dir, supervised~)
-      let port = https_lan(args)
       if wakes {
         let i = args.search("-append").unwrap() + 1
         args[i] = args[i] + " schedstats=enable"
       }
       let start = @async.now()
-      let vm = @lab.console(group, args)
+      let (vm, port) = https_lan(group, args)
       defer @async.protect_from_cancel(() => vm.machine.stop())
       vm.milestones([
         "routing ready wan=eth1 lan=eth0", "OpenLepus Router  manager ready",
@@ -776,26 +775,11 @@ async test "wired layout rollback preserves offline leases in both directions" {
 }
 
 ///|
-async fn https_lan(args : Array[String]) -> String {
-  let port = @lab.free_port()
-  args.append([
-    "-netdev",
-    "user,id=lan,restrict=on,net=10.42.0.0/24,hostfwd=tcp:127.0.0.1:" +
-    port +
-    "-10.42.0.1:443",
-    "-device",
-    "virtio-net-device,netdev=lan,mac=52:54:00:00:12:01",
-  ])
-  port
-}
-
-///|
 async test "supervised wired trials preserve the original confirmation window" {
   guard @lab.profile() == "native" else { return }
   @lab.isolated(timeout=115000, (group, dir) => {
     let args = provider_args(dir, supervised=true)
-    let port = https_lan(args)
-    let vm = @lab.console(group, args)
+    let (vm, port) = https_lan(group, args)
     defer @async.protect_from_cancel(() => vm.machine.stop())
     vm.milestones([
       "routing ready wan=eth1 lan=eth0", "OpenLepus Router  manager ready",

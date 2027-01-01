@@ -58,12 +58,11 @@ async test "standalone wired device serves DHCP, local names and HTTPS" {
       "10.42.0." + ip[3].to_int().to_string()
     }
     let address = lease()
-    let port = @lab.free_port()
     let wan = @lab.free_port()
     let args = base(true)
-    management_port(args, wan, port)
+    management_wan(args, wan)
     let roles = @shared.new_roles(true)
-    let vm = @lab.console(group, args, on_line=line => {
+    let (vm, port) = https_lan(group, args, on_line=line => {
       @shared.role_line(roles, line)
     })
     defer @async.protect_from_cancel(() => vm.machine.stop())

@@ -2,14 +2,12 @@
 async test "packet diagnostics stay optional and bound to the disposable LAN" {
   let dir = workspace()
   defer @fs.remove(dir, recursive=true)
-  assert_eq(@shared.capture_filter(@shared.capture(dir, 1234, "")), "")
-  for (port, kind) in [(0, "both"), (443, "arbitrary")] {
-    assert_eq(
-      @shared.capture_filter(@shared.capture(dir, port, kind)),
-      "invalid",
-    )
-  }
-  let c = @shared.capture(dir, 1234, "guest")
+  assert_eq(@shared.capture_filter(@shared.capture(dir, "")), "")
+  assert_eq(
+    @shared.capture_filter(@shared.capture(dir, "arbitrary")),
+    "invalid",
+  )
+  let c = @shared.capture(dir, "guest")
   assert_eq(
     @shared.capture_filter(c),
     "filter-dump,id=first,netdev=lan,maxlen=96,file=" + dir + "/first.pcap",

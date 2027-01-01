@@ -14,7 +14,7 @@ pub fn begin_boot(Forwarding, String, Double) -> Unit
 
 pub fn build_path(String, String, String) -> String
 
-pub fn capture(String, Int32, String) -> Capture
+pub fn capture(String, String) -> Capture
 
 pub fn capture_filter(Capture) -> String
 

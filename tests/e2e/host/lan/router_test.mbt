@@ -164,20 +164,34 @@ async fn four_slots(dir : String) -> Unit {
 }
 
 ///|
-/// Keep the DHCP pool untouched when only a management connection is needed.
-fn management_port(args : Array[String], wan : String, port : String) -> Unit {
+fn management_wan(args : Array[String], wan : String) -> Unit {
   @lab.link(
     args,
     "wan",
     "11:01",
     "server=on,addr.type=inet,addr.host=127.0.0.1,addr.port=" + wan,
   )
+}
+
+///|
+/// Keep the DHCP pool untouched when only a management connection is needed.
+#callsite(autofill(loc))
+async fn https_lan(
+  group : @async.TaskGroup,
+  args : Array[String],
+  on_line~ : (String) -> Unit = _ => (),
+  loc~ : SourceLoc,
+) -> (@lab.Console, String) {
   args.append([
-    "-netdev",
-    "user,id=lan,restrict=on,net=10.42.0.0/24,hostfwd=tcp:127.0.0.1:" +
-    port +
-    "-10.42.0.1:443",
-    "-device",
-    "virtio-net-device,netdev=lan,mac=52:54:00:00:12:01",
+    "-netdev", "user,id=lan,restrict=on,net=10.42.0.0/24,hostfwd=tcp:127.0.0.1:0-10.42.0.1:443",
+    "-device", "virtio-net-device,netdev=lan,mac=52:54:00:00:12:01",
   ])
+  @lab.console_with_forward(
+    group,
+    args,
+    backend="lan",
+    guest=443,
+    on_line~,
+    loc~,
+  )
 }

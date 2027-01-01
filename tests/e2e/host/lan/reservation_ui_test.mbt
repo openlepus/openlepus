@@ -2,13 +2,12 @@
 async test "wired guest reservations across two dashboard languages and a rollback" {
   assert_eq(@lab.profile(), "native")
   @lab.isolated(timeout=180000, (group, dir) => {
-    let port = @lab.free_port()
     let args = @lab.router_guest(
       dir, "OPENLEPUS_ROLE=router mac80211_hwsim.radios=0 OPENLEPUS_WAN=eth1 OPENLEPUS_LAN=eth0",
     )
     @lab.state_disk(args, dir)
-    management_port(args, @lab.free_port(), port)
-    let vm = @lab.console(group, args)
+    management_wan(args, @lab.free_port())
+    let (vm, port) = https_lan(group, args)
     defer @async.protect_from_cancel(() => vm.machine.stop())
     vm.milestones([
       "routing ready wan=eth1 lan=eth0", "OpenLepus Router  manager ready",
