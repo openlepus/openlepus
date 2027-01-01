@@ -2,6 +2,8 @@
 package "openlepus/services/icmp"
 
 // Values
+pub const REPLY_TIMEOUT_MS : Int32 = 2000
+
 pub async fn probe(String) -> ProbeResult
 
 pub async fn probe_for_monitor(String) -> ProbeResult

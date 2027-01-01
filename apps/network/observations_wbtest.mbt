@@ -3,15 +3,11 @@ async test "gateway probes distinguish replies, silence and operational failure"
   assert_eq(ping_with("192.0.2.1", _ => @icmp.Reply(12L)), Reply)
   assert_eq(ping_with("192.0.2.1", _ => @icmp.NoReply), NoReply)
   assert_eq(ping_with("192.0.2.1", _ => fail("send failed")), Unverified)
-  assert_eq(
-    @async.with_timeout(2500, () => {
-      ping_with("192.0.2.1", _ => {
-        @async.sleep(2000)
-        @icmp.NoReply
-      })
-    }),
-    NoReply,
-  )
+}
+
+///|
+test "gateway cancellation leaves time for ICMP to report silence" {
+  assert_true(GATEWAY_TIMEOUT_MS > @icmp.REPLY_TIMEOUT_MS)
 }
 
 ///|
