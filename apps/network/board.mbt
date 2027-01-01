@@ -315,12 +315,7 @@ fn lab_board() -> Board {
     },
     wired_window,
     station_probe: if station == Some("verify") {
-      Some(() => {
-        probe_station() catch {
-          err if @async.is_being_cancelled() => raise err
-          _ => println("station probe failed")
-        }
-      })
+      Some(probe_station)
     } else {
       None
     },

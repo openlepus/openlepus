@@ -229,6 +229,11 @@ async fn station_denied() -> Unit {
 
 ///|
 async fn probe_station() -> Unit {
-  let origin = station(["/lab", "station-origin"])
+  // The offline lab still verifies association, DHCP and management
+  // isolation. Failure to reach the WAN peer must not restart the radio.
+  let origin = station(["/lab", "station-origin"]) catch {
+    err if @async.is_being_cancelled() => raise err
+    _ => return println("station probe failed")
+  }
   println("station \{origin.trim()}")
 }
