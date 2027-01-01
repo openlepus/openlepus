@@ -385,6 +385,7 @@ fn shared_lan() -> Bool {
 /// Keep the logical interface name and MAC stable as hostapd adds and
 /// removes its port. Both listeners and the HTTPS relay stay on the bridge.
 async fn prepare_lab_ports() -> Wired {
+  ignore(@router.prepare_lan_services())
   let ports = discover_ports()
   let lan = ports.lan
   if shared_lan() && !@fs.exists("/sys/class/net/\{lan}/bridge") {
