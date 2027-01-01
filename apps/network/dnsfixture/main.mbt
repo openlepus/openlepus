@@ -19,11 +19,22 @@ extern "C" fn usleep(us : UInt32) -> Int32 = "usleep"
 extern "C" fn access(path : Bytes, mode : Int32) -> Int32 = "access"
 
 ///|
+#borrow(data)
+extern "C" fn write_pipe(fd : Int32, data : Bytes, size : Int64) -> Int64 = "write"
+
+///|
 /// The observer owns an empty directory for the duration of its probe.
 /// A synchronous check keeps both the command and DNS loops stalled.
 /// If the observer disappears, fail instead of claiming a successful resume.
 fn stall_loop(busy : Bool, gate : StringView) -> Unit raise {
   let path = @utf8.encode(gate.to_owned()) + b"\x00"
+  // An async stdout write can yield after the client receives the line,
+  // allowing the DNS loop to answer before the stall begins.
+  let notice = b"stalling\n"
+  let size = notice.length().to_int64()
+  guard write_pipe(1, notice, size) == size else {
+    fail("stall notification failed")
+  }
   let start = @monotonic.now_ms()
   let end = start + 6000L
   while @monotonic.now_ms() - start < 1500L || access(path, 0) == 0 {
@@ -65,7 +76,6 @@ async fn main {
         if line.split_once(" ") is Some((fault, gate)) &&
           fault is ("spin" | "block") &&
           !gate.is_empty() {
-          @stdio.stdout.write(b"stalling\n")
           stall_loop(fault == "spin", gate)
           continue
         }
