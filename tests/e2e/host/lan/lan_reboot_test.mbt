@@ -31,7 +31,23 @@ async test "native LAN restores confirmed reservations and lease DNS after reboo
           assert_true(dns > 1 && dhcp > 1 && dns != dhcp)
           assert_eq(link.bind(1, "Printer"), fixed)
           link.lookup(1, fixed, "desk", offline)
-          link.lookup(1, fixed, "printer", Some(fixed))
+          let desk = offline.unwrap()
+          assert_eq(link.request(2, "Desk", 3, offline, unicast=true), desk)
+          link.lookup(2, desk, "printer", Some(fixed))
+          // A recovered DNS row alone cannot prove the new DHCP writer
+          // still honors both the durable binding and the reservation.
+          replace_worker(router, "dhcp")
+          assert_eq(
+            link.request(1, "Printer", 3, Some(fixed), unicast=true),
+            fixed,
+          )
+          assert_eq(link.request(2, "Desk", 3, offline, unicast=true), desk)
+          link.lookup(2, desk, "printer", Some(fixed))
+          link.lookup(1, fixed, "desk", offline)
+          assert_eq(
+            router.command("dns-status").split(" ").to_array()[0].to_owned(),
+            dns.to_string(),
+          )
           ""
         }
         _ => fail("unexpected reboot step " + cmd)
