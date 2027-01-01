@@ -2,6 +2,8 @@ import {
   "moonbitlang/core/async",
   "openlepus/services/router",
   "moonbitlang/core/async/socket",
+  "moonbitlang/core/async/raw_fd",
+  "moonbitlang/core/async/types",
   "moonbitlang/core/async/stdio",
   "moonbitlang/core/env",
   "openlepus/daemons/internal/runtime",
