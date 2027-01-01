@@ -108,16 +108,18 @@ fn select_entry(
   // Do not even open the manifest for missing, unknown or disallowed roles.
   guard read() is Some(layout) &&
     (if provider {
-      layout is (Single | NativeLan | Board | Installed)
+      match layout {
+        Single => true // Comparison fixture with selectable workers.
+        NativeLan => native_wiring(get)
+        Board | Installed => profile == Some("native")
+        _ => false
+      }
     } else {
       !(layout is (NativeLan | Board | Installed))
     }) else {
     return None
   }
   guard read_boot_context(Some(layout), get) is Some(_) else { return None }
-  if layout == NativeLan && !native_wiring(get) {
-    return None
-  }
   if layout == NativeLan && role is (Dhcp | Dns | Ntp) {
     guard args.length() == 2 else { return None }
   } else if worker {

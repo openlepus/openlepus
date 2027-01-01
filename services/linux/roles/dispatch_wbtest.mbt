@@ -71,6 +71,15 @@ test "installed role admission requires its matching complete system context" {
     select_entry(roles, worker, get, () => Some(Board), provider=true),
     None,
   )
+  for profile in ["dhcp", "dns"] {
+    env["OPENLEPUS_SERVICES"] = profile
+    assert_eq(select(Installed), None)
+    assert_eq(
+      select_entry(roles, worker, get, () => Some(Installed), provider=true),
+      None,
+    )
+  }
+  env["OPENLEPUS_SERVICES"] = "native"
   env["OPENLEPUS_LAN"] = "eth2"
   env["OPENLEPUS_WAN"] = "eth1"
   let extended = [
@@ -118,6 +127,11 @@ test "board role paths select candidates but never replace trusted admission" {
   for role in [Network, Manager] {
     let path = Board.spec(role).executable
     assert_eq(select([path]), Some((Board, Service(Board.spec(role)))))
+    for profile in ["dhcp", "dns"] {
+      env["OPENLEPUS_SERVICES"] = profile
+      assert_eq(select([path]), None)
+    }
+    env["OPENLEPUS_SERVICES"] = "native"
     assert_eq(select([path, role.argument()]), None)
     assert_eq(dispatch(Board, roles, [path], get), None)
     assert_eq(
