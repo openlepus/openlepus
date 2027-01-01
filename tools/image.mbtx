@@ -954,23 +954,32 @@ fn lab_pipeline(
     archive(build, work, peers, work + "/lab.cpio") +
     (sh["Pack peer SquashFS"] <+
       "moon run tools/arm64/rootfs.mbtx -- \{work}/lab.sqfs \{work}/lab.cpio")
+  // Keep the reference daemon out of both interactive guest roots.
+  let workers = @sh.par(candidates)
+  let reference = unpack +
+    archive(
+      build,
+      work,
+      "platform/linux/reference.list",
+      work + "/reference.cpio",
+    )
   let lab_card = task("Create lab identity", identity(admin, "Lab"))
   let lab_files = (lab_card & list_peers) +
     task("List router files", () => {
-      listing(admin + "/list", peers, ["reference", "admin", "radio", "device"])
+      listing(admin + "/list", peers, ["admin", "radio", "device"])
     })
-  let router = (unpack & lab_files) +
+  let router = (unpack & lab_files & workers) +
     archive(build, work, admin + "/list", admin + "/router.cpio") +
     (sh["Pack router SquashFS"] <+
-      "moon run tools/arm64/rootfs.mbtx -- \{admin}/root.sqfs \{admin}/router.cpio")
+      "moon run tools/arm64/rootfs.mbtx -- \{admin}/root.sqfs \{admin}/router.cpio \{work}/dhcp.cpio \{work}/dns.cpio")
   let wired_card = task("Create wired identity", identity(wired, "Wired"))
   let wired_files = wired_card +
     task("List wired files", () => {
       listing(wired + "/list", pages + "/shared.list", [
-        "network", "peer-ip", "reference", "admin", "wired-fixture",
+        "network", "peer-ip", "admin", "wired-fixture",
       ])
     })
-  let wired_router = (unpack & wired_files) +
+  let wired_router = (unpack & wired_files & workers) +
     archive(build, work, wired + "/list", wired + "/router.cpio")
   let credentials = wired_card +
     archive(
@@ -981,7 +990,7 @@ fn lab_pipeline(
     )
   let joined = (wired_router & credentials) +
     (sh["Pack wired SquashFS"] <+
-      "moon run tools/arm64/rootfs.mbtx -- \{wired}/root.sqfs \{wired}/router.cpio \{wired}/identity.cpio")
+      "moon run tools/arm64/rootfs.mbtx -- \{wired}/root.sqfs \{wired}/router.cpio \{wired}/identity.cpio \{work}/dhcp.cpio \{work}/dns.cpio")
   let private_archives = task("Restrict private archives", () => {
     for
       path in [
@@ -992,13 +1001,16 @@ fn lab_pipeline(
       @fs.chmod(path, 0o600)
     }
   })
-  let pipeline = @sh.par(
-    [..candidates, peer_image, (router & joined) + private_archives],
-  )
+  let pipeline = @sh.par([
+    reference,
+    peer_image,
+    (router & joined) + private_archives,
+  ])
   (
     pipeline,
     [
-      "lab", "lab.list", "lab.cpio", "lab.sqfs", "admin", "wired", "dhcp.cpio", "dns.cpio",
+      "lab", "lab.list", "lab.cpio", "lab.sqfs", "admin", "wired", "reference.cpio",
+      "dhcp.cpio", "dns.cpio",
     ],
   )
 }

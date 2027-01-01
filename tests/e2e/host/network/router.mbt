@@ -13,10 +13,10 @@ pub async fn wired_router(
 ) -> Unit {
   let profile = @lab.profile()
   let cpus = @lab.router_cpus()
-  let args = @lab.qemu(
-    @lab.wired_image(dir),
-    "OPENLEPUS_ROLE=router mac80211_hwsim.radios=0 OPENLEPUS_WAN=eth1 OPENLEPUS_LAN=eth0" +
-    (if profile == "combined" { "" } else { " OPENLEPUS_SERVICES=" + profile }),
+  let args = @lab.router_guest(
+    dir,
+    "OPENLEPUS_ROLE=router mac80211_hwsim.radios=0 OPENLEPUS_WAN=eth1 OPENLEPUS_LAN=eth0",
+    services=profile,
   )
   args.append([
     "-smp",

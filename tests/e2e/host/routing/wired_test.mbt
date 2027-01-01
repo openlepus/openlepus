@@ -15,14 +15,9 @@ async fn boot_wired(
   } else {
     "OPENLEPUS_WAN=eth1 OPENLEPUS_LAN=eth0"
   }
-  let services = if @lab.profile() == "combined" {
-    ""
-  } else {
-    " OPENLEPUS_SERVICES=" + @lab.profile()
-  }
-  let args = @lab.qemu(
-    @lab.wired_image(dir),
-    "OPENLEPUS_ROLE=router mac80211_hwsim.radios=0 " + ports + services,
+  let args = @lab.router_guest(
+    dir,
+    "OPENLEPUS_ROLE=router mac80211_hwsim.radios=0 " + ports,
   )
   args.append(["-smp", cpus])
   let unix = "server=on,addr.type=unix,addr.path=" + dir + "/"

@@ -283,7 +283,7 @@ pub fn check_provider_image(
     fail("unexpected provider layout")
   }
   for name, _ in items {
-    if name is ("/router" | "/network" | "/sbin/init") ||
+    if name is ("/router" | "/network" | "/sbin/init" | "/usr/sbin/dnsmasq") ||
       name.has_prefix("/sbin/lepus-") ||
       name.has_prefix("/usr/sbin/lepus-") {
       fail("unexpected provider entry " + name)

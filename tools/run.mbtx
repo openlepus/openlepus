@@ -90,6 +90,11 @@ fn machine(
       Router => "admin/root.sqfs"
       Upstream | Client => "lab.sqfs"
     }
+    let services = if role is Router {
+      " OPENLEPUS_SERVICES=native"
+    } else {
+      ""
+    }
     let network = if role is Device {
       " OPENLEPUS_WAN=eth1 OPENLEPUS_LAN=eth0 mac80211_hwsim.radios=0"
     } else {
@@ -101,7 +106,7 @@ fn machine(
         "\{build_dir}/kernel/out/arch/arm64/boot/Image",
         ..root_disk(build_dir + "/" + root),
         "-append",
-        "quiet console=ttyAMA0 root=/dev/sda rootfstype=squashfs rootwait ro init=/init OPENLEPUS_ROLE=\{name}\{network}",
+        "quiet console=ttyAMA0 root=/dev/sda rootfstype=squashfs rootwait ro init=/init OPENLEPUS_ROLE=\{name}\{network}\{services}",
       ],
     )
   }
