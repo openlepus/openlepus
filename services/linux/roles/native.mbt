@@ -43,6 +43,7 @@ pub(all) enum NativeMessage {
   Endpoint(Int64, Endpoint, EndpointAction)
   Apply(Int64, DhcpPlan)
   Serve(Int64, DnsPlan)
+  InstallDns(Int64, Int64, Int32, ResolverSnapshot)
   SnapshotDns(Int64)
   StalledDns(Int64, Int32)
   DisableDns(Int64)
@@ -115,18 +116,22 @@ pub fn NativeMessage::send(self : NativeMessage, fd : Int32) -> Bool {
         plan.interface == "eth0" &&
         plan.wan == Some("eth1") &&
         !plan.lab &&
-        plan.resolver is Static(ip) &&
-        ip_word(ip) is Some(upstream) &&
         ip_word(plan.address) is Some(address) else {
         return false
       }
-      send_frame(fd, [4L, g, address, upstream])
+      match plan.resolver {
+        Static(ip) =>
+          ip_word(ip) is Some(upstream) &&
+          send_frame(fd, [4L, g, address, upstream])
+        FromLease => send_frame(fd, [11L, g, address])
+        LocalOnly => false
+      }
     }
     StalledDns(g, pid) =>
       g > 0L && pid > 1 && send_frame(fd, [8L, g, pid.to_int64()])
     SnapshotDns(g) => g > 0L && send_frame(fd, [7L, g])
     DisableDns(g) => g > 0L && send_frame(fd, [5L, g])
-    Resolved(g, pid, snapshot) => {
+    Resolved(g, pid, snapshot) | InstallDns(g, _, pid, snapshot) => {
       guard g > 0L && pid > 1 else { return false }
       let frame = snapshot.frame() catch { _ => return false }
       // Keep the same two network-order slots as the pipe transport.
@@ -134,13 +139,13 @@ pub fn NativeMessage::send(self : NativeMessage, fd : Int32) -> Bool {
       for byte in frame[8:] {
         addresses = (addresses << 8) | byte.to_int64()
       }
-      send_frame(fd, [
-        6L,
-        g,
-        pid.to_int64(),
-        snapshot.generation.reinterpret_as_int64(),
-        addresses,
-      ])
+      let generation = snapshot.generation.reinterpret_as_int64()
+      if self is InstallDns(_, token, _, _) {
+        return token > 0L &&
+          token < g &&
+          send_frame(fd, [12L, g, pid.to_int64(), generation, addresses, token])
+      }
+      send_frame(fd, [6L, g, pid.to_int64(), generation, addresses])
     }
     Disable(g) => g > 0L && send_frame(fd, [1L, g])
     Observed(g, pid) =>
@@ -208,28 +213,38 @@ pub fn NativeMessage::receive(fd : Int32) -> NativeMessage {
     return Endpoint(g, role, action)
   }
   match (words[0], size) {
-    (4L, 32L) if words[2] is (0L..<=4294967295L) &&
-      words[3] is (0L..<=4294967295L) =>
+    (4L, 32L) | (11L, 24L) if words[2] is (0L..<=4294967295L) &&
+      (words[0] == 11L || words[3] is (0L..<=4294967295L)) =>
       Serve(g, {
         subnet: Lan,
         interface: "eth0",
         address: dotted(words[2]),
         lab: false,
-        resolver: Static(dotted(words[3])),
+        resolver: if words[0] == 11L {
+          FromLease
+        } else {
+          Static(dotted(words[3]))
+        },
         wan: Some("eth1"),
       })
     (8L, 24L) if words[2] is (2L..<=2147483647L) =>
       StalledDns(g, words[2].to_int())
     (7L, 16L) => SnapshotDns(g)
     (5L, 16L) => DisableDns(g)
-    (6L, 40L) if words[2] is (2L..<=2147483647L) => {
+    (6L, 40L) | (12L, 48L) if words[2] is (2L..<=2147483647L) => {
       let generation = words[3].reinterpret_as_uint64()
       let frame = generation.to_be_bytes() +
         words[4].reinterpret_as_uint64().to_be_bytes()
       let pair = Resolvers::decode(frame, generation) catch {
         _ => return Closed
       }
-      Resolved(g, words[2].to_int(), { generation, pair, })
+      let snapshot : ResolverSnapshot = { generation, pair, }
+      if words[0] == 12L {
+        guard words[5] > 0L && words[5] < g else { return Closed }
+        InstallDns(g, words[5], words[2].to_int(), snapshot)
+      } else {
+        Resolved(g, words[2].to_int(), snapshot)
+      }
     }
     (1L, 16L) => Disable(g)
     (2L, 24L) if words[2] is (0L | 2L..<=2147483647L) =>

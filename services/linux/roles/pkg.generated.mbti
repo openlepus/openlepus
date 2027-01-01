@@ -178,6 +178,7 @@ pub(all) enum NativeMessage {
   Endpoint(Int64, Endpoint, EndpointAction)
   Apply(Int64, DhcpPlan)
   Serve(Int64, DnsPlan)
+  InstallDns(Int64, Int64, Int32, ResolverSnapshot)
   SnapshotDns(Int64)
   StalledDns(Int64, Int32)
   DisableDns(Int64)

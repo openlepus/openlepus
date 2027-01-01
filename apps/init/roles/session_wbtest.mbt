@@ -202,3 +202,102 @@ test "only the selected endpoint can confirm its own private launch" {
     assert_false(slot.verified(72, reply))
   }
 }
+
+///|
+test "leased forwarding requires current ownership and is withdrawn before takeover" {
+  let session = NativeSession::new()
+  guard @profile.Inbox::channel() is Some(network) &&
+    @profile.Inbox::channel() is Some(worker) else {
+    fail("socketpair failed")
+  }
+  defer worker.close()
+  session.controller = Some(network)
+  let slot = session.dns
+  let pid = 2147483647
+  let plan : @profile.DnsPlan = {
+    subnet: Lan,
+    interface: "eth0",
+    address: "10.42.0.1",
+    lab: false,
+    resolver: FromLease,
+    wan: Some("eth1"),
+  }
+  slot.select(1L, Some(Serve(1L, plan)), 0L)
+  ignore(slot.worker.poll(0L, ready=true, start=_ => pid))
+  slot.child = Some(worker)
+  slot.sequence = 1L
+  slot.recovery_due = 1500L
+  assert_true(
+    @profile.NativeMessage::Resolved(1L, pid, withdrawn(1UL)).send(
+      worker.sender(),
+    ),
+  )
+  ignore(session.poll(1L))
+  assert_eq(
+    @profile.NativeMessage::receive(network.sender()),
+    Resolved(1L, pid, withdrawn(1UL)),
+  )
+  let next : @profile.ResolverSnapshot = {
+    generation: 2UL,
+    pair: { primary: Some("192.0.2.1"), alternate: Some("192.0.2.2"), },
+  }
+  for
+    request in [
+      @profile.NativeMessage::InstallDns(2L, 1L, pid - 1, next),
+      InstallDns(2L, 1L, pid, { ..next, generation: 3UL, }),
+      InstallDns(3L, 2L, pid, next),
+    ] {
+    assert_true(request.send(network.sender()))
+    ignore(session.poll(2L))
+    assert_eq(slot.sequence, 1L)
+    assert_eq(@profile.NativeMessage::receive(network.sender()), Idle)
+  }
+  assert_true(
+    @profile.NativeMessage::InstallDns(2L, 1L, pid, next).send(network.sender()),
+  )
+  ignore(session.poll(3L))
+  assert_eq(@profile.NativeMessage::receive(network.sender()), Idle)
+  assert_false(slot.verified(pid, Resolved(2L, pid, withdrawn(2UL))))
+  assert_true(
+    @profile.NativeMessage::Resolved(2L, pid, next).send(worker.sender()),
+  )
+  ignore(session.poll(4L))
+  assert_eq(
+    @profile.NativeMessage::receive(network.sender()),
+    Resolved(2L, pid, next),
+  )
+  session.disconnect(5L)
+  let wait = session.poll(6L)
+  assert_true(wait.draining && wait.timeout == 20)
+  assert_false(slot.verified(pid, Resolved(3L, pid, next)))
+  assert_true(
+    @profile.NativeMessage::Resolved(3L, pid, withdrawn(3UL)).send(
+      worker.sender(),
+    ),
+  )
+  let held = session.poll(7L)
+  assert_false(held.draining)
+  assert_eq(held.timeout, 9998)
+  assert_eq(slot.worker.pid(), pid)
+  guard @profile.Inbox::channel() is Some(successor) else {
+    fail("socketpair failed")
+  }
+  defer successor.close()
+  slot.worker = slot.worker.successor()
+  slot.generation = 0L
+  slot.acknowledged = 0L
+  session.controller = Some(successor)
+  assert_true(@profile.NativeMessage::Serve(1L, plan).send(successor.sender()))
+  ignore(session.poll(8L))
+  assert_eq(@profile.NativeMessage::receive(successor.sender()), Idle)
+  assert_true(
+    @profile.NativeMessage::Resolved(4L, pid, withdrawn(3UL)).send(
+      worker.sender(),
+    ),
+  )
+  ignore(session.poll(9L))
+  assert_eq(
+    @profile.NativeMessage::receive(successor.sender()),
+    Resolved(1L, pid, withdrawn(3UL)),
+  )
+}
