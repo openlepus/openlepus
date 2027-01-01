@@ -12,11 +12,20 @@ pub fn profile() -> String raise {
 }
 
 ///|
-pub async fn pack_root(output : String, layers : Array[String]) -> String {
+pub async fn pack_root(
+  output : String,
+  layers : Array[String],
+  services? : String,
+) -> String {
+  let comparison = match services {
+    Some("combined" | "split" | "dhcp" | "dns") => [artifact("reference.cpio")]
+    Some("native") | None => []
+    _ => fail("unknown service profile")
+  }
   ignore(
     @process.run(
       "moon",
-      ["run", "tools/arm64/rootfs.mbtx", "--", output, ..layers],
+      ["run", "tools/arm64/rootfs.mbtx", "--", output, ..layers, ..comparison],
       cwd=root,
       accepted_exit_code=c => c == 0,
     ),
@@ -28,17 +37,17 @@ pub async fn pack_root(output : String, layers : Array[String]) -> String {
 pub async fn wired_image(
   dir : String,
   admin~ : Bool = false,
-  services? : String,
+  services~ : String,
   extra? : String,
 ) -> String {
   let folder = if admin { "admin" } else { "wired" }
-  let workers = match (if services is Some(name) { name } else { profile() }) {
+  let workers = match services {
     "dhcp" => ["dhcp"]
     "dns" => ["dns"]
     "native" => ["dhcp", "dns"]
     _ => []
   }
-  if workers.is_empty() && extra is None {
+  if services == "native" && extra is None {
     return artifact(folder + "/root.sqfs")
   }
   let layers = [artifact(folder + "/router.cpio")]
@@ -51,7 +60,27 @@ pub async fn wired_image(
   if extra is Some(file) {
     layers.push(file)
   }
-  pack_root(dir + "/services.sqfs", layers)
+  pack_root(dir + "/services.sqfs", layers, services~)
+}
+
+///|
+/// A wired root with both built-in workers rejects profile overrides.
+/// The simulated radio guest still selects its providers at launch.
+pub async fn router_guest(
+  dir : String,
+  cmd : String,
+  admin~ : Bool = false,
+  services? : String,
+  extra? : String,
+) -> Array[String] {
+  let selected = if services is Some(name) { name } else { profile() }
+  let image = wired_image(dir, admin~, services=selected, extra?)
+  let option = match selected {
+    "combined" => ""
+    "native" if !admin => ""
+    _ => " OPENLEPUS_SERVICES=" + selected
+  }
+  qemu(image, cmd + option)
 }
 
 ///|

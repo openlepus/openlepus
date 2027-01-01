@@ -95,6 +95,12 @@ async fn faults(lab : Lab, router : String, page : @pw.Page) -> Unit {
       @runner.check_width(view)
     }
   }
+  async fn save_radio() -> Unit {
+    ignore(post(page, page.locator("#wifi-apply"), "/wireless"))
+    ignore(
+      post(page, page.locator("#wifi-confirm:enabled"), "/wireless/confirm"),
+    )
+  }
   async fn trial(last : String) -> Unit {
     page.locator("#set-last").fill(last)
     page.locator("#apply").click()
@@ -159,14 +165,12 @@ async fn faults(lab : Lab, router : String, page : @pw.Page) -> Unit {
   page.locator("#wifi-toggle").click()
   page.locator("#wifi-ssid").fill("Storage-Lab")
   page.locator("#wifi-password").fill(secret())
-  page.locator("#wifi-apply").click()
-  page.locator("#wifi-confirm:enabled").click()
+  save_radio()
   page.locator("#wifi-result", has_text="无线设置已保存").wait_for()
   println("storage: reject wireless settings write")
   inject("rename")
   page.locator("#wifi-enabled").uncheck()
-  page.locator("#wifi-apply").click()
-  page.locator("#wifi-confirm:enabled").click()
+  save_radio()
   visible("wireless", "write_failed", "保存失败", "could not be saved")
   println("storage: reject wireless settings restore")
   inject("restore")

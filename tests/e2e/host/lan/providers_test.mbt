@@ -208,11 +208,11 @@ async fn provider_args(
   let observer = archive("observer", [
     "file /observer " + build + "/layouts/observer 0755 0 0",
   ])
-  let disk = @lab.pack_root(dir + "/root.sqfs", [
-    image,
-    @lab.artifact("wired/identity.cpio"),
-    observer,
-  ])
+  let disk = @lab.pack_root(
+    dir + "/root.sqfs",
+    [image, @lab.artifact("wired/identity.cpio"), observer],
+    services=profile,
+  )
   let args = @lab.qemu(
     disk,
     "OPENLEPUS_ROLE=router mac80211_hwsim.radios=0 OPENLEPUS_WAN=eth1 OPENLEPUS_LAN=eth0 OPENLEPUS_SERVICES=" +

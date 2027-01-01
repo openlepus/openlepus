@@ -42,17 +42,11 @@ async fn Network::start(self : Network, role : String) -> @lab.Console {
       }
     }
   }
-  if router && @lab.profile() != "combined" {
-    cmd += " OPENLEPUS_SERVICES=" + @lab.profile()
-  }
-  let image = if !router {
-    @lab.artifact("lab.sqfs")
-  } else if wired {
-    @lab.wired_image(self.dir)
+  let args = if router {
+    @lab.router_guest(self.dir, cmd, admin=!wired)
   } else {
-    @lab.wired_image(self.dir, admin=true)
+    @lab.qemu(@lab.artifact("lab.sqfs"), cmd)
   }
-  let args = @lab.qemu(image, cmd)
   let control = router &&
     (wan || (self.scenario == "interrupted" && @lab.profile() == "native"))
   // Have QEMU connect to the test. No guest monitor listens on the host.
@@ -132,6 +126,8 @@ async fn Network::start(self : Network, role : String) -> @lab.Console {
           line.has_prefix("init: reaped pid=") ||
           line.has_prefix("init: ready pid=") ||
           line.has_prefix("routing ready ") ||
+          line == "AP enabled" ||
+          line == "station associated" ||
           line == "station DHCP ready" ||
           line == "OpenLepus Router  manager ready"
         )

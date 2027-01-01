@@ -62,6 +62,8 @@ moon run tools/build.mbtx -- arm64 guest
 moon run tools/image.mbtx -- lab
 ```
 
+The prebuilt wired and wireless lab roots use OpenLepus DHCP and DNS. The full lab build also creates a separate `reference.cpio` for comparisons. Mixed profiles add it when assembling their test root.
+
 If the build container provides a standalone esbuild matching the Web lockfile, keep it on the path. The npm launcher requires Node.js in the same environment.
 
 For [release startup profiling](development.md#choosing-a-build-tool), prepare

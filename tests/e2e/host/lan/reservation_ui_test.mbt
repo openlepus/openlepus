@@ -3,9 +3,8 @@ async test "wired guest reservations across two dashboard languages and a rollba
   assert_eq(@lab.profile(), "native")
   @lab.isolated(timeout=180000, (group, dir) => {
     let port = @lab.free_port()
-    let args = @lab.qemu(
-      @lab.wired_image(dir, services="native"),
-      "OPENLEPUS_ROLE=router mac80211_hwsim.radios=0 OPENLEPUS_WAN=eth1 OPENLEPUS_LAN=eth0 OPENLEPUS_SERVICES=native",
+    let args = @lab.router_guest(
+      dir, "OPENLEPUS_ROLE=router mac80211_hwsim.radios=0 OPENLEPUS_WAN=eth1 OPENLEPUS_LAN=eth0",
     )
     @lab.state_disk(args, dir)
     management_port(args, @lab.free_port(), port)

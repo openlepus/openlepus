@@ -42,7 +42,22 @@ async test "wired device archive excludes peer programs, radio tools and test id
     ).stdout_binary()
     assert_true(!data.is_empty() && keys.find(data) is Some(_))
   }
-  for name in ["init", "router", "sbin/ip", "usr/sbin/dnsmasq", "sbin/nft"] {
+  let (_, reference) = archive("reference")
+  assert_eq(reference, ["usr/sbin/dnsmasq"])
+  assert_false(files.contains(reference[0]) || fixture.contains(reference[0]))
+  let dir = @fs.tmpdir(prefix="openlepus-layers-")
+  defer @async.protect_from_cancel(() => @fs.remove(dir, recursive=true))
+  for services in ["combined", "dhcp", "native"] {
+    let root = @lab.wired_image(dir, services~)
+    let paths = @process.run("unsquashfs", ["-ls", root], stdout=Collect, accepted_exit_code=c => {
+      c == 0
+    }).stdout_text()
+    assert_true(paths.contains("/sbin/nft"))
+    assert_eq(paths.contains("/usr/sbin/dnsmasq"), services != "native")
+    assert_eq(paths.contains("/usr/sbin/lepus-dhcpd"), services != "combined")
+    assert_eq(paths.contains("/usr/sbin/lepus-dnsd"), services == "native")
+  }
+  for name in ["init", "router", "sbin/ip", "sbin/nft"] {
     assert_true(files.contains(name) && fixture.contains(name), msg=name)
   }
   for

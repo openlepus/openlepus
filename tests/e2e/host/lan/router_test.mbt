@@ -6,19 +6,13 @@ async fn router_args(
   seeded~ : Bool = false,
 ) -> Array[String] {
   let cpus = @lab.router_cpus()
-  let profile = @lab.profile()
   let quick = @env.get_env_var("OPENLEPUS_TEST_MODE") == Some("quick")
-  let services = if profile == "combined" {
-    ""
-  } else {
-    " OPENLEPUS_SERVICES=" + profile
-  }
-  let args = @lab.qemu(
-    @lab.wired_image(dir, admin=true),
+  let args = @lab.router_guest(
+    dir,
     "OPENLEPUS_ROLE=router OPENLEPUS_STATION=verify " +
     extra +
-    services +
     (if quick { " OPENLEPUS_TRIAL=quick" } else { "" }),
+    admin=true,
   )
   args.append(["-smp", cpus])
   @lab.state_disk(args, dir, reuse~, seeded~)
