@@ -179,3 +179,28 @@ test "renewal, rebinding and INFORM use ciaddr even with the broadcast flag set"
   assert_true(out.payload[16:20].equal_to_bytes(Bytes::make(4, 0)))
   assert_true(out.payload[249:].has_prefix(b"\x01\x04\xff\xff\xff\x00\xff"[:]))
 }
+
+///|
+test "requested DNS and time options preserve resolver preference and omit duplicates" {
+  let request = @dhcp.parse(
+    wire_packet(b"\x35\x01\x01\x37\x04\x06\x2a\x06\x2a\xff"),
+  ).unwrap()
+  let reply = @dhcp.encode(
+    wire_network,
+    request,
+    wire_offer,
+    alternate=0xc0000237U,
+    ntp=0xc000027bU,
+  )
+  assert_eq(
+    reply.payload[255:272].to_owned(),
+    b"\x06\x08\xc0\x00\x02\x35\xc0\x00\x02\x37\x2a\x04\xc0\x00\x02\x7b\xff",
+  )
+  let single = @dhcp.encode(
+    wire_network,
+    request,
+    wire_offer,
+    alternate=wire_network.dns,
+  )
+  assert_eq(single.payload[255:262].to_owned(), b"\x06\x04\xc0\x00\x02\x35\xff")
+}
