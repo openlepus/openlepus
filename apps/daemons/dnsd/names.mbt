@@ -3,7 +3,8 @@ async fn watch(names : @server.LeaseNames, address : @socket.Addr) -> Unit {
   let lan = address.ip.to_string()
   @router.watch_wired_leases(value => {
     match value {
-      Some(view) if view.settings.lan == lan =>
+      Refreshing => names.refresh()
+      Current(view) if view.settings.lan == lan =>
         names.replace(
           view.settings,
           view.rows,

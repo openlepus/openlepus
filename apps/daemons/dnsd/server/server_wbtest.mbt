@@ -118,6 +118,58 @@ async test "a full upstream pool releases all pending reads across repeated canc
 }
 
 ///|
+async test "LAN queries await a replacement table within a bounded refresh window" {
+  let settings = @model.Settings::initial()
+  let packet = query(7, b"\x04dEsK\x03lan\x04test")
+  for tcp in [false, true] {
+    let names = LeaseNames::new()
+    let f = @dns.Forwarder::new(None, 8, 1, 1000L).unwrap()
+    let server = test_server(f, names~)
+    fn publish(rows : Array[@model.Lease]) -> Unit {
+      names.replace(settings, rows, 0UL, 0UL, 0xffffffffUL)
+    }
+    let first = peer_name("desk", 100, "4294967295")
+    let second = peer_name("DESK", 101, "4294967295")
+    publish([first])
+    names.refresh()
+    assert_true(names.index is None)
+    @async.with_task_group(group => {
+      let waiting = group.spawn(() => server.answer(packet, tcp~))
+      @async.pause()
+      publish([second])
+      guard waiting.wait() is Some(Leased(bytes, _, _, ..)) else {
+        fail("missing refreshed answer")
+      }
+      assert_true(bytes.has_suffix(b"\x0a\x2a\x00\x65"))
+    })
+    if !tcp {
+      let queued = server.answer(packet, tcp~).unwrap()
+      let write = @async.Mutex()
+      names.refresh()
+      @async.with_task_group(group => {
+        let pending = group.spawn(() => {
+          server.acquire_writer(write, queued)
+          defer write.release()
+          server.for_write(queued, f.generation()).unwrap()
+        })
+        @async.pause()
+        write.acquire()
+        publish([first])
+        write.release()
+        assert_true(pending.wait().has_suffix(b"\x0a\x2a\x00\x64"))
+      })
+    }
+    names.refresh()
+    guard server.answer(packet, tcp~) is Some(Leased(negative, _, _, ..)) else {
+      fail("unbounded refresh")
+    }
+    assert_eq(negative[3] & 15, 3)
+    assert_eq(f.stats().queries, if tcp { 2UL } else { 3UL })
+    assert_eq(f.stats().local_hits, if tcp { 1UL } else { 2UL })
+  }
+}
+
+///|
 async test "queued LAN answers use the latest leases exactly once and never cross resolver generations" {
   let settings = @model.Settings::initial()
   let packet = query(7, b"\x04dEsK\x03lan\x04test")

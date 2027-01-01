@@ -3,6 +3,8 @@
 /// deadline needs checking on the query path, including before a queued
 /// response is written.
 struct LeaseNames {
+  changed : @async.Cond
+  mut refreshing : Bool
   mut version : UInt64
   mut index : @dns.LanNames?
   mut bindings : Array[(String, UInt32, UInt64)]
@@ -14,6 +16,8 @@ struct LeaseNames {
 ///|
 fn LeaseNames::new() -> LeaseNames {
   {
+    changed: @async.Cond(),
+    refreshing: false,
     version: 0UL,
     index: None,
     bindings: [],
@@ -24,7 +28,7 @@ fn LeaseNames::new() -> LeaseNames {
 }
 
 ///|
-pub fn LeaseNames::clear(self : LeaseNames) -> Unit {
+fn LeaseNames::discard(self : LeaseNames) -> Unit {
   if self.index is Some(_) {
     self.version += 1UL
   }
@@ -122,4 +126,34 @@ fn LeaseNames::snapshot(
     }
   }
   { version: self.version, index: self.index, }
+}
+
+///|
+pub fn LeaseNames::refresh(self : LeaseNames) -> Unit {
+  self.discard()
+  self.refreshing = true
+}
+
+///|
+pub fn LeaseNames::clear(self : LeaseNames) -> Unit {
+  self.discard()
+  if self.refreshing {
+    self.refreshing = false
+    self.changed.broadcast()
+  }
+}
+
+///|
+/// Bound the total wait across overlapping changes. Never hold a writer
+/// or extend the authority of the previous table during a refresh.
+async fn LeaseNames::await_refresh(self : LeaseNames) -> Unit {
+  if self.refreshing {
+    ignore(
+      @async.with_timeout_opt(50, () => {
+        while self.refreshing {
+          self.changed.wait()
+        }
+      }),
+    )
+  }
 }

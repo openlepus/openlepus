@@ -204,18 +204,25 @@ fn lease_poll_delay(ms : Int64) -> Int32 {
 }
 
 ///|
+pub(all) enum WiredLeaseEvent {
+  Refreshing
+  Current(WiredLeases)
+  Unavailable
+}
+
+///|
 /// Subscribe independently of the dashboard. Changes invalidate the
 /// complete snapshot before a replacement is read. Missing notifications
 /// fall back to the X10 metadata poll and five-second full reread.
 async fn State::watch_wired_leases(
   self : State,
-  publish : (WiredLeases?) -> Unit,
+  publish : (WiredLeaseEvent) -> Unit,
 ) -> Unit {
   let source = self.leases
   let hints : @async.Queue[Unit] = @async.Queue(kind=DiscardLatest(1))
   fn invalidate() {
     source.invalidate()
-    publish(None)
+    publish(Refreshing)
     ignore(try! hints.try_put(()))
   }
   @async.with_task_group(group => {
@@ -250,7 +257,7 @@ async fn State::watch_wired_leases(
         let now = (ms / 1000L).reinterpret_as_uint64()
         if self.wired_leases(now, seen) is Some(next) {
           seen = Some(source.revision)
-          publish(Some(next))
+          publish(Current(next))
         }
         delay = lease_poll_delay(ms)
       } catch {
@@ -258,7 +265,11 @@ async fn State::watch_wired_leases(
         _ => {
           source.current = None
           seen = None
-          publish(None)
+          // A newer notification can retire a read in flight.
+          if (try! hints.try_get()) is Some(_) {
+            continue
+          }
+          publish(Unavailable)
         }
       }
       ignore(@async.with_timeout_opt(delay, () => hints.get()))
@@ -267,10 +278,10 @@ async fn State::watch_wired_leases(
 }
 
 ///|
-/// A missing value immediately revokes the previous generation. Callers
+/// Refreshing and Unavailable immediately revoke the previous generation. Callers
 /// must also drop an observation at its boot-relative freshness limit.
-pub async fn watch_wired_leases(publish : (WiredLeases?) -> Unit) -> Unit {
+pub async fn watch_wired_leases(publish : (WiredLeaseEvent) -> Unit) -> Unit {
   let reader = State("/run", profile=live.profile)
-  defer publish(None)
+  defer publish(Unavailable)
   reader.watch_wired_leases(publish)
 }
