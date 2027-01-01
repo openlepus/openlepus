@@ -54,10 +54,9 @@ fn record_rescue(
 }
 
 ///|
-async fn rescue_peer(port : String) -> Unit {
+async fn rescue_peer(port : String, timeout : Int32) -> Unit {
   let mode = option("PEER")
   let media = option("MEDIA")
-  let scan = media == "unverified"
   let loopback = "http://127.0.0.1:" + port
   let origin = if mode == "dns" { "http://rescue.test" } else { loopback }
   let proxy = if mode == "dns" {
@@ -69,11 +68,44 @@ async fn rescue_peer(port : String) -> Unit {
   if proxy is None {
     args.push("--no-proxy-server")
   }
+  let started = @async.now()
+  let mut setup = "launch"
+  errdefer (if setup != "" {
+    println(
+      "Rescue peer mode=\{mode} media=\{media} phase=\{setup} elapsed_ms=\{@async.now()-started}",
+    )
+  })
+  let browser = @pw.driver()
+    .chromium()
+    .launch(channel="chrome", args=FixedArray::from_array(args), proxy?)
+  defer @async.protect_from_cancel(() => browser.close())
+  setup = "page setup"
+  let page = rescue_page(browser)
+  page.set_default_timeout(10000)
+  // Start the peer only once Chrome can navigate. Cold browser setup is
+  // bounded by the outer isolated case, outside the two heartbeat windows.
+  setup = "attach"
+  act("ready")
+  println(
+    "Rescue peer mode=\{mode} media=\{media} setup_ms=\{@async.now()-started}",
+  )
+  setup = ""
+  @async.with_timeout(timeout, () => observe_rescue(page, mode, media, origin))
+}
+
+///|
+async fn observe_rescue(
+  page : @pw.Page,
+  mode : String,
+  media : String,
+  origin : String,
+) -> Unit {
+  let scan = media == "unverified"
   let streams : Array[NetworkRead] = []
   let docs : Array[NetworkRead] = []
   let errors : Array[String] = []
   let mut index = 0
-  let mut phase = "launch"
+  let mut phase = "network trace"
   errdefer {
     let counts = streams
       .map(stream => stream.events.length().to_string())
@@ -82,13 +114,6 @@ async fn rescue_peer(port : String) -> Unit {
       "Rescue peer mode=\{mode} media=\{media} page=\{index} phase=\{phase} documents=\{docs.length()} stream_events=\{counts} errors=\{errors.length()}",
     )
   }
-  let browser = @pw.driver()
-    .chromium()
-    .launch(channel="chrome", args=FixedArray::from_array(args), proxy?)
-  defer @async.protect_from_cancel(() => browser.close())
-  phase = "page setup"
-  let page = rescue_page(browser)
-  page.set_default_timeout(10000)
   let session = page.context().new_cdp_session(Page(page))
   ignore(session.send("Network.enable"))
   let trace = session.on_event(e => record_rescue(origin, docs, streams, e))

@@ -51,9 +51,7 @@ async fn main {
   channel.val = Some(client)
   defer @async.protect_from_cancel(() => client.dispose())
   if scenario == "rescue-peer" {
-    return @async.with_timeout(@string.parse_int(timeout), () => {
-      rescue_peer(port)
-    })
+    return rescue_peer(port, @string.parse_int(timeout))
   }
   let pin = @env.get_env_var("OPENLEPUS_PIN").unwrap_or("")
   let browser = @runner.dashboard_browser(pin~)
