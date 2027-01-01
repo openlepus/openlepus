@@ -184,13 +184,7 @@ async fn Board::dashboard(self : Board, action : String) -> Unit {
         }
         self.updated(1)
       }
-      "confirmed" => self.updated(0)
-      "relay" =>
-        @async.with_timeout(50000, () => {
-          while self.changing {
-            @async.sleep(25)
-          }
-        })
+      "confirmed" | "relay" => self.confirmation(command)
       _ => self.update(command, pending)
     }
     ""
@@ -314,4 +308,18 @@ async test "one-shot Rescue" {
 ///|
 async test "repair from recovery slot" {
   restore("repair")
+}
+
+///|
+async fn Board::confirmation(self : Board, command : String) -> Unit {
+  match command {
+    "confirmed" => self.updated(0)
+    "relay" =>
+      @async.with_timeout(50000, () => {
+        while self.changing {
+          @async.sleep(25)
+        }
+      })
+    _ => fail("unexpected confirmation command")
+  }
 }

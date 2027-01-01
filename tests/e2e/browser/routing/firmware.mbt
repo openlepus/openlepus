@@ -100,6 +100,13 @@ async fn firmware(lab : Lab, scenario : String, port : String) -> Unit {
       page.locator("#show-restart:enabled").click()
       page.locator("#do-restart").click()
     }
+    "confirm-repair" => {
+      release_version(page, "test-2 · B · 试用中")
+      if !page.locator("#accept").is_visible() {
+        page.locator("#update-toggle").click()
+      }
+      confirm_slot(page)
+    }
     "links" | "repair" =>
       if scenario == "repair" || option("UPDATE") != "" {
         lab.update(page, scenario == "repair")
@@ -308,14 +315,8 @@ async fn Lab::update(self : Lab, page : @pw.Page, repair : Bool) -> Unit {
   let install = option("BROWSER_INSTALL") != ""
   let upgrade = option("INSTALLED_UPGRADE") == "1"
   let forms = !repair && !install
-  async fn version(label : String) -> Unit {
-    page.wait_for_probe(
-      "releaseMatches",
-      args=[Json::string(label)],
-      timeout=60000,
-    )
-  }
-  version(
+  release_version(
+    page,
     if repair {
       "factory · R · 恢复模式"
     } else {
@@ -389,11 +390,11 @@ async fn Lab::update(self : Lab, page : @pw.Page, repair : Bool) -> Unit {
     check_writes(page)
   }
   act("trial")
-  version("test-2 · B · 试用中")
+  release_version(page, "test-2 · B · 试用中")
   if upgrade {
     ignore(page.reload())
     page.locator("#status[data-state=fresh]").wait_for(timeout=60000)
-    version("test-2 · B · 试用中")
+    release_version(page, "test-2 · B · 试用中")
   }
   act("relay")
   page.locator("#status[data-state=fresh]").wait_for()
@@ -409,15 +410,29 @@ async fn Lab::update(self : Lab, page : @pw.Page, repair : Bool) -> Unit {
     assert_true(page.locator("#update-review").is_visible())
     assert_true(page.locator("#show-restart").is_disabled())
   }
+  confirm_slot(page)
+}
+
+///|
+async fn release_version(page : @pw.Page, label : String) -> Unit {
+  page.wait_for_probe(
+    "releaseMatches",
+    args=[Json::string(label)],
+    timeout=60000,
+  )
+}
+
+///|
+async fn confirm_slot(page : @pw.Page) -> Unit {
   ignore(post(page, page.locator("#accept"), "/api/v1/update/confirm"))
-  version("test-2 · B · 已确认")
+  release_version(page, "test-2 · B · 已确认")
   page.locator("#show-restart:enabled").click()
   reboot(page, "#do-restart")
   act("confirmed")
   page.locator("#restart-result[data-state=observed]").wait_for()
-  version("test-2 · B · 已确认")
+  release_version(page, "test-2 · B · 已确认")
   act("relay")
   page.locator("#status[data-state=fresh]").wait_for()
   assert_eq(page.reload().unwrap().status(), 200)
-  version("test-2 · B · 已确认")
+  release_version(page, "test-2 · B · 已确认")
 }
