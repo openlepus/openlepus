@@ -6,6 +6,7 @@ import {
   "openlepus/model",
   "openlepus/model/service",
   "openlepus/model/service/dns",
+  "openlepus/services/linux/roles",
   "openlepus/services/metrics",
 }
 
@@ -129,14 +130,6 @@ pub(all) enum Outcome {
 }
 
 #derive(Eq, @debug.Debug)
-pub(all) struct Resolvers {
-  primary : String?
-  alternate : String?
-}
-pub fn Resolvers::decode(Bytes, UInt64) -> Self raise
-pub fn Resolvers::encode(Self, UInt64) -> Bytes raise
-
-#derive(Eq, @debug.Debug)
 pub(all) struct TimeSources {
   revision : UInt64
   addresses : Array[String]
@@ -154,5 +147,6 @@ pub struct WiredLeases {
 }
 
 // Type aliases
+pub using @roles {type Resolvers}
 
 // Traits

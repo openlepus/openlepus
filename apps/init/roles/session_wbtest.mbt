@@ -133,12 +133,19 @@ test "DNS takeover requires the current readback from the intended worker" {
   }
   slot.binding = Some(Serve(1L, plan))
   slot.sequence = 2L
-  assert_true(slot.verified(72, Resolved(2L, 72, "192.0.2.1")))
+  let current = @profile.ResolverSnapshot::fixed("192.0.2.1")
+  assert_true(slot.verified(72, Resolved(2L, 72, current)))
   for
     reply in [
-      @profile.NativeMessage::Resolved(1L, 72, "192.0.2.1"),
-      Resolved(2L, 73, "192.0.2.1"),
-      Resolved(2L, 72, "192.0.2.2"),
+      @profile.NativeMessage::Resolved(1L, 72, current),
+      Resolved(2L, 73, current),
+      Resolved(2L, 72, @profile.ResolverSnapshot::fixed("192.0.2.2")),
+      Resolved(2L, 72, { ..current, generation: 2UL, }),
+      Resolved(2L, 72, {
+        ..current,
+        pair: { ..current.pair, alternate: Some("192.0.2.2"), },
+      }),
+      Resolved(2L, 72, { ..current, pair: { primary: None, alternate: None, }, }),
       Observed(1L, 72),
       Idle,
       Closed,
