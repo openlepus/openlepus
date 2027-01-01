@@ -132,6 +132,49 @@ async fn Lab::dns(
 }
 
 ///|
+/// Summarize only the retained frames. Never print a trial ID or settings.
+fn wireless_trace(frames : Array[@js.Any]) -> String {
+  fn reading(value : @js.Any) -> UInt64? {
+    if @js.is_undefined(value) || @js.is_null(value) {
+      return None
+    }
+    Some(@string.parse_uint64(value.to_string())) catch {
+      _ => None
+    }
+  }
+  let mut apply = false
+  let mut trial = false
+  let mut ended = false
+  let mut revision = "unknown"
+  for frame in frames {
+    let net = frame_network(frame)
+    if @js.is_undefined(net) || @js.is_null(net) {
+      continue
+    }
+    revision = reading(frame["revision"])
+      .map(n => n.to_string())
+      .unwrap_or("unknown")
+    let request = net["wireless_request"]
+    if !@js.is_undefined(request) &&
+      !@js.is_null(request) &&
+      request.to_string() == "Apply" {
+      apply = true
+    }
+    let radio = net["wireless"]
+    if @js.is_undefined(radio) || @js.is_null(radio) {
+      continue
+    }
+    guard reading(radio["deadline"]) is Some(deadline) else { continue }
+    if deadline > 0UL {
+      trial = true
+    } else if trial && deadline == 0UL {
+      ended = true
+    }
+  }
+  "revision=\{revision} apply=\{apply} trial=\{trial} ended=\{ended}"
+}
+
+///|
 async fn services(lab : Lab) -> Unit {
   let page = lab.connect()
   let en = lab.second(page)
@@ -293,8 +336,39 @@ async fn services(lab : Lab) -> Unit {
       ("ssid", baseline["wireless"]["ssid"]),
       ("password", @js.any("")),
     ])
+    // No active consumers here. Exclude the preceding trial from diagnostics.
+    for (_, reader) in lab.readers {
+      if reader.current is Some(feed) {
+        feed.frames.clear()
+      }
+    }
     submit(page, "wireless", body)
-    page.locator("#wifi-confirm:enabled").click(timeout=40000)
+    {
+      errdefer @async.protect_from_cancel(() => {
+        println("wireless confirmation failed enabled=\{enabled}")
+        for (view, reader) in lab.readers {
+          let role = if physical_equal(view, page) { "editor" } else { "peer" }
+          if reader.current is Some(feed) {
+            println(
+              "\{role} closed=\{feed.closed} " + wireless_trace(feed.frames),
+            )
+          } else {
+            println("\{role} no stream")
+          }
+        }
+        async fn visible(selector : String) -> String {
+          page.locator(selector).is_visible().to_string() catch {
+            _ => "unknown"
+          }
+        }
+        let shown = visible("#wifi-confirm")
+        let ready = visible("#wifi-confirm:enabled")
+        println(
+          "confirmation at failure visible=\{shown} enabled_and_visible=\{ready}",
+        )
+      })
+      page.locator("#wifi-confirm:enabled").click(timeout=40000)
+    }
     if enabled {
       expect("router", "^station DHCP ready$")
     }
