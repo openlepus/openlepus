@@ -17,7 +17,7 @@ fn ap_readiness(status : String) -> @model.RadioState {
 ///|
 /// A query can succeed with no stations. Reject incomplete records and
 /// never reuse a previous MAC for a later station's authorization flags.
-fn associated(text : String) -> Array[String]? {
+fn associated(text : String, single~ : Bool = false) -> Array[String]? {
   let clients = []
   let mut current = None
   let mut record = false
@@ -26,7 +26,9 @@ fn associated(text : String) -> Array[String]? {
       continue
     }
     if !line.contains("=") {
-      guard current is None && @model.mac_address(line) is Some(mac) else {
+      guard (!single || !record) &&
+        current is None &&
+        @model.mac_address(line) is Some(mac) else {
         return None
       }
       record = true
@@ -52,10 +54,18 @@ fn associated(text : String) -> Array[String]? {
 
 ///|
 async fn radio_state(enabled : Bool) -> @model.RadioState {
-  if access_point.pid() is None {
-    return if enabled { Unready } else { Disabled }
+  ap_readiness(radio_query(ApStatus)) catch {
+    err if @async.is_being_cancelled() => raise err
+    _ =>
+      // Only absence of the actual process establishes a stopped AP.
+      if access_point.pid() is Some(_) {
+        Unknown
+      } else if enabled {
+        Unready
+      } else {
+        Disabled
+      }
   }
-  ap_readiness(query_ap("status"))
 }
 
 ///|
@@ -73,7 +83,7 @@ async fn report_radio(
     _ => Unknown
   }
   let stations = if state == Ready {
-    @async.with_timeout(1000, () => associated(query_ap("all_sta"))) catch {
+    associated(radio_query(Stations)) catch {
       err if @async.is_being_cancelled() => raise err
       _ => None
     }

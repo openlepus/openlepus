@@ -25,12 +25,7 @@ async fn prepare_radios(services : Listeners?) -> Unit {
     |> ignore
   }
   if @fs.exists("/sys/class/net/wlan1") {
-    @process.run(
-      "/usr/sbin/iw",
-      ["phy", "phy1", "set", "netns", "name", "station"],
-      accepted_exit_code=c => c == 0,
-    )
-    |> ignore
+    @netlink.move_station_radio()
   }
   // ip netns exec bind-mounts this resolver file for station processes only.
   @fs.mkdir("/etc/netns/station", recursive=true, allow_existing=true)
@@ -46,21 +41,9 @@ async fn prepare_radios(services : Listeners?) -> Unit {
 }
 
 ///|
-async fn query_ap(command : String) -> String {
-  let r = @process.run(
-    "/usr/bin/hostapd_cli",
-    ["-p", "/run/wifi/ap", "-i", "wlan0", command],
-    stdout=Collect,
-    stderr=Collect,
-  )
-  guard r.exit_code == 0 else { fail("AP query failed") }
-  r.stdout_text()
-}
-
-///|
 /// Startup can retry while the control socket is still being created.
-async fn ap_command(command : String) -> String {
-  query_ap(command) catch {
+async fn ap_status() -> String {
+  radio_query(ApStatus) catch {
     err if @async.is_being_cancelled() => raise err
     _ => ""
   }
@@ -84,6 +67,9 @@ async fn start_ap(name : String, password : String) -> Unit {
   } else {
     ""
   }
+  defer @async.protect_from_cancel(() => {
+    @fs.remove("/run/wifi/ap.conf", allow_missing=true)
+  })
   @fs.write_text("/run/wifi/ap.conf", config + "\n" + bridge, permission=0o600)
   let result = @process.run(
     "/usr/sbin/hostapd",
@@ -93,7 +79,7 @@ async fn start_ap(name : String, password : String) -> Unit {
   )
   guard result.exit_code == 0 else { fail("AP failed to start") }
   @async.with_timeout(8000, () => {
-    while !ap_command("status").contains("state=ENABLED") {
+    while ap_readiness(ap_status()) != Ready {
       @async.sleep(200)
     }
   })
@@ -122,6 +108,9 @@ async fn join_ap(name : String, password : String) -> Unit {
     $|  proto=RSN
     $|  scan_freq=2412
     $|}
+  defer @async.protect_from_cancel(() => {
+    @fs.remove("/run/wifi/sta.conf", allow_missing=true)
+  })
   @fs.write_text("/run/wifi/sta.conf", config + "\n", permission=0o600)
   station([
     "/sbin/wpa_supplicant",
@@ -133,6 +122,15 @@ async fn join_ap(name : String, password : String) -> Unit {
     "-c/run/wifi/sta.conf",
   ])
   |> ignore
+  // The launcher can return before the background process publishes
+  // its PID record. Wait for the same ownership check used by queries.
+  @async.with_timeout(3000, () => {
+    while !@fs.exists(station_client.pidfile()) ||
+          !@fs.exists("/run/wifi/sta/wlan1") ||
+          station_client.pid() is None {
+      @async.sleep(50)
+    }
+  })
 }
 
 ///|
@@ -141,25 +139,30 @@ async fn connect_station(
   password : String,
   verify : Bool,
 ) -> Unit {
-  let cli = ["/sbin/wpa_cli", "-p", "/run/wifi/sta", "-i", "wlan1"]
   if verify {
     join_ap(name, "invalid-" + password)
     @async.with_timeout(15000, () => {
-      while !station([..cli, "list_networks"]).contains("TEMP-DISABLED") {
+      while !radio_query(Networks)
+            .split("\n")
+            .any(line => {
+              line.rev_split_once("\t") is Some((_, flags)) &&
+              flags.contains("[TEMP-DISABLED]")
+            }) {
         @async.sleep(300)
       }
     })
-    guard !ap_command("all_sta").contains("[AUTHORIZED]") else {
+    guard associated(radio_query(Stations)) is Some([]) else {
       fail("unexpected association")
     }
     println("station mismatch rejected")
-    station([..cli, "terminate"]) |> ignore
-    @async.sleep(500)
+    station_client.stop()
   }
   join_ap(name, password)
   @async.with_timeout(15000, () => {
-    while !station([..cli, "status"]).contains("wpa_state=COMPLETED") ||
-          !ap_command("all_sta").contains("[AUTHORIZED]") {
+    while !radio_query(StationStatus)
+          .split("\n")
+          .any(line => line == "wpa_state=COMPLETED") ||
+          !(associated(radio_query(Stations)) is Some([_, ..])) {
       @async.sleep(300)
     }
   })

@@ -66,3 +66,54 @@ test "a departed, unauthorized or repeated station cannot add a client" {
     assert_eq(associated(invalid), None)
   }
 }
+
+///|
+async test "a station walk accepts an empty datagram only at a record boundary" {
+  let first = "02:00:00:00:01:00"
+  let second = "02:00:00:00:02:00"
+  let flags = "\nflags=[ASSOC][AUTHORIZED]\n"
+  let requests = []
+  let records = station_records(command => {
+    requests.push(command)
+    match requests.length() {
+      1 => first + flags
+      2 => second + flags
+      _ => ""
+    }
+  })
+  assert_eq(requests, ["STA-FIRST", "STA-NEXT " + first, "STA-NEXT " + second])
+  assert_eq(associated(records), Some([first, second]))
+  assert_eq(associated(station_records(_ => "")), Some([]))
+  for
+    bad in [
+      "FAIL\n",
+      first + flags,
+      second + flags + first + flags,
+      second + "\ninactive_msec=1\n",
+    ] {
+    let result = Some(
+      station_records(cmd => {
+        if cmd == "STA-FIRST" {
+          first + flags
+        } else {
+          bad
+        }
+      }),
+    ) catch {
+      _ => None
+    }
+    assert_true(result is None)
+  }
+  let lost = Some(
+    station_records(cmd => {
+      if cmd == "STA-FIRST" {
+        first + flags
+      } else {
+        fail("lost peer")
+      }
+    }),
+  ) catch {
+    _ => None
+  }
+  assert_true(lost is None)
+}

@@ -5,6 +5,9 @@ import {
   "openlepus/services/linux",
   "moonbitlang/core/async",
   "Magic486/moonnetlink/wire",
+  "Magic486/moonnetlink/genl",
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/types",
   "Magic486/moonnetlink/route",
 }
 

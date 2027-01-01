@@ -13,7 +13,6 @@ zlib
 dbus-libs
 hostapd
 iproute2-minimal
-iw
 libcap2
 libelf
 libnl3

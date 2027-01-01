@@ -44,15 +44,15 @@ async test "wired device archive excludes peer programs, radio tools and test id
   }
   for
     name in [
-      "bin/busybox", "usr/sbin/nginx", "etc/admin.conf", "etc/https-trace",
+      "bin/busybox", "usr/sbin/nginx", "etc/admin.conf", "etc/https-trace", "usr/sbin/iw",
+      "usr/bin/hostapd_cli", "sbin/wpa_cli",
     ] {
     assert_false(files.contains(name) || fixture.contains(name), msg=name)
   }
   assert_true(files.contains("network") && !fixture.contains("network"))
   for
     name in [
-      "lab", "etc/wifi-initial", "usr/sbin/iw", "usr/sbin/hostapd", "usr/bin/hostapd_cli",
-      "sbin/wpa_supplicant", "sbin/wpa_cli", ..names,
+      "lab", "etc/wifi-initial", "usr/sbin/hostapd", "sbin/wpa_supplicant", ..names,
     ] {
     assert_true(fixture.contains(name) && !files.contains(name), msg=name)
   }

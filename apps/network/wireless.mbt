@@ -19,7 +19,7 @@ async fn radio_condition(s : @model.WirelessSettings) -> @model.Condition {
   if shared_lan() && !@netlink.Policy::Station.installed() {
     return Drifted
   }
-  match ap_readiness(ap_command("status")) {
+  match ap_readiness(ap_status()) {
     Ready => Ready
     Unready => Drifted
     Absent | Disabled | Unknown => Unknown
