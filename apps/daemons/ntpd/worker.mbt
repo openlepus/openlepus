@@ -35,15 +35,59 @@ async fn collect(
 }
 
 ///|
+fn descriptor(value : Int32) -> @types.Fd = "%identity"
+
+///|
+priv enum SourceChannel {
+  Pipes
+  Supervisor(@raw_fd.RawFd)
+}
+
+///|
+async fn SourceChannel::receive(self : SourceChannel) -> Bytes {
+  match self {
+    Pipes => @stdio.stdin.read_exactly(@router.TIME_FRAME)
+    Supervisor(channel) => {
+      // A packet socket discards any unread suffix. Reserve a spare byte
+      // so an oversized packet cannot install a valid prefix.
+      let frame = FixedArray::make(@router.TIME_FRAME + 1, b'\x00')
+      guard channel.read_into_once(frame.mut_view()) == @router.TIME_FRAME else {
+        fail("invalid clock source packet")
+      }
+      Bytes::from_array(frame[:@router.TIME_FRAME].to_owned())
+    }
+  }
+}
+
+///|
+async fn SourceChannel::acknowledge(
+  self : SourceChannel,
+  installed : Bytes,
+) -> Unit {
+  match self {
+    Pipes => @stdio.stdout.write(installed)
+    Supervisor(channel) => {
+      guard channel.write_once(installed[:]) == installed.length() else {
+        fail("clock source readback unavailable")
+      }
+    }
+  }
+}
+
+///|
 /// Each revision owns its outstanding probe. Invalidate quality before
 /// yielding and join the retired probe before acknowledging the next set.
-async fn follow(fixture_slew : ((Int64) -> Unit raise)?) -> Unit {
-  let mut frame = @stdio.stdin.read_exactly(@router.TIME_FRAME)
+async fn SourceChannel::follow(
+  self : SourceChannel,
+  fixture_slew : ((Int64) -> Unit raise)?,
+  query~ : async (String, Int64) -> Sample? = probe,
+) -> Unit {
+  let mut frame = self.receive()
   for revision = 1UL; ; revision = revision + 1UL {
     let current = @router.TimeSources::decode(frame, revision)
     active_sources.val = current
     clock_state.val = @ntp.Quality::unsynchronized()
-    @stdio.stdout.write(active_sources.val.installed(@linux.process_id()))
+    self.acknowledge(active_sources.val.installed(@linux.process_id()))
     @async.with_task_group(group => {
       if !current.addresses.is_empty() {
         group.spawn_bg(no_wait=true, () => {
@@ -51,7 +95,7 @@ async fn follow(fixture_slew : ((Int64) -> Unit raise)?) -> Unit {
             guard collect(
               current,
               () => active_sources.val,
-              probe,
+              query,
               sample => {
                 clock_state.val = @ntp.Quality::unsynchronized()
                 if fixture_slew is Some(write) && adjust(sample, write) {
@@ -66,7 +110,7 @@ async fn follow(fixture_slew : ((Int64) -> Unit raise)?) -> Unit {
           }
         })
       }
-      frame = @stdio.stdin.read_exactly(@router.TIME_FRAME)
+      frame = self.receive()
       active_sources.val = { revision: 0UL, addresses: [], }
       clock_state.val = @ntp.Quality::unsynchronized()
     })
@@ -112,18 +156,17 @@ pub async fn run(
       group.spawn_bg(no_wait=true, () => serve(socket))
     }
     @runtime.publish_pid(plan.pidfile)
-    if supervisor is Some(_) {
+    if supervisor is Some(fd) {
       guard @roles.endpoint_ready(Clock) else {
         fail("NTP supervisor disconnected")
       }
 
-      // The supervised pilot admits static WAN only, with no clock sources.
-      for ;; {
-        @async.sleep(60000)
-      }
+      let channel = @raw_fd.RawFd(descriptor(fd))
+      defer channel.close()
+      SourceChannel::Supervisor(channel).follow(None)
     } else {
       @stdio.stdout.write(b"1")
-      follow(fixture_slew)
+      SourceChannel::Pipes.follow(fixture_slew)
     }
   })
 }

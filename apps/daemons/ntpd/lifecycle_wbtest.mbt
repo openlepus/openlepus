@@ -110,3 +110,77 @@ test "cold clock and unconverged slew cannot authorize time service" {
   assert_eq(correction(-100000000L), (true, false))
   assert_eq(correction(500000L), (true, true))
 }
+
+///|
+extern "C" fn duplicate_channel(fd : Int32) -> Int32 = "dup"
+
+///|
+async test "clock supervisor receives the worker PID and exact installed revision" {
+  guard @roles.Inbox::channel() is Some(peer) else {
+    fail("missing socketpair")
+  }
+  defer peer.close()
+  let source = duplicate_channel(peer.fd())
+  let target = duplicate_channel(peer.sender())
+  guard source >= 0 && target >= 0 else { fail("missing clock channel") }
+  let supervisor = @raw_fd.RawFd(descriptor(source))
+  defer supervisor.close()
+  let worker = @raw_fd.RawFd(descriptor(target))
+  defer worker.close()
+  @async.with_timeout(2000, () => {
+    @async.with_task_group(group => {
+      let started = Ref(false)
+      let retired = Ref(false)
+      group.spawn_bg(no_wait=true, () => {
+        SourceChannel::Supervisor(worker).follow(None, query=(ip, _) => {
+          assert_eq(ip, "192.0.2.1")
+          started.val = true
+          defer {
+            retired.val = true
+          }
+          @async.sleep(5000)
+          None
+        })
+      })
+      for i in 1..<=2 {
+        let sources : @router.TimeSources = {
+          revision: i.to_uint64(),
+          addresses: if i == 1 {
+            ["192.0.2.1", "192.0.2.2"]
+          } else {
+            []
+          },
+        }
+        let packet = sources.encode()
+        assert_eq(supervisor.write_once(packet[:]), packet.length())
+        let expected = sources.installed(@linux.process_id())
+        let reply = FixedArray::make(expected.length() + 1, b'\x00')
+        let n = supervisor.read_into_once(reply.mut_view())
+        assert_eq(Bytes::from_array(reply[:n].to_owned()), expected)
+        if i == 1 {
+          while !started.val {
+            @async.pause()
+          }
+        } else {
+          assert_true(retired.val)
+        }
+      }
+    })
+    let channel = SourceChannel::Supervisor(worker)
+    let frame = @router.TimeSources::{
+      revision: 3UL,
+      addresses: ["192.0.2.1"],
+    }.encode()
+    for invalid in [frame[:16].to_owned(), frame + b"\x00"] {
+      assert_eq(supervisor.write_once(invalid[:]), invalid.length())
+      let rejected = try {
+        ignore(channel.receive())
+        false
+      } catch {
+        err if @async.is_being_cancelled() => raise err
+        _ => true
+      }
+      assert_true(rejected)
+    }
+  })
+}
