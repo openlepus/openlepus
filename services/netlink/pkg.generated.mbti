@@ -25,6 +25,8 @@ pub async fn ensure_local_mac(String, Bytes) -> Unit
 
 pub async fn ipv4_table_present(String) -> Bool
 
+pub async fn lan_matches(String, String, @model.IPv4Interface) -> Bool
+
 pub async fn move_station_radio() -> Unit
 
 pub async fn mutate(@openlepus/model/netlink.Mutation, UInt32) -> @openlepus/model/netlink.MutationStatus
