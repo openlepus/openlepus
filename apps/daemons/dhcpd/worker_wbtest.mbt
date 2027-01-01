@@ -12,6 +12,9 @@ async test "a short lease renews at T1 behind 45 discoveries without waiting for
   let renew = { ..req, kind: Request, ciaddr: pool.first, xid: 99U, }
   let requests : @async.Queue[@dhcp.Request] = @async.Queue(kind=Blocking(0))
   let renewed : @async.Queue[Unit] = @async.Queue(kind=Blocking(1))
+  // No ARP result arrives before shutdown. Only cancellation can release probes.
+  let evidence : @async.Queue[@dhcp.Evidence] = @async.Queue(kind=Blocking(0))
+  let mut now = 13UL
   let mut started = 0
   let mut stopped = 0
   let mut committed = false
@@ -20,15 +23,14 @@ async test "a short lease renews at T1 behind 45 discoveries without waiting for
       group.spawn_bg(no_wait=true, () => {
         serve(
           engine,
-          clock=() => 14UL,
+          clock=() => now,
           receive=() => Datagram(Some(requests.get())),
           probe=_ => {
             started += 1
             defer {
               stopped += 1
             }
-            @async.sleep(60000)
-            fail("renewal waited on ARP")
+            evidence.get()
           },
           checkpoint=(_, next, _) => {
             @async.pause()
@@ -53,6 +55,9 @@ async test "a short lease renews at T1 behind 45 discoveries without waiting for
           chaddr: Bytes::from_array([2, 0, 0, 0, 0, i.to_byte()]),
         })
       }
+      // Cross T1 with probes outstanding. Reusing the earlier clock reading
+      // would persist expiry at 21 instead of 22.
+      now = 14UL
       requests.put(renew)
       renewed.get()
       assert_eq(started, @dhcp.MAX_CHECKS)
