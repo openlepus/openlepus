@@ -104,6 +104,15 @@ async fn rescue_peer(port : String) -> Unit {
     _ => fail("unknown Rescue media")
   }
   for i, title in headings {
+    let mut phase = "navigation"
+    errdefer {
+      let counts = streams
+        .map(stream => stream.events.length().to_string())
+        .join(",")
+      println(
+        "Rescue peer mode=\{mode} media=\{media} page=\{i} phase=\{phase} documents=\{docs.length()} stream_events=\{counts} errors=\{errors.length()}",
+      )
+    }
     let url = origin + (if i == 0 { "/" } else { "/en" })
     if i == 0 {
       assert_eq(page.goto(origin).unwrap().status(), 200)
@@ -112,6 +121,7 @@ async fn rescue_peer(port : String) -> Unit {
       page.locator("#language").click()
       page.wait_for_url(url)
     }
+    phase = "initial event"
     page.locator("#activity[data-state=idle]").wait_for(state=Attached)
     assert_eq(page.url(), url)
     assert_eq(
@@ -132,6 +142,7 @@ async fn rescue_peer(port : String) -> Unit {
     assert_true(at >= stream.start && at - stream.start < 3.0)
     assert_eq(data, media + " idle")
     if scan {
+      phase = "media scan"
       let mut status = 0
       let response = page.on_response(r => {
         if r.url() == origin + "/check" {
@@ -154,6 +165,7 @@ async fn rescue_peer(port : String) -> Unit {
       assert_eq(stream.events.last().unwrap().1, "blank idle")
     } else {
       for j in 0..<5 {
+        phase = "reload \{j}"
         let renew = j == 2 &&
           mode != "static" &&
           i == (if media == "missing" { 0 } else { 1 })
@@ -170,6 +182,7 @@ async fn rescue_peer(port : String) -> Unit {
         @async.sleep(400)
       }
     }
+    phase = "heartbeat"
     let n = stream.events.length()
     let previous = stream.events[n - 1]
     @async.with_timeout(10000, () => {
