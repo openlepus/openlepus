@@ -1,8 +1,5 @@
-file /usr/sbin/iw ${LAB_ROOT}/lab/usr/sbin/iw 0755 0 0
 file /usr/sbin/hostapd ${LAB_ROOT}/lab/usr/sbin/hostapd 0755 0 0
-file /usr/bin/hostapd_cli ${LAB_ROOT}/lab/usr/bin/hostapd_cli 0755 0 0
 file /sbin/wpa_supplicant ${LAB_ROOT}/lab/sbin/wpa_supplicant 0755 0 0
-file /sbin/wpa_cli ${LAB_ROOT}/lab/sbin/wpa_cli 0755 0 0
 file /usr/lib/libdbus-1.so.3 ${LAB_ROOT}/lab/usr/lib/libdbus-1.so.3 0755 0 0
 file /usr/lib/libcrypto.so.3 ${LAB_ROOT}/lab/usr/lib/libcrypto.so.3 0755 0 0
 file /usr/lib/libssl.so.3 ${LAB_ROOT}/lab/usr/lib/libssl.so.3 0755 0 0

@@ -30,6 +30,7 @@ import {
   "moonbitlang/core/async/http",
   "moonbitlang/core/async/os_error",
   "moonbitlang/core/async/process",
+  "moonbitlang/core/async/raw_fd",
   "moonbitlang/core/async/socket",
   "moonbitlang/core/env",
   "moonbitlang/core/json",
@@ -40,3 +41,7 @@ import {
 } for "wbtest"
 
 supported_targets = "native"
+
+options(
+  "native-stub": [ "radio_control.c" ],
+)
