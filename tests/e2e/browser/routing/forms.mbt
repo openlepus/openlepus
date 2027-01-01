@@ -154,8 +154,11 @@ async fn Lab::forms(self : Lab, page : @pw.Page, en : @pw.Page) -> Unit {
 ///|
 async fn mobile(page : @pw.Page) -> Unit {
   page.locator("#leases", has_text="openlepus-client").wait_for()
-  page.locator("#dns-wired-local").wait_for()
-  page.locator("#dns-wireless-local").wait_for()
+  // Only the native DNS worker publishes counters for each subnet.
+  if dual() {
+    page.locator("#dns-wired-local").wait_for()
+    page.locator("#dns-wireless-local").wait_for()
+  }
   page.locator("#wifi-clients", has_text="已关联").wait_for()
   @async.with_timeout(30000, () => {
     while @string.parse_int(
