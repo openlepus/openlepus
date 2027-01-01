@@ -228,6 +228,9 @@ async fn rescue_page(
         })
       }
     })
+    errdefer println(
+      "Rescue relay mode=\{mode} media=\{media} issued=\{peer.issued} active=\{peer.active.length()} renewal=\{peer.renewal}",
+    )
     @lab.build_probe()
     @lab.run_browser(
       group,

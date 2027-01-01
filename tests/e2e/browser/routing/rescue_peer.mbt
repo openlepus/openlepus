@@ -69,17 +69,28 @@ async fn rescue_peer(port : String) -> Unit {
   if proxy is None {
     args.push("--no-proxy-server")
   }
+  let streams : Array[NetworkRead] = []
+  let docs : Array[NetworkRead] = []
+  let errors : Array[String] = []
+  let mut index = 0
+  let mut phase = "launch"
+  errdefer {
+    let counts = streams
+      .map(stream => stream.events.length().to_string())
+      .join(",")
+    println(
+      "Rescue peer mode=\{mode} media=\{media} page=\{index} phase=\{phase} documents=\{docs.length()} stream_events=\{counts} errors=\{errors.length()}",
+    )
+  }
   let browser = @pw.driver()
     .chromium()
     .launch(channel="chrome", args=FixedArray::from_array(args), proxy?)
   defer @async.protect_from_cancel(() => browser.close())
+  phase = "page setup"
   let page = rescue_page(browser)
   page.set_default_timeout(10000)
   let session = page.context().new_cdp_session(Page(page))
   ignore(session.send("Network.enable"))
-  let streams = []
-  let docs = []
-  let errors = []
   let trace = session.on_event(e => record_rescue(origin, docs, streams, e))
   defer trace.dispose()
   let listener = page.on_page_error(e => errors.push(e))
@@ -104,15 +115,8 @@ async fn rescue_peer(port : String) -> Unit {
     _ => fail("unknown Rescue media")
   }
   for i, title in headings {
-    let mut phase = "navigation"
-    errdefer {
-      let counts = streams
-        .map(stream => stream.events.length().to_string())
-        .join(",")
-      println(
-        "Rescue peer mode=\{mode} media=\{media} page=\{i} phase=\{phase} documents=\{docs.length()} stream_events=\{counts} errors=\{errors.length()}",
-      )
-    }
+    index = i
+    phase = "navigation"
     let url = origin + (if i == 0 { "/" } else { "/en" })
     if i == 0 {
       assert_eq(page.goto(origin).unwrap().status(), 200)
@@ -196,5 +200,7 @@ async fn rescue_peer(port : String) -> Unit {
     assert_eq(next.1, previous.1)
     assert_true(gap >= 4.0 && gap < 10.0)
   }
+  phase = "page errors"
   assert_eq(errors, [])
+  phase = "cleanup"
 }
