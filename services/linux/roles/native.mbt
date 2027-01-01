@@ -46,7 +46,7 @@ pub(all) enum NativeMessage {
   SnapshotDns(Int64)
   StalledDns(Int64, Int32)
   DisableDns(Int64)
-  Resolved(Int64, Int32, String)
+  Resolved(Int64, Int32, ResolverSnapshot)
   Disable(Int64)
   Observed(Int64, Int32)
   Idle
@@ -126,11 +126,21 @@ pub fn NativeMessage::send(self : NativeMessage, fd : Int32) -> Bool {
       g > 0L && pid > 1 && send_frame(fd, [8L, g, pid.to_int64()])
     SnapshotDns(g) => g > 0L && send_frame(fd, [7L, g])
     DisableDns(g) => g > 0L && send_frame(fd, [5L, g])
-    Resolved(g, pid, ip) => {
-      guard g > 0L && pid > 1 && ip_word(ip) is Some(upstream) else {
-        return false
+    Resolved(g, pid, snapshot) => {
+      guard g > 0L && pid > 1 else { return false }
+      let frame = snapshot.frame() catch { _ => return false }
+      // Keep the same two network-order slots as the pipe transport.
+      let mut addresses = 0L
+      for byte in frame[8:] {
+        addresses = (addresses << 8) | byte.to_int64()
       }
-      send_frame(fd, [6L, g, pid.to_int64(), upstream])
+      send_frame(fd, [
+        6L,
+        g,
+        pid.to_int64(),
+        snapshot.generation.reinterpret_as_int64(),
+        addresses,
+      ])
     }
     Disable(g) => g > 0L && send_frame(fd, [1L, g])
     Observed(g, pid) =>
@@ -212,9 +222,15 @@ pub fn NativeMessage::receive(fd : Int32) -> NativeMessage {
       StalledDns(g, words[2].to_int())
     (7L, 16L) => SnapshotDns(g)
     (5L, 16L) => DisableDns(g)
-    (6L, 32L) if words[2] is (2L..<=2147483647L) &&
-      words[3] is (0L..<=4294967295L) =>
-      Resolved(g, words[2].to_int(), dotted(words[3]))
+    (6L, 40L) if words[2] is (2L..<=2147483647L) => {
+      let generation = words[3].reinterpret_as_uint64()
+      let frame = generation.to_be_bytes() +
+        words[4].reinterpret_as_uint64().to_be_bytes()
+      let pair = Resolvers::decode(frame, generation) catch {
+        _ => return Closed
+      }
+      Resolved(g, words[2].to_int(), { generation, pair, })
+    }
     (1L, 16L) => Disable(g)
     (2L, 24L) if words[2] is (0L | 2L..<=2147483647L) =>
       Observed(g, words[2].to_int())

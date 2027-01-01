@@ -325,7 +325,11 @@ async fn Listeners::select_dns(
       Observed(n, _) if n <= self.dhcp_generation => continue
       Resolved(n, _, _) | DisableDns(n) if n < g => continue
       DisableDns(n) if n == g && expected is None => return
-      Resolved(n, pid, ip) if n == g && expected == Some(ip) => {
+      Resolved(n, pid, actual) if n == g => {
+        guard expected is Some(ip) &&
+          actual == @roles.ResolverSnapshot::fixed(ip) else {
+          fail("unexpected installed resolver state")
+        }
         guard Daemon::Dnsd(Lan).pid() == Some(pid) else {
           fail("unexpected DNS worker")
         }

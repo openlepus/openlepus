@@ -16,6 +16,8 @@ pub const HTTPD : String = "httpd"
 
 pub const NTPD : String = "ntpd"
 
+pub const RESOLVER_FRAME : Int32 = 16
+
 pub fn dns_pidfile(@service.Subnet) -> String
 
 pub fn endpoint_ready(Endpoint) -> Bool
@@ -179,7 +181,7 @@ pub(all) enum NativeMessage {
   SnapshotDns(Int64)
   StalledDns(Int64, Int32)
   DisableDns(Int64)
-  Resolved(Int64, Int32, String)
+  Resolved(Int64, Int32, ResolverSnapshot)
   Disable(Int64)
   Observed(Int64, Int32)
   Idle
@@ -187,6 +189,22 @@ pub(all) enum NativeMessage {
 }
 pub fn NativeMessage::receive(Int32) -> Self
 pub fn NativeMessage::send(Self, Int32) -> Bool
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ResolverSnapshot {
+  generation : UInt64
+  pair : Resolvers
+}
+pub fn ResolverSnapshot::fixed(String) -> Self
+pub fn ResolverSnapshot::frame(Self) -> Bytes raise
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Resolvers {
+  primary : String?
+  alternate : String?
+}
+pub fn Resolvers::decode(Bytes, UInt64) -> Self raise
+pub fn Resolvers::encode(Self, UInt64) -> Bytes raise
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Role {

@@ -73,7 +73,7 @@ fn Config::lease(
 
 ///|
 /// Read back the forwarding core, including its own cache generation.
-fn installed(server : @server.Server) -> Bytes raise {
+fn installed(server : @server.Server) -> @roles.ResolverSnapshot raise {
   fn host(peer : String?) -> String? raise {
     guard peer is Some(peer) else { return None }
     guard peer.split_once(":") is Some((ip, "53")) else {
@@ -86,7 +86,7 @@ fn installed(server : @server.Server) -> Bytes raise {
     primary: host(primary),
     alternate: host(alternate),
   }
-  pair.encode(server.stats().generation)
+  { pair, generation: server.stats().generation, }
 }
 
 ///|
@@ -151,7 +151,7 @@ pub async fn run(args : Array[String]) -> Unit {
         }
         @stdio.stdout.write(
           if plan.binding.resolver == FromLease {
-            installed(server)
+            installed(server).frame()
           } else {
             b"1"
           },
@@ -163,7 +163,7 @@ pub async fn run(args : Array[String]) -> Unit {
             server.stats().generation + 1UL,
           )
           server.replace(primary, alternate?=next)
-          @stdio.stdout.write(installed(server))
+          @stdio.stdout.write(installed(server).frame())
         }
       })
     },
@@ -188,10 +188,11 @@ async fn readback(fd : Int32, server : Server) -> Unit {
         fail("invalid DNS inspection")
       }
     }
-    let actual = @router.Resolvers::decode(installed(server), 1UL)
-    guard actual.primary is Some(ip) &&
-      actual.alternate is None &&
-      @roles.NativeMessage::Resolved(sequence, @linux.process_id(), ip).send(fd) else {
+    guard @roles.NativeMessage::Resolved(
+      sequence,
+      @linux.process_id(),
+      installed(server),
+    ).send(fd) else {
       fail("DNS readback unavailable")
     }
   }

@@ -195,7 +195,10 @@ fn NativeSlot::verified(
       role == received && actual == pid
     (Some(Apply(_, _)), Observed(1L, actual)) => pid == actual
     (Some(Serve(_, { resolver: Static(ip), .. })), Resolved(seq, worker, actual)
-    ) => seq == self.sequence && worker == pid && ip == actual
+    ) =>
+      seq == self.sequence &&
+      worker == pid &&
+      actual == @profile.ResolverSnapshot::fixed(ip)
     _ => false
   }
 }
@@ -246,7 +249,8 @@ fn NativeSession::poll(self : NativeSession, now : Int64) -> @init.Watch {
         (slot.binding is Some(_) && slot.recovered && slot.worker.running())
       ) {
       let reply : @profile.NativeMessage = match slot.binding {
-        Some(Serve(_, { resolver: Static(ip), .. })) => Resolved(g, pid, ip)
+        Some(Serve(_, { resolver: Static(ip), .. })) =>
+          Resolved(g, pid, @profile.ResolverSnapshot::fixed(ip))
         Some(Endpoint(_, role, _)) => Endpoint(g, role, Ready(pid))
         None if physical_equal(slot, self.https) => Endpoint(g, Https, Ready(0))
         None if physical_equal(slot, self.clock) => Endpoint(g, Clock, Ready(0))

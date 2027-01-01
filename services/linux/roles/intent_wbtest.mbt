@@ -152,11 +152,14 @@ test "a native DHCP session carries complete bindings and correlated observation
       [3L, 1L, 1L],
       [4L, 1L, 1L],
       [4L, 1L, 1L, 4294967296L],
-      [6L, 1L, 1L, 1L],
+      [6L, 1L, 1L, 1L, 0L],
       [7L, 0L],
       [8L, 1L, 1L],
       [2L, 1L, 1L],
       [1L, 0L],
+      [6L, 1L, 72L, 1L],
+      [6L, 1L, 72L, 0L, 0L],
+      [6L, 1L, 72L, 1L, 0xc0000201L],
       [3L, 1L, 1L, 1L, 0L, 0L, 0L, 0L],
       Array::make(73, 3L),
     ] {
@@ -198,7 +201,18 @@ test "only the fixed wired static DNS binding can enter the native pilot" {
     message in [
       NativeMessage::Serve(1L, plan),
       SnapshotDns(2L),
-      Resolved(2L, 72, "192.0.2.1"),
+      Resolved(2L, 72, ResolverSnapshot::fixed("192.0.2.1")),
+      Resolved(3L, 72, {
+        generation: 5UL,
+        pair: {
+          primary: Some("203.0.113.53"),
+          alternate: Some("203.0.113.55"),
+        },
+      }),
+      Resolved(4L, 72, {
+        generation: 6UL,
+        pair: { primary: None, alternate: None, },
+      }),
       StalledDns(2L, 72),
       DisableDns(3L),
     ] {
