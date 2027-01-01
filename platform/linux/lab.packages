@@ -4,6 +4,7 @@ zlib
 dbus-libs
 hostapd
 iproute2-minimal
+libmnl
 libcap2
 libelf
 libnl3

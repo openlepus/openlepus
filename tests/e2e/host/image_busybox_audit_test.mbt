@@ -15,7 +15,6 @@ fn commands(
       entry(name, mode, payload, ino, links=count),
       entry("init", 0o100755, "init", boot, links=2),
       entry("sbin/init", 0o100755, "", boot, links=2),
-      entry("sbin/nft", 0o100755, "nft", 3),
       ..extra,
     ],
   )
@@ -31,7 +30,7 @@ fn commands(
 ///|
 fn system_files(
   expected : @shared.SystemFiles,
-  program~ : String = "nft",
+  program~ : String = "openssl",
   mode~ : Int32 = 0o100755,
   links~ : Int32 = 1,
   link~ : String = "ld-musl-aarch64.so.1\u0000",
@@ -39,7 +38,7 @@ fn system_files(
   extra~ : Array[Bytes] = [],
 ) -> Unit raise {
   let files = [
-    entry("sbin/nft", mode, program, 1, links~),
+    entry("usr/bin/openssl", mode, program, 1, links~),
     entry("lib/libc.musl-aarch64.so.1", 0o120777, link, 2),
   ]
   if notice is Some(body) {
@@ -381,7 +380,7 @@ test "device dependencies retain their payload, mode, links and license" {
   let loader = "ld-musl-aarch64.so.1\u0000"
   let license = "usr/share/licenses/moonnetlink/LICENSE"
   let expected = @shared.new_system()
-  @shared.expect_file(expected, "/sbin/nft", 0o100755, b"nft")
+  @shared.expect_file(expected, "/usr/bin/openssl", 0o100755, b"openssl")
   @shared.expect_file(
     expected,
     "/lib/libc.musl-aarch64.so.1",
@@ -391,8 +390,8 @@ test "device dependencies retain their payload, mode, links and license" {
   @shared.expect_file(expected, "/" + license, 0o100644, b"notice")
   system_files(expected)
   rejects(() => system_files(expected, program="fixture"), "wrong payload")
-  rejects(() => system_files(expected, mode=0o120777), "sbin/nft")
-  rejects(() => system_files(expected, links=2), "sbin/nft")
+  rejects(() => system_files(expected, mode=0o120777), "usr/bin/openssl")
+  rejects(() => system_files(expected, links=2), "usr/bin/openssl")
   rejects(() => system_files(expected, link="other"), "wrong payload")
   let missing = () => system_files(expected, notice=None)
   rejects(missing, "missing")
@@ -427,13 +426,7 @@ test "size accounting counts linked bytes once and rejects a repeated payload" {
       ),
     )
   }
-  assert_eq(sizes(""), {
-    "files": 2,
-    "inodes": 1,
-    "payload": 4,
-    "web": 0,
-    "nft": 0,
-  })
+  assert_eq(sizes(""), { "files": 2, "inodes": 1, "payload": 4, "web": 0 })
   rejects(() => sizes("init"), "duplicate hard link payload")
 }
 

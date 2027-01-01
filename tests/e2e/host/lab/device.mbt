@@ -1,13 +1,13 @@
 ///|
 pub fn hardware_layout(data : Bytes) -> Array[String] raise {
   let list = @shared.open_archive(data).paths()
-  for name in ["init", "etc/lepus-layout", "sbin/lepus", "sbin", "sbin/nft"] {
+  for name in ["init", "etc/lepus-layout", "sbin/lepus", "sbin"] {
     assert_true(list.contains(name))
   }
-  assert_true(list.search("sbin").unwrap() < list.search("sbin/nft").unwrap())
+  assert_true(list.search("sbin").unwrap() < list.search("sbin/lepus").unwrap())
   for
     name in [
-      "usr/sbin/nft", "router", "network", "lab", "observer", "usr/sbin/dnsmasq",
+      "sbin/nft", "usr/sbin/nft", "router", "network", "lab", "observer", "usr/sbin/dnsmasq",
     ] {
     assert_false(list.contains(name))
   }
