@@ -35,6 +35,14 @@ async fn restart_services(lab : Lab) -> Unit {
       leases
       .iter()
       .any(row => {
+        row["mac"].to_string() == "52:54:00:00:13:0b" &&
+        row["address"].to_string() == option("PHONE")
+      }),
+    )
+    assert_true(
+      leases
+      .iter()
+      .any(row => {
         row["mac"].to_string() == "52:54:00:00:13:0a" &&
         row["address"].to_string() == option("ADDRESS")
       }),
@@ -51,8 +59,10 @@ async fn restart_services(lab : Lab) -> Unit {
   act("release")
   open_panel()
   for key in ["dns", "dhcp"] {
+    let snapshot = review(page, "restart")
     restart(key)
     act(key)
+    reject("restart", intent(snapshot, "lan-" + key + "d"))
   }
   act("cli-dns")
   let before = review(page, "restart")

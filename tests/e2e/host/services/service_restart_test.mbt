@@ -115,6 +115,7 @@ async fn restart_session(group : @async.TaskGroup, dir : String) -> Unit {
     cli: [],
     locks: [],
   }
+  let wan = @lab.free_port()
   let router = @lab.console(
     group,
     [
@@ -123,7 +124,7 @@ async fn restart_session(group : @async.TaskGroup, dir : String) -> Unit {
       ),
       "-smp",
       @env.get_env_var("OPENLEPUS_ROUTER_CPUS").unwrap_or("1"),
-      ..nic("wan", @lab.free_port(), "11:01"),
+      ..nic("wan", wan, "11:01"),
       ..nic("switch", switch_port, "12:01", listen=false),
       "-drive",
       "file=" + dir + "/state.img,format=raw,if=none,id=state",
@@ -135,46 +136,111 @@ async fn restart_session(group : @async.TaskGroup, dir : String) -> Unit {
   defer @async.protect_from_cancel(() => router.machine.stop())
   ignore(router.until("^routing ready wan=eth1 lan=eth0$"))
   wait_for(() => !state.workers.is_empty())
-  @network.relay(group, switch_listener, [@network.client(10)], (
-    client,
-    _,
-    port,
-  ) => {
-    let link = @network.Link::new(
-      client,
-      b"\x52\x54\x00\x00\x12\x01",
-      ethernet_id=true,
-    )
-    let ip = link.bind(10, "Desk")
-    link.lookup(10, ip, "desk", Some(ip))
-    let ca = @lab.artifact("device/server.crt")
-    let pin = @lab.check_https(dir, port, ca, true)
-    @lab.build_probe()
-    @lab.run_browser(
-      group,
-      [
-        "run", "routing", "--target", "js", "--deny-warn", "--", "restart", port,
-        "155000",
-      ],
-      {
-        "OPENLEPUS_PIN": pin,
-        "OPENLEPUS_ADDRESS": "10.42.0." + ip[3].to_string(),
-      },
-      (path, cmd) => {
-        guard path == "/routing" else { fail("unexpected restart route") }
-        if cmd == "https" {
-          return @lab.check_https(dir, port, ca, false, card=true)
-        }
-        state.check(router, link, ip, cmd)
-        ""
-      },
-    )
-  })
+  let peer = @lab.qemu(
+    @lab.artifact("lab.sqfs"),
+    "OPENLEPUS_STATION=verify OPENLEPUS_ROLE=upstream OPENLEPUS_FORWARDING=1",
+  )
+  peer.append(nic("wan", wan, "11:02", listen=false))
+  let upstream = @lab.console(group, peer)
+  defer @async.protect_from_cancel(() => upstream.machine.stop())
+  ignore(upstream.until("^forwarding upstream ready$"))
+  @network.relay(
+    group,
+    switch_listener,
+    [@network.client(10), @network.client(11)],
+    (client, _, port) => {
+      let link = @network.Link::new(
+        client,
+        b"\x52\x54\x00\x00\x12\x01",
+        ethernet_id=true,
+      )
+      let ip = link.bind(10, "Desk")
+      let phone = link.bind(11, "Phone")
+      assert_not_eq(ip, phone)
+      link.lookup(10, ip, "phone", Some(phone))
+      link.lookup(11, phone, "desk", Some(ip))
+      let ca = @lab.artifact("device/server.crt")
+      let pin = @lab.check_https(dir, port, ca, true)
+      @lab.build_probe()
+      // A single reader owns both clients. Keep NAT active across Web
+      // operations and take the stream for explicit recovery checks.
+      let reader = @async.Mutex()
+      let mut sent = 0UL
+      let mut replies = 0UL
+      let mut worst = 0L
+      async fn forward() {
+        let start = @async.now()
+        sent += 1UL
+        link.forward(11, phone, sent)
+        replies += 1UL
+        worst = worst.max(@async.now() - start)
+      }
+      defer println(
+        "restart NAT sent=\{sent} replies=\{replies} max_ms=\{worst}",
+      )
+      forward()
+      @async.with_task_group(probes => {
+        probes.spawn_bg(no_wait=true, () => {
+          for ;; {
+            @async.sleep(250)
+            reader.acquire()
+            defer reader.release()
+            forward()
+          }
+        })
+        @lab.run_browser(
+          group,
+          [
+            "run", "routing", "--target", "js", "--deny-warn", "--", "restart", port,
+            "155000",
+          ],
+          {
+            "OPENLEPUS_PIN": pin,
+            "OPENLEPUS_PHONE": "10.42.0." + phone[3].to_string(),
+            "OPENLEPUS_ADDRESS": "10.42.0." + ip[3].to_string(),
+          },
+          (path, cmd) => {
+            guard path == "/routing" else { fail("unexpected restart route") }
+            if cmd == "https" {
+              return @lab.check_https(dir, port, ca, false, card=true)
+            }
+            state.check(router, cmd)
+            reader.acquire()
+            defer reader.release()
+            forward()
+            if cmd is ("dhcp" | "restored" | "web-network" | "cli-network") {
+              assert_eq(link.request(10, "Desk", 3, Some(ip), unicast=true), ip)
+            }
+            if cmd
+              is ("dns"
+              | "cli-dns"
+              | "manager"
+              | "cli-manager"
+              | "restored"
+              | "web-network"
+              | "cli-network") {
+              assert_eq(
+                link.request(11, "Phone", 3, Some(phone), unicast=true),
+                phone,
+              )
+            }
+            link.lookup(10, ip, "phone", Some(phone))
+            link.lookup(11, phone, "desk", Some(ip))
+            ""
+          },
+        )
+        reader.acquire()
+        defer reader.release()
+        forward()
+        assert_eq(sent, replies)
+      })
+    },
+  )
 }
 
 ///|
 async test "requested LAN restarts preserve independent DNS and DHCP clients" {
-  let release = @lab.reserve(Pair)
+  let release = @lab.reserve(Routing)
   defer release()
   let dir = @fs.tmpdir(prefix="restart-lan-")
   defer @async.protect_from_cancel(() => @fs.remove(dir, recursive=true))
@@ -187,8 +253,6 @@ async test "requested LAN restarts preserve independent DNS and DHCP clients" {
 async fn Census::check(
   self : Census,
   router : @lab.Console,
-  link : @network.Link,
-  ip : Bytes,
   cmd : String,
 ) -> Unit {
   async fn cli(key : String, expected : Array[String]) -> Unit {
@@ -219,7 +283,6 @@ async fn Census::check(
     "dhcp" => {
       wait_for(() => self.workers.last().unwrap().1 != first.1)
       assert_eq(self.workers.last().unwrap().0, self.workers[1].0)
-      ignore(link.request(10, "", 3, Some(ip), unicast=true))
     }
     "cli-dns" => {
       let old = self.workers.last().unwrap()
@@ -264,7 +327,6 @@ async fn Census::check(
       assert_eq(self.workers.length(), 6)
       assert_eq(self.workers[5].0, self.workers[3].0)
       assert_eq(self.aux.length(), 5)
-      assert_eq(link.request(10, "Desk", 3, Some(ip), unicast=true), ip)
       assert_eq(self.owners.length(), 1)
     }
     "web-network" | "cli-network" => {
@@ -275,7 +337,6 @@ async fn Census::check(
       assert_eq(self.owners.length(), count)
       assert_true(self.exits.contains(self.owners[count - 2]))
       assert_eq(self.starts.length(), 4)
-      ignore(link.request(10, "", 3, Some(ip), unicast=true))
     }
     "web-ntp" | "web-https" | "cli-ntp" | "cli-https" => {
       let count = ["web-ntp", "web-https", "cli-ntp", "cli-https"]
@@ -298,5 +359,4 @@ async fn Census::check(
     }
     _ => fail("unknown restart step")
   }
-  link.lookup(10, ip, "desk", Some(ip))
 }

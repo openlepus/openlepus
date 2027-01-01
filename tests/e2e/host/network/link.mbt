@@ -510,3 +510,18 @@ fn timer(data : Bytes) -> Int32 raise {
   }
   @lab.u16(data, 2)
 }
+
+///|
+/// The isolated upstream echoes only eight-byte sequences translated to
+/// the router's static WAN address. Require the exact reply.
+pub async fn Link::forward(
+  self : Link,
+  n : Int32,
+  address : Bytes,
+  sequence : UInt64,
+) -> Unit {
+  let target = b"\xc0\x00\x02\x01"
+  let body = sequence.to_be_bytes()
+  udp(self.socket, client(n), self.gateway, address, target, 49156, 9000, body)
+  assert_eq(self.receive(n, address, 9000, src=target), body)
+}
