@@ -491,3 +491,87 @@ fn DnsOwner::child(self : DnsOwner) -> @process.Process {
   guard self is Child(child) else { abort("expected child") }
   child
 }
+
+///|
+async test "leased DNS accepts only verified installations and reconciles an ambiguous update" {
+  guard @roles.Inbox::channel() is Some(peer) else { fail("socketpair failed") }
+  defer peer.close()
+  let services = Listeners::new(Lan, option=Some("native"))
+  services.dns.start()
+  let plan : @roles.DnsPlan = {
+    subnet: Lan,
+    interface: "eth0",
+    address: "10.42.0.1",
+    lab: false,
+    resolver: FromLease,
+    wan: Some("eth1"),
+  }
+  let empty : @roles.ResolverSnapshot = {
+    generation: 3UL,
+    pair: { primary: None, alternate: None, },
+  }
+  let next : @roles.ResolverSnapshot = {
+    generation: 4UL,
+    pair: { primary: Some("192.0.2.1"), alternate: Some("192.0.2.2"), },
+  }
+  let fd = peer.sender()
+  let pid = 72
+  @async.with_timeout(1500, () => {
+    assert_true(@roles.NativeMessage::Resolved(1L, pid, empty).send(peer.fd()))
+    services.select_dns(fd, Start(plan), identify=() => Some(pid))
+    assert_eq(@roles.NativeMessage::receive(peer.fd()), Serve(1L, plan))
+    let first = services.channel.unwrap()
+    assert_eq(first.generation, 3UL)
+    services.desired = next.pair
+    assert_true(@roles.NativeMessage::Resolved(2L, pid, next).send(peer.fd()))
+    services.select_dns(fd, Update(first), identify=() => Some(pid))
+    assert_eq(
+      @roles.NativeMessage::receive(peer.fd()),
+      InstallDns(2L, 1L, pid, next),
+    )
+    let second = services.channel.unwrap()
+    assert_eq(second.installed, Some(next.pair))
+    services.desired = empty.pair
+    let removed = { ..empty, generation: 5UL, }
+    assert_true(@roles.NativeMessage::Resolved(3L, pid, next).send(peer.fd()))
+    let failed = try {
+      services.select_dns(fd, Update(second), identify=() => Some(pid))
+      false
+    } catch {
+      _ => true
+    }
+    assert_true(failed)
+    assert_eq(
+      @roles.NativeMessage::receive(peer.fd()),
+      InstallDns(3L, 2L, pid, removed),
+    )
+    assert_eq(second.installed, None)
+    assert_true(services.needs_readback(second, pid))
+    // A stale reply is already queued. The replacement starts at one.
+    services.desired = next.pair
+    let replacement = { ..next, generation: 2UL, }
+    for
+      reply in [
+        @roles.NativeMessage::Resolved(3L, pid, removed),
+        Resolved(4L, pid + 1, { ..empty, generation: 1UL, }),
+        Resolved(5L, pid + 1, replacement),
+      ] {
+      assert_true(reply.send(peer.fd()))
+    }
+    services.select_dns(fd, Refresh(second), identify=() => Some(pid + 1))
+    assert_eq(@roles.NativeMessage::receive(peer.fd()), SnapshotDns(4L))
+    assert_eq(
+      @roles.NativeMessage::receive(peer.fd()),
+      InstallDns(5L, 4L, pid + 1, replacement),
+    )
+    let restored = services.channel.unwrap()
+    assert_eq(restored.generation, 2UL)
+    assert_eq(restored.installed, Some(next.pair))
+    assert_eq(restored.owner.pid(), pid + 1)
+    assert_false(services.needs_readback(restored, pid + 1))
+    services.select_dns(fd, Update(second), identify=() => {
+      fail("obsolete worker")
+    })
+    assert_eq(@roles.NativeMessage::receive(peer.fd()), Idle)
+  })
+}

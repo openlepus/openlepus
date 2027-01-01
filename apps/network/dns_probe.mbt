@@ -145,6 +145,17 @@ fn Listeners::accepts_dns_probe(
 }
 
 ///|
+fn Listeners::needs_readback(
+  self : Listeners,
+  channel : DnsChannel,
+  pid : Int32,
+) -> Bool {
+  guard channel.owner is Supervised(owner, source, _) else { return false }
+  owner != pid ||
+  (source == FromLease && channel.installed != Some(self.desired))
+}
+
+///|
 async fn Listeners::dns_status(
   self : Listeners,
   address : String,
@@ -153,11 +164,10 @@ async fn Listeners::dns_status(
   let before = daemon.pid()
   if !self.writing &&
     self.channel is Some(old) &&
-    old.owner is Supervised(pid, _, _) &&
     before is Some(actual) &&
-    actual != pid &&
+    self.needs_readback(old, actual) &&
     @roles.supervised_lan() is Some(fd) {
-    @async.with_timeout(250, () => self.select_dns(fd, None, refresh=Some(old)))
+    @async.with_timeout(250, () => self.select_dns(fd, Refresh(old)))
   }
   let active = self.channel
   let (watch, generation) = match active {
@@ -221,6 +231,16 @@ async fn Listeners::dns_status(
         }
       }
     }
+  }
+  if active is Some(channel) &&
+    before is Some(pid) &&
+    channel.owner is Supervised(_, FromLease, _) &&
+    (
+      self.writing ||
+      !self.current(channel) ||
+      self.needs_readback(channel, pid)
+    ) {
+    return (Unknown, Ready)
   }
   let dns : @model.Condition = match (before, result) {
     (Some(_), Some(Ready)) => Ready

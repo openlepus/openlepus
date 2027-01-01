@@ -1,7 +1,7 @@
 ///|
 priv enum DnsOwner {
   Child(@process.Process)
-  Supervised(Int32, String, Int64)
+  Supervised(Int32, @service.Resolver, Int64)
 }
 
 ///|
@@ -24,7 +24,7 @@ fn DnsOwner::matches(self : DnsOwner, observed : Int32?) -> Bool raise {
 }
 
 ///|
-/// A direct child has private pipes. A supervised static worker has a
+/// A direct child has private pipes. A supervised worker has a
 /// PID and a token from the last acknowledged supervisor exchange.
 priv struct DnsChannel {
   owner : DnsOwner
@@ -73,7 +73,7 @@ async fn Listeners::retire(self : Listeners, role : @service.Role) -> Unit {
     self.subnet == Lan &&
     @roles.supervised_lan() is Some(fd) {
     self.channel = None
-    self.select_dns(fd, None)
+    self.select_dns(fd, Stop)
   } else if role == Dns && self.channel is Some(channel) {
     self.channel = None
     channel.stop()
@@ -100,7 +100,11 @@ async fn Listeners::start_provider(
   if daemon is Dnsd(Lan) &&
     binding is NativeDns(dns) &&
     @roles.supervised_lan() is Some(fd) {
-    return self.select_dns(fd, Some(dns))
+    // Keep the pilot static until WAN takeover and time sources are admitted together.
+    guard dns.resolver is Static(_) else {
+      fail("unsupported supervised DNS binding")
+    }
+    return self.select_dns(fd, Start(dns))
   }
   let args = binding.arguments(daemon)
   let extra_env = binding.environment()
@@ -177,6 +181,17 @@ async fn Listeners::reload_channel(
   self.writing = true
   defer {
     self.writing = false
+  }
+  if channel.owner is Supervised(_, FromLease, _) {
+    guard @roles.supervised_lan() is Some(fd) else { return }
+    self.invalidate_dns()
+    @async.with_timeout(750, () => {
+      self.select_dns(fd, Update(channel), identify~)
+    }) catch {
+      err if @async.is_being_cancelled() => raise err
+      _ => ()
+    }
+    return
   }
   // Cancellation can interrupt the read after the worker received a full
   // command. Never treat its delayed reply as the next acknowledgement.
@@ -296,27 +311,23 @@ async fn Listeners::select_dhcp(
 }
 
 ///|
-/// Serialize the two stop requests on the controller socket. Cancellation
-/// can leave either role's previous reply in the receive queue.
-async fn Listeners::select_dns(
+priv enum DnsRequest {
+  Start(@roles.DnsPlan)
+  Stop
+  Refresh(DnsChannel)
+  Update(DnsChannel)
+}
+
+///|
+/// The caller holds the shared controller lock through the entire exchange.
+/// Cancellation can leave an older reply in the queue.
+async fn Listeners::exchange_dns(
   self : Listeners,
   fd : Int32,
-  plan : @roles.DnsPlan?,
-  refresh~ : DnsChannel? = None,
-) -> Unit {
-  self.supervisor.acquire()
-  defer self.supervisor.release()
-  self.dns_generation += 1L
+  request : @roles.NativeMessage,
+  identify : async () -> Int32?,
+) -> (Int32, @roles.ResolverSnapshot)? {
   let g = self.dns_generation
-  let (request, expected) : (@roles.NativeMessage, String?) = match
-    (plan, refresh) {
-    (Some({ resolver: Static(ip), .. } as binding), None) =>
-      (Serve(g, binding), Some(ip))
-    (None, Some({ owner: Supervised(_, ip, _), .. })) =>
-      (SnapshotDns(g), Some(ip))
-    (None, None) => (DisableDns(g), None)
-    _ => fail("unsupported supervised DNS binding")
-  }
   guard request.send(fd) else { fail("DNS supervisor busy") }
   for ;; {
     match @roles.NativeMessage::receive(fd) {
@@ -324,28 +335,120 @@ async fn Listeners::select_dns(
       Endpoint(_, _, Ready(_)) => continue
       Observed(n, _) if n <= self.dhcp_generation => continue
       Resolved(n, _, _) | DisableDns(n) if n < g => continue
-      DisableDns(n) if n == g && expected is None => return
-      Resolved(n, pid, actual) if n == g => {
-        guard expected is Some(ip) &&
-          actual == @roles.ResolverSnapshot::fixed(ip) else {
-          fail("unexpected installed resolver state")
-        }
-        guard Daemon::Dnsd(Lan).pid() == Some(pid) else {
-          fail("unexpected DNS worker")
-        }
-        if refresh is Some(old) && (!self.current(old) || self.writing) {
-          return
-        }
-        self.channel = Some({
-          owner: Supervised(pid, ip, g),
-          instance: @service.capture(self.dns),
-          generation: 1UL,
-          installed: None,
-          watch: Starting,
-        })
-        return
+      DisableDns(n) if n == g && request is DisableDns(_) => return None
+      Resolved(n, pid, actual) if n == g && !(request is DisableDns(_)) => {
+        guard identify() == Some(pid) else { fail("unexpected DNS worker") }
+        return Some((pid, actual))
       }
       _ => fail("invalid DNS supervisor reply")
     }
   }
+}
+
+///|
+async fn Listeners::select_dns(
+  self : Listeners,
+  fd : Int32,
+  action : DnsRequest,
+  identify~ : async () -> Int32? = () => Daemon::Dnsd(Lan).pid(),
+) -> Unit {
+  self.supervisor.acquire()
+  defer self.supervisor.release()
+  let desired = self.desired
+  let (source, pid, actual, token) = match action {
+    Stop => {
+      self.dns_generation += 1L
+      ignore(self.exchange_dns(fd, DisableDns(self.dns_generation), identify))
+      return
+    }
+    Update(old) => {
+      guard self.current(old) &&
+        old.owner is Supervised(pid, FromLease, token) &&
+        old.installed is Some(pair) &&
+        pair != desired else {
+        return
+      }
+      // A cancelled write may already have replaced the cache. Reconcile
+      // from the next inspection even if the desired pair changes back.
+      old.installed = None
+      (
+        @service.Resolver::FromLease,
+        pid,
+        @roles.ResolverSnapshot::{ generation: old.generation, pair, },
+        token,
+      )
+    }
+    Start(_) | Refresh(_) => {
+      let g = self.dns_generation + 1L
+      let (source, request) = if action is Start(plan) {
+        (plan.resolver, @roles.NativeMessage::Serve(g, plan))
+      } else {
+        guard action is Refresh(old) &&
+          self.current(old) &&
+          old.owner is Supervised(_, source, _) else {
+          return
+        }
+        old.installed = None
+        (source, @roles.NativeMessage::SnapshotDns(g))
+      }
+      self.dns_generation = g
+      guard self.exchange_dns(fd, request, identify) is Some((pid, actual)) else {
+        fail("missing DNS readback")
+      }
+      (source, pid, actual, g)
+    }
+  }
+  // A replacement worker starts withdrawn. Reinstall the current lease only
+  // after verifying its PID and its own cache generation.
+  let snapshot = match source {
+    Static(ip) if actual == @roles.ResolverSnapshot::fixed(ip) => actual
+    FromLease => {
+      guard !(action is Start(_) && actual.pair.primary is Some(_)) else {
+        fail("unexpected inherited lease")
+      }
+      if actual.pair == desired {
+        actual
+      } else {
+        guard identify() == Some(pid) && self.desired == desired else {
+          fail("DNS worker unavailable")
+        }
+        if action is (Refresh(old) | Update(old)) && !self.current(old) {
+          return
+        }
+        let next : @roles.ResolverSnapshot = {
+          generation: actual.generation + 1UL,
+          pair: desired,
+        }
+        self.dns_generation += 1L
+        let request = @roles.NativeMessage::InstallDns(
+          self.dns_generation,
+          token,
+          pid,
+          next,
+        )
+        guard self.exchange_dns(fd, request, identify) == Some((pid, next)) else {
+          fail("DNS reload unconfirmed")
+        }
+        next
+      }
+    }
+    _ => fail("unexpected installed resolver state")
+  }
+  if action is (Refresh(old) | Update(old)) && !self.current(old) {
+    return
+  }
+  guard source != FromLease || self.desired == desired else {
+    fail("obsolete DNS lease")
+  }
+  self.channel = Some({
+    owner: Supervised(pid, source, self.dns_generation),
+    instance: @service.capture(self.dns),
+    generation: snapshot.generation,
+    installed: if source == FromLease {
+      Some(snapshot.pair)
+    } else {
+      None
+    },
+    watch: Starting,
+  })
 }
