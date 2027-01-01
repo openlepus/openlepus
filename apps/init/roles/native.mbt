@@ -20,6 +20,7 @@ priv struct NativeSlot {
   mut recovered : Bool
   mut pending : Int64?
   mut generation : Int64
+  mut lease : @profile.ResolverSnapshot
   mut sequence : Int64
   mut acknowledged : Int64
 }
@@ -33,6 +34,11 @@ fn NativeSession::disconnect(self : NativeSession, now : Int64) -> Unit {
     slot.pending = None
     if slot.recovered {
       slot.worker.disconnect(now)
+      // The LAN binding can outlive Network. Its unconfirmed WAN cannot.
+      if slot.binding is Some(Serve(_, { resolver: FromLease, .. })) &&
+        slot.lease.pair.primary is Some(_) {
+        slot.inspect(now, install=withdrawn(slot.lease.generation + 1UL))
+      }
     } else {
       slot.worker.retire(now)
     }
@@ -41,7 +47,12 @@ fn NativeSession::disconnect(self : NativeSession, now : Int64) -> Unit {
 
 ///|
 fn NativeSession::draining(self : NativeSession) -> Bool {
-  self.slots.any(slot => slot.worker.draining())
+  self.slots.any(slot => slot.worker.draining()) ||
+  (
+    !self.dns.recovered &&
+    self.dns.worker.running() &&
+    self.dns.child is Some(_)
+  )
 }
 
 ///|
@@ -83,6 +94,8 @@ fn NativeSlot::spawn(self : NativeSlot, program : @init.Launch) -> Int32 {
   if pid > 1 {
     self.child = Some(channel)
     self.recovered = false
+    self.acknowledged = 0L
+    self.lease = withdrawn(1UL)
     self.sequence = 1L
   } else {
     channel.close()
@@ -111,14 +124,58 @@ fn NativeSlot::select(
   self.pending = Some(g)
   self.binding = plan
   self.recovered = matching
-  if matching && plan is Some(Serve(_, _)) && self.child is Some(peer) {
-    self.recovered = false
-    self.sequence += 1L
-    self.recovery_due = now + 1500L
-    if !@profile.inspect_dns(peer.fd(), self.sequence) {
-      self.worker.failed_start()
-    }
+  if matching && plan is Some(Serve(_, _)) {
+    self.inspect(now)
   }
+}
+
+///|
+fn withdrawn(generation : UInt64) -> @profile.ResolverSnapshot {
+  { generation, pair: { primary: None, alternate: None, }, }
+}
+
+///|
+fn NativeSlot::inspect(
+  self : NativeSlot,
+  now : Int64,
+  install? : @profile.ResolverSnapshot,
+) -> Unit {
+  self.recovered = false
+  self.sequence += 1L
+  self.recovery_due = now + 1500L
+  if install is Some(next) {
+    self.lease = next
+  }
+  guard self.child is Some(peer) &&
+    @profile.inspect_dns(peer.fd(), self.sequence, install?) else {
+    self.worker.failed_start()
+    return
+  }
+}
+
+///|
+fn NativeSlot::install(
+  self : NativeSlot,
+  g : Int64,
+  token : Int64,
+  pid : Int32,
+  next : @profile.ResolverSnapshot,
+  now : Int64,
+) -> Unit {
+  guard self.binding is Some(Serve(_, { resolver: FromLease, .. })) &&
+    self.recovered &&
+    self.worker.running() &&
+    self.worker.pid() == pid &&
+    self.acknowledged == token &&
+    token == self.generation &&
+    g > token &&
+    next.generation == self.lease.generation + 1UL else {
+    return
+  }
+  self.generation = g
+  self.acknowledged = 0L
+  self.pending = Some(g)
+  self.inspect(now, install=next)
 }
 
 ///|
@@ -158,6 +215,8 @@ fn NativeSession::drain(self : NativeSession, now : Int64) -> Bool {
       Apply(g, plan) => self.dhcp.select(g, Some(Apply(1L, plan)), now)
       Serve(g, plan) => self.dns.select(g, Some(Serve(1L, plan)), now)
       Disable(g) => self.dhcp.select(g, None, now)
+      InstallDns(g, token, pid, next) =>
+        self.dns.install(g, token, pid, next, now)
       StalledDns(g, pid) =>
         // An old watchdog event cannot retire an unobserved successor.
         if self.dns.acknowledged == g &&
@@ -199,6 +258,8 @@ fn NativeSlot::verified(
       seq == self.sequence &&
       worker == pid &&
       actual == @profile.ResolverSnapshot::fixed(ip)
+    (Some(Serve(_, { resolver: FromLease, .. })), Resolved(seq, worker, actual)) =>
+      seq == self.sequence && worker == pid && actual == self.lease
     _ => false
   }
 }
@@ -209,7 +270,8 @@ fn NativeSlot::poll(self : NativeSlot, now : Int64, ready : Bool) -> Int32 {
     self.recovery_due = now + 1500L
     self.spawn(program)
   })
-  if ready &&
+  // A withdrawal still needs its readback after the controller has gone.
+  if (ready || self.binding is Some(Serve(_, { resolver: FromLease, .. }))) &&
     self.worker.running() &&
     self.child is Some(channel) &&
     !self.recovered &&
@@ -251,6 +313,8 @@ fn NativeSession::poll(self : NativeSession, now : Int64) -> @init.Watch {
       let reply : @profile.NativeMessage = match slot.binding {
         Some(Serve(_, { resolver: Static(ip), .. })) =>
           Resolved(g, pid, @profile.ResolverSnapshot::fixed(ip))
+        Some(Serve(_, { resolver: FromLease, .. })) =>
+          Resolved(g, pid, slot.lease)
         Some(Endpoint(_, role, _)) => Endpoint(g, role, Ready(pid))
         None if physical_equal(slot, self.https) => Endpoint(g, Https, Ready(0))
         None if physical_equal(slot, self.clock) => Endpoint(g, Clock, Ready(0))
@@ -288,6 +352,7 @@ fn NativeSlot::with_launch(program : @init.Launch) -> NativeSlot {
     recovered: false,
     pending: None,
     generation: 0L,
+    lease: withdrawn(1UL),
     sequence: 0L,
     acknowledged: 0L,
   }

@@ -176,7 +176,7 @@ test "a native DHCP session carries complete bindings and correlated observation
 }
 
 ///|
-test "only the fixed wired static DNS binding can enter the native pilot" {
+test "the wired DNS channel distinguishes static bindings and lease updates" {
   guard Inbox::channel() is Some(channel) else { fail("socketpair failed") }
   defer channel.close()
   let plan : DnsPlan = {
@@ -192,7 +192,7 @@ test "only the fixed wired static DNS binding can enter the native pilot" {
       { ..plan, subnet: Radio, },
       { ..plan, interface: "eth1", },
       { ..plan, wan: None, },
-      { ..plan, resolver: FromLease, },
+      { ..plan, resolver: LocalOnly, },
       { ..plan, lab: true, },
     ] {
     assert_false(NativeMessage::Serve(1L, invalid).send(channel.sender()))
@@ -200,6 +200,11 @@ test "only the fixed wired static DNS binding can enter the native pilot" {
   for
     message in [
       NativeMessage::Serve(1L, plan),
+      Serve(1L, { ..plan, resolver: FromLease, }),
+      InstallDns(2L, 1L, 72, {
+        generation: 2UL,
+        pair: { primary: Some("192.0.2.1"), alternate: Some("192.0.2.2"), },
+      }),
       SnapshotDns(2L),
       Resolved(2L, 72, ResolverSnapshot::fixed("192.0.2.1")),
       Resolved(3L, 72, {
