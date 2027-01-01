@@ -21,6 +21,8 @@ fn parameters(
   network : Network,
   requested : Bytes?,
   lease : UInt32?,
+  alternate : UInt32?,
+  ntp : UInt32?,
 ) -> Unit {
   let codes = requested.unwrap_or(b"\x01\x03\x06\x3a\x3b").to_array()
   let sent : Array[Byte] = []
@@ -37,7 +39,15 @@ fn parameters(
         }
         put_parameter(data, 3, network.router)
       }
-      6 if network.dns != 0U => put_parameter(data, 6, network.dns)
+      6 if network.dns != 0U =>
+        if alternate is Some(ip) && ip != 0U && ip != network.dns {
+          data.append([6, 8])
+          put_word(data, network.dns)
+          put_word(data, ip)
+        } else {
+          put_parameter(data, 6, network.dns)
+        }
+      42 if ntp is Some(ip) && ip != 0U => put_parameter(data, 42, ip)
       // A retransmitted ACK can have too little lifetime left to encode
       // distinct, positive T1 and T2. Leave both to the client in that case.
       58 if lease is Some(seconds) && seconds >= 4U =>
@@ -69,7 +79,13 @@ fn echo_identifier(data : Array[Byte], id : Bytes) -> Unit {
 ///|
 /// Encode the lease engine's response to a parsed request. The transport
 /// owns delivery on the same link, including unicast before address binding.
-pub fn encode(network : Network, request : Request, reply : Reply) -> Datagram {
+pub fn encode(
+  network : Network,
+  request : Request,
+  reply : Reply,
+  alternate? : UInt32,
+  ntp? : UInt32,
+) -> Datagram {
   let nak = reply.kind is Nak
   let ciaddr = if nak { 0U } else { request.ciaddr }
   let assigning = !nak && request.kind != Inform
@@ -102,7 +118,7 @@ pub fn encode(network : Network, request : Request, reply : Reply) -> Datagram {
     if lease is Some(seconds) {
       put_parameter(data, 51, seconds)
     }
-    parameters(data, network, request.parameters, lease)
+    parameters(data, network, request.parameters, lease, alternate, ntp)
   }
   data.push(255)
   while data.length() < 300 {

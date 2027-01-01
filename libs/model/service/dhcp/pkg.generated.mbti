@@ -14,7 +14,7 @@ pub fn client_deadlines(UInt32, UInt32?, UInt32?, UInt64, UInt64) -> ClientDeadl
 
 pub fn client_reply_matches(ClientReply, UInt32, Bytes, UInt32?) -> Bool
 
-pub fn encode(Network, Request, Reply) -> Datagram
+pub fn encode(Network, Request, Reply, alternate? : UInt32, ntp? : UInt32) -> Datagram
 
 pub fn encode_client(Bytes, UInt32, ClientWirePhase, hostname? : Bytes, lease_seconds? : UInt32) -> Bytes?
 
