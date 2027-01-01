@@ -953,7 +953,7 @@ async test "WAN lease replacement moves DNS and time without replacing LAN worke
       let record = @network.dns_record(1, origin, ttl=300)
       assert_eq(
         link.receive(n, address, 53),
-        @network.dns_answer(query, record~, aa=true),
+        @network.dns_answer(query, record~, aa=true, ra=false),
       )
     }
     ignore(upstream.until("^uplink clock 203.0.113.123 source=192.0.2.40$"))

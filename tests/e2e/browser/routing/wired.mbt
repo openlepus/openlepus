@@ -142,8 +142,11 @@ async fn offline(
   page.locator("#wan-resolver", has_text="203.0.113.53").wait_for()
   send(upstream, "uplink-next")
   expect(upstream, "^uplink ready 198.51.100.1$")
-  let nak = read(upstream, "DHCPNAK(eth0) 192.0.2.40 ", timeout=150000)
-  assert_true(nak.has_suffix("wrong network"))
+  expect(
+    upstream,
+    "^uplink NAK address=192.0.2.40 server=198.51.100.1$",
+    timeout=150000,
+  )
   en.locator("#wan-ip", has_text="198.51.100.60/25").wait_for(timeout=45000)
   page.locator("#wan-resolver", has_text="203.0.113.54").wait_for()
   let rebound = lab.reload(en)

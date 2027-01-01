@@ -305,7 +305,11 @@ async fn wan(lab : Lab) -> Unit {
   )
   upstream("reject", "ready 192.0.2.1")
   @async.with_timeout(90000, () => {
-    expect("upstream", "DHCPNAK(eth0) 192.0.2.40 ", timeout=90000)
+    expect(
+      "upstream",
+      "^uplink NAK address=192.0.2.40 server=192.0.2.1$",
+      timeout=90000,
+    )
     expect("router", "^WAN DHCP NAK$", timeout=90000)
     let invalid = frame_network(
       observe(current.feed, 90000, f => {

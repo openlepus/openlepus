@@ -1,6 +1,6 @@
 ///|
 #borrow(fd, value)
-extern "C" fn rescue_socket_option(
+extern "C" fn socket_option(
   fd : @types.Fd,
   level : Int32,
   option : Int32,
@@ -124,14 +124,7 @@ async fn rescue_request(
   // Keep the small HTTP request queued until shutdown sends it with FIN.
   // A separate write would let fast firmware close first.
   if route != 6 &&
-    rescue_socket_option(
-      tcp.fd(),
-      IPPROTO_TCP,
-      TCP_CORK,
-      b"\x01\x00\x00\x00",
-      4U,
-    ) !=
-    0 {
+    socket_option(tcp.fd(), IPPROTO_TCP, TCP_CORK, b"\x01\x00\x00\x00", 4U) != 0 {
     fail("cannot cork Rescue HTTP request")
   }
   if route == 8 {
