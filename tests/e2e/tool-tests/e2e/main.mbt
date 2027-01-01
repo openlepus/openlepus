@@ -9,6 +9,10 @@ let usage =
 ///|
 fn cases(suite : String) -> Array[String] {
   match suite {
+    "wired-rehearsal" =>
+      [
+        "reservation-ui", "subscription", "providers", "reservation-guest", "endurance",
+      ]
     "lease-pair" => ["lease-recovery", "reservation-lease"]
     "rescue-services" => ["rescue-dns", "rescue-name", "rescue-lease-recovery"]
     "guest-quick" => ["guest", "routing"]
@@ -222,6 +226,8 @@ fn plan(files : Array[String], options : ArrayView[String]) -> Plan raise {
 /// Expand shards and standalone commands before resolving suite groups.
 fn select(suite : String, options : ArrayView[String]) -> Plan raise {
   match (suite, options) {
+    ("wired-rehearsal", [_, ..]) =>
+      fail("Run the full wired rehearsal without filters")
     ("installed", ["--test-shard=1/2"]) => return plan(cases("firmware"), [])
     ("installed", ["--test-shard=2/2"]) => return plan(cases("fallback"), [])
     _ => ()
@@ -348,6 +354,17 @@ async fn main {
           ),
         } : Json).stringify(),
     )
+  }
+  // A missing opt-in must never turn a requested run into a passing skip.
+  if suite == "wired-rehearsal" || (suite == "endurance" && options.is_empty()) {
+    guard @env.get_env_var("OPENLEPUS_SOAK_MINUTES") is Some(_) &&
+      @env.get_env_var("OPENLEPUS_SOAK_REVISION") is Some(_) &&
+      @env.get_env_var("OPENLEPUS_SERVICES").unwrap_or("native") == "native" &&
+      @env.get_env_var("OPENLEPUS_E2E_CAPTURE") != Some("1") else {
+      fail(
+        "Use native services, disable packet capture and set OPENLEPUS_SOAK_MINUTES and OPENLEPUS_SOAK_REVISION",
+      )
+    }
   }
   let plan = @sh.task(suite, () => {
     async fn run_moon(args : Array[String]) -> Unit {

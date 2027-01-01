@@ -42,6 +42,8 @@ Build the native wired guest and observer from one clean revision. With packet c
 moon run tools/e2e.mbtx -- endurance
 ```
 
+For a rehearsal, use the same inputs with `moon run tools/e2e.mbtx -- wired-rehearsal`. This runs the browser reconnect checks, native guest recovery and WAN changes, and the two-language reservation rollback before starting the timed workload on a fresh guest. Filters are rejected. The earlier guests do not count toward the timed interval.
+
 The [sampler](../tests/e2e/host/lan/endurance_test.mbt) creates a private `endurance.log` in the build directory and refuses to append to an existing run. Every 15 seconds it samples the guest and renews two leases, checking both DNS answers. Each row includes guest uptime, Linux process count, used memory, observer cost and per-role identity, CPU ticks, PSS and open descriptors. Client timings cover the sampled requests only.
 
 Require a successful exit and a final `complete` record. A changed boot or role identity, an interval over 20 seconds, or a failed client check invalidates the run. Preserve interrupted evidence separately and start again with a new file.

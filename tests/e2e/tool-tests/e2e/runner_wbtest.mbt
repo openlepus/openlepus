@@ -46,6 +46,21 @@ test "providers use the host runner and unknown suites fail" {
   assert_eq(select("providers", []).moon, [
     host_test(["lan/providers_test.mbt"], []),
   ])
+  let rehearsal = select("wired-rehearsal", []).moon
+  assert_eq(
+    rehearsal,
+    [
+      ..select("reservation-ui", []).moon,
+      ..select("subscription", []).moon,
+      ..select("providers", []).moon,
+      ..select("reservations", []).moon,
+      ..select("endurance", []).moon,
+    ],
+  )
+  assert_true(
+    (Some(select("wired-rehearsal", ["--filter", "*"])) catch { _ => None })
+    is None,
+  )
   let rejected = try {
     ignore(select("unregistered-suite", []))
     false
