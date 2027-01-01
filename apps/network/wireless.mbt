@@ -103,9 +103,24 @@ async fn report_inventory(state : @model.RadioState) -> Unit {
 }
 
 ///|
+/// The first inbox claim starts verification. A retry rotates the inbox
+/// again, but only successful activation finishes the station checks.
+fn lab_radio(window : Int32, verify : Bool) -> Radio {
+  let pending = Ref(false)
+  Managed(
+    w => {
+      if !@router.wireless.claim() {
+        pending.val = verify
+      }
+      run_radio(w, pending)
+    },
+    window~,
+  )
+}
+
+///|
 /// Keep a wired router operational when the optional hardware is missing.
-async fn run_radio(window : Int32) -> Unit {
-  let restarting = @router.wireless.claim()
+async fn run_radio(window : Int32, pending : Ref[Bool]) -> Unit {
   check_radio_fault()
   let mut available = simulated_radios()
   while available is (Absent | Unknown) {
@@ -114,12 +129,12 @@ async fn run_radio(window : Int32) -> Unit {
     available = simulated_radios()
   }
   if shared_lan() {
-    return wireless(window, restarting, None)
+    return wireless(window, pending, None)
   }
   @async.with_task_group(group => {
     let services = Listeners::new(Radio)
     services.attach(group)
-    wireless(window, restarting, Some(services))
+    wireless(window, pending, Some(services))
   })
 }
 
@@ -133,7 +148,7 @@ let radio_owner : Ref[Persistence[@model.WirelessSettings]?] = Ref(None)
 /// browser or restarting the dashboard never extends the trial.
 async fn wireless(
   window : Int32,
-  restarting : Bool,
+  pending : Ref[Bool],
   services : Listeners?,
 ) -> Unit {
   prepare_radios(services)
@@ -142,9 +157,7 @@ async fn wireless(
   } else {
     wireless_store.read()
   }
-  let verify = !restarting &&
-    @env.get_env_var("OPENLEPUS_STATION") == Some("verify") &&
-    stored is None
+  let verify = pending.val && stored is None
   let initial : @model.WirelessSettings = if stored is Some(value) {
     value
   } else {
@@ -168,6 +181,7 @@ async fn wireless(
   }
   @router.publish(Storage(Wireless, owner.state))
   apply_radio(services, initial, verify~)
+  pending.val = false
   let checks = wireless_checks(services)
   let mut notice : @model.WirelessNotice = Quiet
   for ;; {

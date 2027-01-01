@@ -306,7 +306,7 @@ fn lab_board() -> Board {
       @env.get_env_var("OPENLEPUS_SLOT"),
       @env.get_env_var("OPENLEPUS_BOOT"),
     ),
-    radio: Managed(run_radio, window=wireless_window),
+    radio: lab_radio(wireless_window, station == Some("verify")),
     store_fault: lab_fault(),
     lab_control: if verification() {
       Some(lab_control)
