@@ -90,8 +90,8 @@ fn DnsWatch::miss(
   match self {
     Starting => Starting
     Paused(previous, last, count) if previous == started &&
-      now_ms - last >= 2000L &&
-      now_ms - last <= 32000L => Paused(started, now_ms, count + 1)
+      @service.dns_watch_interval(last, now_ms) =>
+      Paused(started, now_ms, count + 1)
     _ => Paused(started, now_ms, 1)
   }
 }
@@ -109,21 +109,9 @@ fn DnsWatch::backlog(
     Queued(previous, socket, size, last, count) if previous == started &&
       inode == socket &&
       bytes > size &&
-      now - last >= 2000L &&
-      now - last <= 32000L => Queued(started, inode, bytes, now, count + 1)
+      @service.dns_watch_interval(last, now) =>
+      Queued(started, inode, bytes, now, count + 1)
     _ => Queued(started, inode, bytes, now, 1)
-  }
-}
-
-///|
-/// A late observer cannot corroborate a stalled worker. Clock failures
-/// propagate to the listener owner as unknown evidence.
-fn dns_timeout_sample(start_ms : Int64, now_ms : Int64) -> Int64? {
-  let elapsed = now_ms - start_ms
-  if elapsed >= 500L && elapsed <= 1000L {
-    Some(now_ms)
-  } else {
-    None
   }
 }
 
@@ -205,7 +193,8 @@ async fn Listeners::dns_status(
       } else {
         @listeners.udp_backlog(address, 53)
       }
-      if dns_timeout_sample(start, @monotonic.now_ms()) is Some(now) &&
+      let now = @monotonic.now_ms()
+      if @service.dns_timeout_timely(start, now) &&
         self.accepts_dns_probe(
           channel,
           generation,

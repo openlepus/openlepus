@@ -82,15 +82,6 @@ test "repeated stops require one previously responsive DNS child" {
 }
 
 ///|
-test "a DNS timeout only corroborates a stop within the observation window" {
-  assert_eq(dns_timeout_sample(10000L, 9999L), None)
-  assert_eq(dns_timeout_sample(10000L, 10499L), None)
-  assert_eq(dns_timeout_sample(10000L, 10500L), Some(10500L))
-  assert_eq(dns_timeout_sample(10000L, 11000L), Some(11000L))
-  assert_eq(dns_timeout_sample(10000L, 11001L), None)
-}
-
-///|
 test "the watchdog default samples Linux monotonic milliseconds" {
   let before = @linux.Monotonic.milliseconds()
   let sample = @monotonic.now_ms()

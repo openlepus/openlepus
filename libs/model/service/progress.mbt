@@ -15,3 +15,52 @@ pub fn control_current(
 } {
   same_owner && stamp <= now && now - stamp < CONTROL_TIMEOUT_SECONDS
 }
+
+///|
+/// A local DNS timeout can supply evidence only if the observer ran on time.
+pub fn dns_timeout_timely(
+  start_ms : Int64,
+  now_ms : Int64,
+) -> Bool where {
+  proof_ensure: accepted => {
+    accepted ==
+    (
+      0L <= start_ms &&
+      start_ms <= now_ms &&
+      now_ms - start_ms >= 500L &&
+      now_ms - start_ms <= 1000L
+    )
+  },
+} {
+  if start_ms >= 0L && now_ms >= start_ms {
+    let elapsed = now_ms - start_ms
+    elapsed >= 500L && elapsed <= 1000L
+  } else {
+    false
+  }
+}
+
+///|
+/// Both a stopped process and a growing queue require spaced observations.
+/// The caller must also establish continuity of the process and evidence.
+pub fn dns_watch_interval(
+  previous_ms : Int64,
+  now_ms : Int64,
+) -> Bool where {
+  proof_ensure: accepted => {
+    accepted ==
+    (
+      0L <= previous_ms &&
+      previous_ms <= now_ms &&
+      now_ms - previous_ms >= 2000L &&
+      now_ms - previous_ms <= 32000L
+    )
+  },
+} {
+  if previous_ms >= 0L && now_ms >= previous_ms {
+    let elapsed = now_ms - previous_ms
+    elapsed >= 2000L && elapsed <= 32000L
+  } else {
+    false
+  }
+}
