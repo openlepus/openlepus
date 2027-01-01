@@ -117,3 +117,30 @@ async test "a station walk accepts an empty datagram only at a record boundary" 
   }
   assert_true(lost is None)
 }
+
+///|
+async test "a rebound radio socket invalidates replies even when the daemon stays alive" {
+  let root = @fs.tmpdir(prefix="openlepus-radio")
+  defer @fs.remove(root, recursive=true)
+  let path = @utf8.encode(root + "/control\u0000")
+  // Connect each socket to itself so both remain open across the rebind.
+  let first = radio_connect(path, path)
+  assert_true(first >= 0)
+  let old = @raw_fd.RawFd(radio_fd(first))
+  defer old.close()
+  let original = radio_inode(path)
+  check_radio_endpoint(path, original)
+  assert_eq(radio_unlink(path), 0)
+  let second = radio_connect(path, path)
+  assert_true(second >= 0)
+  let current = @raw_fd.RawFd(radio_fd(second))
+  defer current.close()
+  check_radio_endpoint(path, radio_inode(path))
+  let accepted = try {
+    check_radio_endpoint(path, original)
+    true
+  } catch {
+    _ => false
+  }
+  assert_false(accepted)
+}

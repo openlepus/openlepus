@@ -1,5 +1,7 @@
 #include <errno.h>
+#include <stdint.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <unistd.h>
@@ -26,4 +28,12 @@ int openlepus_radio_connect(const char *local, const char *remote) {
     return -error;
   }
   return fd;
+}
+
+// Both observations are on the same private /run tmpfs. The daemon can
+// rebind its control socket without changing its PID or PID file.
+uint64_t openlepus_radio_inode(const char *path) {
+  struct stat st;
+  if (lstat(path, &st) || !S_ISSOCK(st.st_mode)) return 0;
+  return st.st_ino;
 }
