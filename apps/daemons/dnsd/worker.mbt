@@ -123,6 +123,7 @@ pub async fn run(args : Array[String]) -> Unit {
   let lock = plan.claim()
   defer lock.close()
   let (initial, alternate) = match plan.binding.resolver {
+    FromLease if supervisor is Some(_) => (None, None)
     FromLease =>
       plan.lease(@stdio.stdin.read_exactly(@router.RESOLVER_FRAME), 1UL)
     LocalOnly => (None, None)
@@ -147,7 +148,7 @@ pub async fn run(args : Array[String]) -> Unit {
         }
         group.spawn_bg(no_wait=true, () => plan.monitor(server))
         if supervisor is Some(fd) {
-          return readback(fd, server)
+          return plan.readback(fd, server)
         }
         @stdio.stdout.write(
           if plan.binding.resolver == FromLease {
@@ -158,11 +159,7 @@ pub async fn run(args : Array[String]) -> Unit {
         )
         while @stdio.stdin.peek() is Some(_) {
           let frame = @stdio.stdin.read_exactly(@router.RESOLVER_FRAME)
-          let (primary, next) = plan.lease(
-            frame,
-            server.stats().generation + 1UL,
-          )
-          server.replace(primary, alternate?=next)
+          plan.reload(server, frame)
           @stdio.stdout.write(installed(server).frame())
         }
       })
@@ -174,19 +171,44 @@ pub async fn run(args : Array[String]) -> Unit {
 fn descriptor(value : Int32) -> @types.Fd = "%identity"
 
 ///|
-/// The guest accepts only immutable static forwarding. Every takeover
-/// rechecks both upstream slots and the cache generation on this instance.
-async fn readback(fd : Int32, server : Server) -> Unit {
+/// Both transports invalidate the cache only after validating the entire
+/// lease. Static and local-only workers reject any attempted replacement.
+async fn Config::reload(self : Config, server : Server, frame : Bytes) -> Unit {
+  let (primary, next) = self.lease(frame, server.stats().generation + 1UL)
+  server.replace(primary, alternate?=next)
+}
+
+///|
+async fn Config::reconcile(
+  self : Config,
+  server : Server,
+  sequence : Int64,
+  packet : Bytes,
+) -> Unit {
+  guard packet.length() >= 8 &&
+    packet[:8] == sequence.reinterpret_as_uint64().to_be_bytes()[:] else {
+    fail("invalid DNS inspection")
+  }
+  if packet.length() != 8 {
+    self.reload(server, packet[8:].to_owned())
+  }
+}
+
+///|
+/// Read one packet with a spare byte to detect truncation. The inspection
+/// sequence advances even when the lease and cache stay unchanged.
+async fn Config::readback(self : Config, fd : Int32, server : Server) -> Unit {
   let channel = @raw_fd.RawFd(descriptor(fd))
   defer channel.close()
-  let request = FixedArray::make(9, b'\x00')
+  let request = FixedArray::make(8 + @roles.RESOLVER_FRAME + 1, b'\x00')
   for sequence = 1L; ; sequence = sequence + 1L {
     if sequence > 1L {
-      guard channel.read_into_once(request.mut_view()) == 8 &&
-        Bytes::from_array(request[:8].to_owned()) ==
-        sequence.reinterpret_as_uint64().to_be_bytes() else {
-        fail("invalid DNS inspection")
-      }
+      let n = channel.read_into_once(request.mut_view())
+      self.reconcile(
+        server,
+        sequence,
+        Bytes::from_array(request[:n].to_owned()),
+      )
     }
     guard @roles.NativeMessage::Resolved(
       sequence,

@@ -221,3 +221,76 @@ async test "a changed LAN address cannot claim the PID path until its owner exit
   let replacement = next.claim()
   defer replacement.close()
 }
+
+///|
+extern "C" fn duplicate_channel(fd : Int32) -> Int32 = "dup"
+
+///|
+async test "DNS lease readback separates inspection sequence from cache generation" {
+  let plan = config(wired("lab", "lease"), Some("eth0"))
+  let empty : @roles.Resolvers = { primary: None, alternate: None, }
+  let pair : @roles.Resolvers = {
+    primary: Some("192.0.2.9"),
+    alternate: Some("192.0.2.8"),
+  }
+  guard @roles.Inbox::channel() is Some(inbox) else { fail("missing channel") }
+  defer inbox.close()
+  let fd = inbox.fd()
+  @async.with_timeout(3000, () => {
+    serve(@socket.Addr::parse("127.0.0.1:0"), [], None, server => {
+      @async.with_task_group(group => {
+        let child = duplicate_channel(inbox.sender())
+        guard child >= 0 else { fail("missing worker descriptor") }
+        group.spawn_bg(no_wait=true, () => plan.readback(child, server))
+        async fn expect(
+          seq : Int64,
+          generation : UInt64,
+          pair : @roles.Resolvers,
+        ) -> Unit {
+          for ;; {
+            match @roles.NativeMessage::receive(fd) {
+              Idle => @async.sleep(1)
+              reply => {
+                assert_eq(
+                  reply,
+                  Resolved(seq, @linux.process_id(), { generation, pair, }),
+                )
+                return
+              }
+            }
+          }
+        }
+        expect(1L, 1UL, empty)
+        assert_true(
+          @roles.inspect_dns(fd, 2L, install={ generation: 2UL, pair, }),
+        )
+        expect(2L, 2UL, pair)
+        assert_true(@roles.inspect_dns(fd, 3L))
+        expect(3L, 2UL, pair)
+        assert_true(
+          @roles.inspect_dns(fd, 4L, install={ generation: 3UL, pair: empty, }),
+        )
+        expect(4L, 3UL, empty)
+        assert_true(
+          @roles.inspect_dns(fd, 5L, install={ generation: 4UL, pair, }),
+        )
+        expect(5L, 4UL, pair)
+        let next = 6UL.to_be_bytes()
+        for
+          bad in [
+            next + pair.encode(4UL),
+            5UL.to_be_bytes() + empty.encode(5UL),
+            next + empty.encode(5UL) + b"!",
+            next + b"!",
+          ] {
+          try plan.reconcile(server, 6L, bad) catch {
+            _ => ()
+          } noraise {
+            _ => fail("unexpected lease update")
+          }
+          assert_eq(installed(server), { generation: 4UL, pair, })
+        }
+      })
+    })
+  })
+}
