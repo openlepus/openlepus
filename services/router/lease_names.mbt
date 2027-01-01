@@ -197,6 +197,13 @@ async fn State::wired_leases(
 }
 
 ///|
+// The cache refreshes at age five and DNS revokes at six. Starting
+// another full second after each read can skip the refresh tick.
+fn lease_poll_delay(ms : Int64) -> Int32 {
+  1000 - (ms % 1000L).to_int()
+}
+
+///|
 /// Subscribe independently of the dashboard. Changes invalidate the
 /// complete snapshot before a replacement is read. Missing notifications
 /// fall back to the X10 metadata poll and five-second full reread.
@@ -237,11 +244,15 @@ async fn State::watch_wired_leases(
     })
     let mut seen = None
     for ;; {
+      let mut delay = 1000
       try {
-        if self.wired_leases(dns_boot_seconds(), seen) is Some(next) {
+        let ms = @linux.BootTime.milliseconds()
+        let now = (ms / 1000L).reinterpret_as_uint64()
+        if self.wired_leases(now, seen) is Some(next) {
           seen = Some(source.revision)
           publish(Some(next))
         }
+        delay = lease_poll_delay(ms)
       } catch {
         err if @async.is_being_cancelled() => raise err
         _ => {
@@ -250,7 +261,7 @@ async fn State::watch_wired_leases(
           publish(None)
         }
       }
-      ignore(@async.with_timeout_opt(1000, () => hints.get()))
+      ignore(@async.with_timeout_opt(delay, () => hints.get()))
     }
   })
 }
