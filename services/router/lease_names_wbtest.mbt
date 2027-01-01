@@ -295,3 +295,15 @@ async test "a supervised DHCP lease needs a matching recovery report from the li
   )
   assert_true(recovered_binding("ready\n", owner) is None)
 }
+
+///|
+test "lease observation keeps a refresh opportunity before the name grant expires" {
+  // An event just before a second boundary and a little I/O per poll
+  // must not skip from age four directly to the expiry at age six.
+  let mut ms = 10980L
+  for tick in 0..<5 {
+    let wait = lease_poll_delay(ms)
+    ms += wait.to_int64() + 4L
+    assert_eq(ms / 1000L, 11L + tick.to_int64())
+  }
+}
