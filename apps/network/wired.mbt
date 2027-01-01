@@ -158,7 +158,11 @@ async fn Wired::activate(
         guard self.forwarding_status(s) == Ready else {
           fail("lost forwarding during takeover")
         }
-        println("retained static forwarding")
+        if s.wan_mode == Static {
+          println("retained static forwarding")
+        } else {
+          println("retained LAN during WAN discovery")
+        }
       }
       WanAddress =>
         match s.wan_mode {

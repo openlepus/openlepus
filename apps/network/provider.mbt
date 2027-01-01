@@ -100,10 +100,6 @@ async fn Listeners::start_provider(
   if daemon is Dnsd(Lan) &&
     binding is NativeDns(dns) &&
     @roles.supervised_lan() is Some(fd) {
-    // Keep the pilot static until WAN takeover and time sources are admitted together.
-    guard dns.resolver is Static(_) else {
-      fail("unsupported supervised DNS binding")
-    }
     return self.select_dns(fd, Start(dns))
   }
   let args = binding.arguments(daemon)
