@@ -48,6 +48,12 @@ async fn board(
 }
 
 ///|
+priv enum BoardPort {
+  Stream(String)
+  Forward(@socket.TcpServer, Int32)
+}
+
+///|
 #callsite(autofill(loc))
 async fn boot(
   loc~ : SourceLoc,
@@ -65,25 +71,29 @@ async fn boot(
   qmp~ : String = "",
 ) -> Unit {
   expand_card(dir)
-  let port = match lan_listener {
-    Some(server) => server.local_addr().port.to_string()
-    None => @lab.free_port()
-  }
-  let lan = if lan_listener is Some(_) {
-    "stream,id=lan,server=off,addr.type=inet,addr.host=127.0.0.1,addr.port=" +
-    port
-  } else if !web {
-    "stream,id=lan,server=on,addr.type=inet,addr.host=127.0.0.1,addr.port=" +
-    port
-  } else if rescue {
-    "user,id=lan,restrict=on,net=10.0.2.0/24,hostfwd=tcp:127.0.0.1:" +
-    port +
-    "-10.0.2.15:80"
+  let (lan, binding) : (String, BoardPort) = if web && lan_listener is None {
+    guard qmp == "" else { fail("Web forwarding needs its own monitor") }
+    let (net, address, target) = if rescue {
+      ("10.0.2.0/24", "10.0.2.15", 80)
+    } else {
+      ("10.42.0.0/24", "10.42.0.1", 443)
+    }
+    // QEMU keeps the loopback socket from bind through the last browser request.
+    (
+      "user,id=lan,restrict=on,net=\{net},hostfwd=tcp:127.0.0.1:0-\{address}:\{target}",
+      Forward(@socket.TcpServer(@socket.Addr::parse("127.0.0.1:0")), target),
+    )
   } else {
-    "user,id=lan,restrict=on,net=10.42.0.0/24,hostfwd=tcp:127.0.0.1:" +
-    port +
-    "-10.42.0.1:443"
+    let (server, port) = match lan_listener {
+      Some(listener) => ("off", listener.local_addr().port.to_string())
+      None => ("on", @lab.free_port())
+    }
+    (
+      "stream,id=lan,server=\{server},addr.type=inet,addr.host=127.0.0.1,addr.port=\{port}",
+      Stream(port),
+    )
   }
+  defer (if binding is Forward(listener, _) { listener.close() })
   @lab.observed(loc~, group => {
     let args = [
       "-machine",
@@ -114,7 +124,12 @@ async fn boot(
       "-netdev",
       lan,
     ]
-    if qmp != "" {
+    if binding is Forward(listener, _) {
+      args.append([
+        "-qmp",
+        "tcp:127.0.0.1:" + listener.local_addr().port.to_string(),
+      ])
+    } else if qmp != "" {
       args.append([
         "-d",
         "guest_errors",
@@ -149,7 +164,6 @@ async fn boot(
       stderr=Collect,
     )
     let log = capture(note=@lab.observer(group, role="board"))
-    let b : Board = { machine, log, port, group, wan, dir, extra_lan: ports, }
     defer @async.protect_from_cancel(() => {
       machine.stop()
       machine.child.stderr.close()
@@ -168,6 +182,15 @@ async fn boot(
         log.changed.put(true)
       })
     }
+    let port = match binding {
+      Stream(port) => port
+      Forward(listener, target) => {
+        let monitor = @lab.MediaMonitor::accept(listener)
+        defer monitor.close()
+        monitor.forwarded_port(target)
+      }
+    }
+    let b : Board = { machine, log, port, group, wan, dir, extra_lan: ports, }
     ignore(b.expect(["BROM: SD boot"], err=true))
     ignore(
       b.expect([
