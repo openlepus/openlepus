@@ -112,11 +112,10 @@ fn wan_route_present(events : Array[@route.Event], index : Int32) -> Bool raise 
 ///|
 /// Replacing a metric-zero default can otherwise replace another interface's
 /// route. Refuse a default on another interface before sending any mutation.
-fn gateway_matches(
+fn owned_defaults(
   events : Array[@route.Event],
   index : Int32,
-  gateway : Bytes,
-) -> Bool raise {
+) -> Array[@core_netlink.Mutation] raise {
   let routes = route_cleanup(events, index)
   for event in events {
     if event is @route.RouteChanged(item, deleted=false) &&
@@ -128,7 +127,17 @@ fn gateway_matches(
       }
     }
   }
-  routes == [@core_netlink.DeleteDefaultRoute(index, gateway)]
+  routes
+}
+
+///|
+fn gateway_matches(
+  events : Array[@route.Event],
+  index : Int32,
+  gateway : Bytes,
+) -> Bool raise {
+  owned_defaults(events, index) ==
+  [@core_netlink.DeleteDefaultRoute(index, gateway)]
 }
 
 ///|

@@ -26,9 +26,6 @@ fn connected_prefix(
 }
 
 ///|
-/// The exclusive controller may reuse both ports only after a fresh
-/// observation. An interrupted dump or ambiguous owner cannot authorize
-/// destructive cleanup. Resolve both names again after reading the routes.
 pub async fn static_ports_match(
   wan : String,
   uplink : @model.IPv4Interface,
@@ -39,13 +36,41 @@ pub async fn static_ports_match(
   guard @model.ipv4_bytes(gateway) is Some(bytes) else {
     fail("invalid gateway")
   }
+  ports_match(wan, lan, lan_address, fixed=(uplink, bytes))
+}
+
+///|
+/// A fresh DHCP client must discard the old uplink. Check that its state
+/// can be cleaned independently without claiming any previous WAN grant.
+pub async fn lan_matches(
+  wan : String,
+  lan : String,
+  lan_address : @model.IPv4Interface,
+) -> Bool {
+  ports_match(wan, lan, lan_address)
+}
+
+///|
+/// Resolve both names again after reading the routes. Malformed state or
+/// a foreign default must fail before either path can be retained.
+async fn ports_match(
+  wan : String,
+  lan : String,
+  lan_address : @model.IPv4Interface,
+  fixed? : (@model.IPv4Interface, Bytes),
+) -> Bool {
   let links = dump(@route.Links, 60U)
   let w = find_interface(links, wan)
   let l = find_interface(links, lan)
   guard w != l else { fail("ambiguous ports") }
   let addresses = dump(@route.Addresses, 61U)
   let routes = dump(@route.Routes, 62U)
-  let default_ok = gateway_matches(routes, w, bytes)
+  let default_ok = if fixed is Some((_, gateway)) {
+    gateway_matches(routes, w, gateway)
+  } else {
+    ignore(owned_defaults(routes, w))
+    true
+  }
   let lan_defaults = route_cleanup(routes, l)
   let wan_addresses = address_cleanup(addresses, w)
   let lan_addresses = address_cleanup(addresses, l)
@@ -53,14 +78,17 @@ pub async fn static_ports_match(
   guard find_interface(current, wan) == w && find_interface(current, lan) == l else {
     fail("ports changed during observation")
   }
-  default_ok &&
-  lan_defaults.is_empty() &&
-  link_is_up(current, wan, w) &&
-  link_is_up(current, lan, l) &&
+  guard default_ok &&
+    lan_defaults.is_empty() &&
+    link_is_up(current, wan, w) &&
+    link_is_up(current, lan, l) &&
+    lan_addresses ==
+    [@core_netlink.DeleteAddress(l, lan_address.bytes(), lan_address.prefix)] &&
+    connected_prefix(routes, l, lan_address) else {
+    return false
+  }
+  guard fixed is Some((uplink, _)) else { return true }
   wan_addresses ==
   [@core_netlink.DeleteAddress(w, uplink.bytes(), uplink.prefix)] &&
-  lan_addresses ==
-  [@core_netlink.DeleteAddress(l, lan_address.bytes(), lan_address.prefix)] &&
-  connected_prefix(routes, w, uplink) &&
-  connected_prefix(routes, l, lan_address)
+  connected_prefix(routes, w, uplink)
 }
