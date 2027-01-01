@@ -929,10 +929,14 @@ fn lab_pipeline(
   build : String,
   work : String,
   manifest : Array[String],
+  reference~ : Bool = false,
 ) -> (Plan, Array[String]) raise {
   let admin = work + "/admin"
   let wired = work + "/wired"
   let pages = build + "/pages"
+  guard reference || !manifest.contains("dnsmasq") else {
+    fail("The default lab must not depend on the comparison daemon")
+  }
   let unpack = packages(build, work, manifest)
   let candidates = []
   for (role, applet) in [("dhcp", "dhcpd"), ("dns", "dnsd")] {
@@ -956,13 +960,6 @@ fn lab_pipeline(
       "moon run tools/arm64/rootfs.mbtx -- \{work}/lab.sqfs \{work}/lab.cpio")
   // Keep the reference daemon out of both interactive guest roots.
   let workers = @sh.par(candidates)
-  let reference = unpack +
-    archive(
-      build,
-      work,
-      "platform/linux/reference.list",
-      work + "/reference.cpio",
-    )
   let lab_card = task("Create lab identity", identity(admin, "Lab"))
   let lab_files = (lab_card & list_peers) +
     task("List router files", () => {
@@ -1001,16 +998,27 @@ fn lab_pipeline(
       @fs.chmod(path, 0o600)
     }
   })
-  let pipeline = @sh.par([
-    reference,
-    peer_image,
-    (router & joined) + private_archives,
-  ])
+  let roots = peer_image & ((router & joined) + private_archives)
+  // Publish the optional layer inside the staged lab directory so a
+  // subsequent native build cannot silently reuse an old comparison.
+  let pipeline = if reference {
+    roots &
+    (
+      unpack +
+      archive(
+        build,
+        work,
+        "platform/linux/reference.list",
+        work + "/lab/reference.cpio",
+      )
+    )
+  } else {
+    roots
+  }
   (
     pipeline,
     [
-      "lab", "lab.list", "lab.cpio", "lab.sqfs", "admin", "wired", "reference.cpio",
-      "dhcp.cpio", "dns.cpio",
+      "lab", "lab.list", "lab.cpio", "lab.sqfs", "admin", "wired", "dhcp.cpio", "dns.cpio",
     ],
   )
 }
@@ -2033,7 +2041,7 @@ fn release_pipeline(
 let usage : String =
   #|Usage: moon run tools/image.mbtx -- [--preview|--mermaid|--dot] [--jobs N] COMMAND
   #|  release [--profile FILE] [--tf-local [--version VERSION]|--hardware]
-  #|  lab | device [--live|--tf-local [--native-shell] [--version VERSION]|--hardware [--native-shell]|--watchdog] | bpi-r3 [--tf-local [(--rescue|--native-shell) [--compact [DIR]]]|--hardware MAC_FILE [--native-shell]|--rescue|--uboot-rescue|--watchdog]
+  #|  lab [--reference] | device [--live|--tf-local [--native-shell] [--version VERSION]|--hardware [--native-shell]|--watchdog] | bpi-r3 [--tf-local [(--rescue|--native-shell) [--compact [DIR]]]|--hardware MAC_FILE [--native-shell]|--rescue|--uboot-rescue|--watchdog]
   #|  factory --direct|--efi [--native-shell|--development-shell|--lab-reference]
   #|  update VERSION --direct|--efi [--pad-test|--maintenance-installation [--native-shell]|--development-installation [--development-shell]|--lab-reference [--pad-test]]
   #|  identity PATH "Direct EFI"|EFI|Lab|Wired | provision SOURCE OUTPUT
@@ -2265,6 +2273,7 @@ async fn main {
     }
     ["lab" | "device" as target, .. options] => {
       guard options.is_empty() ||
+        (target == "lab" && options is ["--reference"]) ||
         (
           target == "device" &&
           options
@@ -2278,7 +2287,7 @@ async fn main {
           | ["--watchdog"])
         ) else {
         fail(
-          "Expected lab or device [--live|--tf-local [--native-shell] [--version VERSION]|--hardware [--native-shell]|--watchdog]",
+          "Expected lab [--reference] or device [--live|--tf-local [--native-shell] [--version VERSION]|--hardware [--native-shell]|--watchdog]",
         )
       }
       let watchdog = options is ["--watchdog"]
@@ -2312,7 +2321,11 @@ async fn main {
         })
       } else {
         lines.append(@fs.read_lines("platform/linux/lab.packages"))
-        staged(mode, build, work => lab_pipeline(build, work, lines))
+        let reference = options is ["--reference"]
+        if reference {
+          lines.append(@fs.read_lines("platform/linux/reference.packages"))
+        }
+        staged(mode, build, work => lab_pipeline(build, work, lines, reference~))
       }
     }
     ["factory", format, .. rest] if rest
@@ -2489,6 +2502,15 @@ async test "package extraction precedes archive assembly" {
   let lines = ["a", "b"]
   let (plan, _) = lab_pipeline("build | dir", "stage", lines)
   let view = plan.inspect()
+  assert_true(view.find("Pack lab/reference.cpio").is_empty())
+  ignore(@test.expect_error(() => lab_pipeline("build", "stage", ["dnsmasq"])))
+  let (comparison, _) = lab_pipeline(
+    "build",
+    "stage",
+    ["dnsmasq"],
+    reference=true,
+  )
+  assert_eq(comparison.inspect().find("Pack lab/reference.cpio").length(), 1)
   let wired = view.find("Create wired identity")[0]
   let lab = view.find("Create lab identity")[0]
   let peer = view.find("Pack lab.cpio")[0]

@@ -8,5 +8,5 @@ case "$MODE" in
   quick) flags=(--quick) ;;
   *) exit 2 ;;
 esac
-OPENLEPUS_HTTPS_CAPTURE=both moon run tools/run.mbtx -- test "${flags[@]}"
+OPENLEPUS_SERVICES=combined OPENLEPUS_HTTPS_CAPTURE=both moon run tools/run.mbtx -- test "${flags[@]}"
 PATH="$qemu_path" moon run tools/e2e.mbtx -- dhcpclient

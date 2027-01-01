@@ -26,6 +26,8 @@ def rows:
   | .name = (if .profile and .profile != "base" then .suite + "-" + .profile else .suite end);
 
 .rescue = (.suites | index("rescue") != null)
-| .matrix = {include: [.suites[] | select(. != "rescue") | rows]}
+| .storage as $storage
+| .matrix = {include: [.suites[] | select(. != "rescue") | rows
+    | .reference = (.routing or .boot or .https or (.smoke and $storage))]}
 | del(.suites)
 | to_entries[] | "\(.key)=\(.value|tojson)"

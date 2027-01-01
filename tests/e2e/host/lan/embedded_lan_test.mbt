@@ -2,7 +2,7 @@
 /// No user networking on the lease link. Boot the same state disk again
 /// with a restricted management port only after the DNS answer is observed.
 async test "standalone wired device serves DHCP, local names and HTTPS" {
-  assert_eq(@lab.profile(), "combined")
+  assert_eq(@lab.profile(), "native")
   assert_true(@env.get_env_var("OPENLEPUS_SERVICES") is None)
   @lab.isolated(timeout=240000, (group, dir) => {
     let image = @lab.artifact("device/boot.cpio")

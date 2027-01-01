@@ -157,9 +157,8 @@ jobs:
       - *toolchain
       # Share public package inputs, programs and pages before provisioning.
       # Never cache a generated image, credentials or a provisioned disk.
-      - &alpine-packages
+      - uses: ./.github/actions/arm64-inputs
         if: ${{ !inputs.bpi_r3_rescue }}
-        uses: ./.github/actions/arm64-inputs
         with:
           profile: alpine
       - name: Identify ARM64 userspace inputs
@@ -335,7 +334,9 @@ jobs:
           clean: ${{ inputs.clean_kernel || false }}
           key: *kernel-key
           path: *kernel-path
-      - *alpine-packages
+      - uses: ./.github/actions/arm64-inputs
+        with:
+          profile: ${{ matrix.reference && 'reference' || 'alpine' }}
       - *restore-userspace
       - uses: ./.github/actions/arm64-inputs
         if: matrix.efi || matrix.factory
@@ -349,7 +350,7 @@ jobs:
           moon run tools/image.mbtx -- device
           OPENLEPUS_HTTPS_CAPTURE=both PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH" moon run tools/e2e.mbtx -- embedded-lan
       - name: Package the isolated lab
-        run: moon run tools/image.mbtx -- lab
+        run: moon run tools/image.mbtx -- lab ${{ matrix.reference && '--reference' || '' }}
       - name: Check scoped service restarts
         if: matrix.device
         run: PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH" moon run tools/e2e.mbtx -- service-restart

@@ -5,7 +5,7 @@ if [[ "$MODE" == quick ]]; then export OPENLEPUS_TEST_MODE=quick; fi
 if [[ $SMOKE == true ]]; then
   OPENLEPUS_SERVICES=native moon run tools/e2e.mbtx -- lan-reboot
   if [[ $STORAGE == true ]]; then
-    OPENLEPUS_HTTPS_CAPTURE=both moon run tools/e2e.mbtx -- storage
+    OPENLEPUS_SERVICES=combined OPENLEPUS_HTTPS_CAPTURE=both moon run tools/e2e.mbtx -- storage
   fi
 fi
 

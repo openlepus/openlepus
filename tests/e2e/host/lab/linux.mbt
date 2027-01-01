@@ -4,7 +4,7 @@ pub fn profile() -> String raise {
     @env.get_env_var("OPENLEPUS_DIRECT_EFI").unwrap_or("") == "" else {
     fail("Use the firmware suite for installed images")
   }
-  let name = @env.get_env_var("OPENLEPUS_SERVICES").unwrap_or("combined")
+  let name = @env.get_env_var("OPENLEPUS_SERVICES").unwrap_or("native")
   guard name is ("combined" | "split" | "native" | "dhcp" | "dns") else {
     fail("unknown service profile")
   }
@@ -18,7 +18,8 @@ pub async fn pack_root(
   services? : String,
 ) -> String {
   let comparison = match services {
-    Some("combined" | "split" | "dhcp" | "dns") => [artifact("reference.cpio")]
+    Some("combined" | "split" | "dhcp" | "dns") =>
+      [artifact("lab/reference.cpio")]
     Some("native") | None => []
     _ => fail("unknown service profile")
   }
