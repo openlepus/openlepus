@@ -29,7 +29,11 @@ case "$PROFILE" in
     for package in "${packages[@]}"; do
       test -s "$STORE/files/apk/$package.apk"
     done
-    test -d "$STORE/files/root/usr"
+    test -x "$STORE/files/root/lib/ld-musl-aarch64.so.1"
+    if [[ "$PROFILE" != device ]]; then
+      test -x "$STORE/files/root/sbin/ip"
+      test -s "$STORE/files/root/usr/lib/libmnl.so.0"
+    fi
     echo "OPENLEPUS_ALPINE_STORE=$STORE/files" >> "$GITHUB_ENV" ;;
   sysroot)
     test -s "$STORE/files/libclang_rt.builtins-aarch64.a"
