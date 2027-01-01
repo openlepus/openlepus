@@ -15,10 +15,36 @@ fn loopback(port : StringView) -> @socket.Addr raise {
 extern "C" fn usleep(us : UInt32) -> Int32 = "usleep"
 
 ///|
-fn stall_loop(busy : Bool) -> Unit raise {
-  let end = @monotonic.now_ms() + 1500L
-  while @monotonic.now_ms() < end {
-    if !busy {
+#borrow(path)
+extern "C" fn access(path : Bytes, mode : Int32) -> Int32 = "access"
+
+///|
+#borrow(data)
+extern "C" fn write_pipe(fd : Int32, data : Bytes, size : Int64) -> Int64 = "write"
+
+///|
+/// The observer owns an empty directory for the duration of its probe.
+/// A synchronous check keeps both the command and DNS loops stalled.
+/// If the observer disappears, fail instead of claiming a successful resume.
+fn stall_loop(busy : Bool, gate : StringView) -> Unit raise {
+  let path = @utf8.encode(gate.to_owned()) + b"\x00"
+  // An async stdout write can yield after the client receives the line,
+  // allowing the DNS loop to answer before the stall begins.
+  let notice = b"stalling\n"
+  let size = notice.length().to_int64()
+  guard write_pipe(1, notice, size) == size else {
+    fail("stall notification failed")
+  }
+  let start = @monotonic.now_ms()
+  let end = start + 6000L
+  while @monotonic.now_ms() - start < 1500L || access(path, 0) == 0 {
+    let now = @monotonic.now_ms()
+    guard now < end else { fail("DNS stall was not released") }
+    if busy {
+      while @monotonic.now_ms() - now < 5L {
+        ()
+      }
+    } else {
       ignore(usleep(50000U))
     }
   }
@@ -47,9 +73,10 @@ async fn main {
       let port = server.local_addr().port
       @stdio.stdout.write(@utf8.encode("ready \{port}\n"))
       while @stdio.stdin.text.read_line() is Some(line) {
-        if line is ("spin" | "block") {
-          @stdio.stdout.write(b"stalling\n")
-          stall_loop(line == "spin")
+        if line.split_once(" ") is Some((fault, gate)) &&
+          fault is ("spin" | "block") &&
+          !gate.is_empty() {
+          stall_loop(fault == "spin", gate)
           continue
         }
         if line == "ping" {

@@ -267,20 +267,24 @@ async test "DNS loop stalls delay both control and local answers without losing 
     for fault in ["block", "spin"] {
       d.ping()
       d.expect(d.query("ready.openlepus.test", kind=16), record~, cached=true)
-      worker.stdin.write(@utf8.encode(fault + "\n"))
+      let gate = @fs.tmpdir(prefix="openlepus-dns-stall-")
+      defer @fs.remove(gate, allow_missing=true)
+      worker.stdin.write(@utf8.encode(fault + " " + gate + "\n"))
       assert_eq(worker.stdout.text.read_line(), Some("stalling"))
       let start = @async.now()
       let q = d.query("ready.openlepus.test", kind=16)
       d.send(q)
       @async.with_task_group(group => {
+        worker.stdin.write(b"ping\n")
         let mut progress = false
         let ping = group.spawn(() => {
-          d.ping()
+          assert_eq(worker.stdout.text.read_line(), Some("pong"))
           progress = true
         })
         assert_true(@async.with_timeout_opt(500, () => d.udp.recv()) is None)
         assert_false(progress)
         let detection = @async.now() - start
+        @fs.remove(gate)
         ping.wait()
         // Consume the late datagram separately. Only new transactions
         // can establish that the listener continues to serve clients.
