@@ -19,7 +19,7 @@ async fn browser(
   defer release()
   let finish = @lab.timer("routing/" + scenario)
   defer finish()
-  ignore(@lab.profile())
+  let profile = @lab.profile()
   let dir = @fs.tmpdir(prefix="openlepus-routing-")
   defer @async.protect_from_cancel(() => @fs.remove(dir, recursive=true))
   @async.with_timeout(timeout + 60000, () => {
@@ -60,7 +60,11 @@ async fn browser(
           network.port,
           timeout.to_string(),
         ],
-        { "OPENLEPUS_BUILD_DIR": @lab.artifact(""), "OPENLEPUS_PIN": pin },
+        {
+          "OPENLEPUS_BUILD_DIR": @lab.artifact(""),
+          "OPENLEPUS_PIN": pin,
+          "OPENLEPUS_SERVICES": profile,
+        },
         (path, body) => {
           guard path == "/routing" else { fail("unknown routing control path") }
           network.dispatch(body)

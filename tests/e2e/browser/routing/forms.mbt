@@ -153,6 +153,12 @@ async fn Lab::forms(self : Lab, page : @pw.Page, en : @pw.Page) -> Unit {
 
 ///|
 async fn mobile(page : @pw.Page) -> Unit {
+  page.locator("#leases", has_text="openlepus-client").wait_for()
+  // Only the native DNS worker publishes counters for each subnet.
+  if dual() {
+    page.locator("#dns-wired-local").wait_for()
+    page.locator("#dns-wireless-local").wait_for()
+  }
   page.locator("#wifi-clients", has_text="已关联").wait_for()
   @async.with_timeout(30000, () => {
     while @string.parse_int(
@@ -180,14 +186,25 @@ async fn mobile(page : @pw.Page) -> Unit {
     page.set_viewport_size(width~, height=844)
     page.scroll_to(0, 0)
     let gutter = rect("leases").x()
-    let toggle = rect("wifi-toggle")
+    // Measure both controls before Playwright can scroll an editor into view.
+    for id in ["wired-toggle", "wifi-toggle"] {
+      let box = rect(id)
+      assert_true(
+        box.width() >= 44 &&
+        box.height() >= 44 &&
+        box.x() >= 0 &&
+        box.x() + box.width() <= width.to_double() &&
+        box.y() >= 0 &&
+        box.y() + box.height() <= 844,
+        msg="\{id} at \{width}: \{box.x()},\{box.y()} \{box.width()}x\{box.height()}",
+      )
+    }
     @runner.check_width(page)
     assert_eq(rect("wan-ip").y(), rect("lan-ip").y())
     assert_true(
       gutter <= 16 &&
       gutter == rect("traffic-plot").x() &&
-      rect("theme").width() >= 44 &&
-      toggle.y() + toggle.height() <= 844,
+      rect("theme").width() >= 44,
       msg="layout at \{width}",
     )
     for name in ["wifi", "wired"] {
