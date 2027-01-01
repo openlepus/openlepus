@@ -106,6 +106,7 @@ priv struct Child {
   ticks : Int64
   progress : Int64
   pss : Int64
+  descriptors : Int64
   inode : UInt64
 }
 
@@ -116,6 +117,8 @@ priv struct Sample {
   clients : Int32
   observer : Int64
   provider : Int64
+  processes : Int32
+  observer_ticks : Int64
   used : Int64
 }
 
@@ -172,6 +175,9 @@ fn Layout::inspect(
   } else {
     @proc.field(status, "voluntary_ctxt_switches:")
   }
+  // Linux 6.18 reports the number of open descriptors as the size of
+  // /proc/PID/fd. Sample before rechecking the process start time.
+  let descriptors = @proc.file_size(@proc.path(pid, "fd"))
   let pss = @proc.pss(pid)
   guard actual.1 > 0 &&
     pss > 0 &&
@@ -197,6 +203,7 @@ fn Layout::inspect(
     nnp,
     progress,
     pss,
+    descriptors,
     inode: actual.1,
   }
 }
@@ -212,7 +219,8 @@ fn Layout::census(self : Layout, disabled : Bool) -> Sample raise {
   let mut observer = 0L
   let mut dnsmasq = 0
   let mut clients = 0
-  for pid in @proc.pids() {
+  let pids = @proc.pids()
+  for pid in pids {
     guard @proc.exe(pid) is Some(exe) else {
       if @proc.stat(pid) is None {
         raise Retry
@@ -306,7 +314,17 @@ fn Layout::census(self : Layout, disabled : Bool) -> Sample raise {
       raise Retry
     }
   }
-  { tasks, dnsmasq, clients, observer, provider, used: total - available, }
+  guard @proc.stat(@proc.self()) is Some(me) else { raise Retry }
+  {
+    tasks,
+    dnsmasq,
+    clients,
+    observer,
+    observer_ticks: me.ticks,
+    processes: pids.length(),
+    provider,
+    used: total - available,
+  }
 }
 
 ///|
@@ -352,10 +370,13 @@ fn Layout::snapshot(self : Layout, s : Sample, wakes~ : Bool) -> Unit {
     }
     total += t.pss
     println(
-      "MC1 role=\{names[r]} exe=\{self.paths[r]} pid=\{t.pid} ppid=\{t.parent} start=\{t.start} inode=\{t.inode} uid=\{t.uid} gid=\{t.uid} nnp=\{t.nnp} progress=\{t.progress} ticks=\{t.ticks} pss=\{t.pss}\{extra}",
+      "MC1 role=\{names[r]} exe=\{self.paths[r]} pid=\{t.pid} ppid=\{t.parent} start=\{t.start} inode=\{t.inode} uid=\{t.uid} gid=\{t.uid} nnp=\{t.nnp} progress=\{t.progress} ticks=\{t.ticks} pss=\{t.pss} fds=\{t.descriptors}\{extra}",
     )
   }
+  let boot = @proc.text("/proc/sys/kernel/random/boot_id", 64)
+    .unwrap_or("")
+    .trim()
   println(
-    "MC1 snapshot layout=\{self.name} total=\{total} provider=\{s.provider} observer=\{s.observer} used=\{s.used} at=\{@proc.now()/1000} dnsmasq=\{s.dnsmasq}",
+    "MC1 snapshot layout=\{self.name} total=\{total} provider=\{s.provider} observer=\{s.observer} used=\{s.used} at=\{@proc.now()/1000} dnsmasq=\{s.dnsmasq} boot=\{boot} processes=\{s.processes} observer_ticks=\{s.observer_ticks}",
   )
 }

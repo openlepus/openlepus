@@ -14,6 +14,7 @@ if [[ $SERVICES == true ]]; then
   moon run tools/e2e.mbtx -- leases
   OPENLEPUS_HTTPS_CAPTURE=both moon run tools/e2e.mbtx -- reservations
   moon run tools/build.mbtx -- arm64 observer
+  moon run tools/e2e.mbtx -- endurance --filter "resource continuity*"
   moon run tools/e2e.mbtx -- providers
 fi
 

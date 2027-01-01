@@ -34,6 +34,18 @@ For matched idle samples, set `OPENLEPUS_SUPERVISION_SAMPLE=1` on the native pro
 
 The [six synthetic layouts](https://github.com/openlepus/openlepus/tree/817f1eac/tests/service-layouts) compared packaging and supervision with counter-only workers. The [A–E measurements](https://github.com/openlepus/openlepus/tree/817f1eac/tests/service-bench) ranked historical builds. Use that revision for their image recipes, timing reports and browser sampling. Current regressions cover [WAN and interrupted trials](../tests/e2e/host/routing/native_profile_test.mbt), [occupied Rescue addresses](../tests/e2e/host/rescue/rescue_dhcp_test.mbt) and [DNS saturation](../tests/e2e/host/lan/dns_forwarder_test.mbt). The DNS fixture holds 1, 32 and 40 requests on loopback and checks rejections, local and cached replies and recovery. It does not measure guest throughput or memory under sustained load.
 
+### Unattended wired sampling
+
+Build the native wired guest and observer from one clean revision. With packet capture off and a fresh build directory, set `OPENLEPUS_SOAK_REVISION` to the full commit SHA used for the build and `OPENLEPUS_SOAK_MINUTES` to 1–4320. The runner records the supplied revision. It cannot establish the provenance of reused binaries.
+
+```sh
+moon run tools/e2e.mbtx -- endurance
+```
+
+The [sampler](../tests/e2e/host/lan/endurance_test.mbt) creates a private `endurance.log` in the build directory and refuses to append to an existing run. Every 15 seconds it samples the guest and renews two leases, checking both DNS answers. Each row includes guest uptime, Linux process count, used memory, observer cost and per-role identity, CPU ticks, PSS and open descriptors. Client timings cover the sampled requests only.
+
+Require a successful exit and a final `complete` record. A changed boot or role identity, an interval over 20 seconds, or a failed client check invalidates the run. Preserve interrupted evidence separately and start again with a new file.
+
 ## Guest failure reports
 
 Download the first failed job’s `e2e-*` artifact within three days. For local runs, set `OPENLEPUS_E2E_EVIDENCE` to an absolute directory. The [report](../tests/e2e/host/lab/evidence.mbt) aligns guest, browser and network events on one clock per observed case and includes host CPU, memory and I/O pressure when available. A terminated runner may leave no report.

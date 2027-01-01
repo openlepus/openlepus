@@ -3,6 +3,11 @@ priv struct Census {
   children : Map[String, Map[String, String]]
   at : Int64
   reference : String
+  boot : String
+  observer : Int32
+  observer_ticks : Int64
+  processes : Int32
+  used : Int64
 }
 
 ///|
@@ -102,6 +107,11 @@ async fn census(
           children,
           at: @string.parse_int64(fields["at"]),
           reference: fields["dnsmasq"],
+          boot: fields["boot"],
+          observer: @string.parse_int(fields["observer"]),
+          observer_ticks: @string.parse_int64(fields["observer_ticks"]),
+          processes: @string.parse_int(fields["processes"]),
+          used: @string.parse_int64(fields["used"]),
         }
       }
       @async.sleep(150)
