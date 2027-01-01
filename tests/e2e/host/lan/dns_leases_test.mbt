@@ -48,9 +48,7 @@ async fn during_exit(link : @network.Link, source : Bytes, ip : Bytes) -> Unit {
 async fn replace_worker(
   vm : @lab.Console,
   role : String,
-  link : @network.Link,
-  reader : Bytes,
-  ip : Bytes,
+  during? : async () -> Unit,
 ) -> Unit {
   async fn pid() {
     @string.parse_int(vm.command(role + "-status").split(" ").to_array()[0])
@@ -58,8 +56,8 @@ async fn replace_worker(
   let before = pid()
   assert_true(before > 1)
   @async.with_task_group(g => {
-    if role == "dns" {
-      g.spawn_bg(() => during_exit(link, reader, ip))
+    if during is Some(probe) {
+      g.spawn_bg(probe)
     }
     ignore(vm.command("stop-lan-" + role))
   })
@@ -106,7 +104,12 @@ async fn names(vm : @lab.Console, link : @network.Link) -> Unit {
     old = name
   }
   for role in ["dns", "dhcp"] {
-    replace_worker(vm, role, link, reader, ip)
+    let during = if role == "dns" {
+      Some(() => during_exit(link, reader, ip))
+    } else {
+      None
+    }
+    replace_worker(vm, role, during?)
     check("new-desk", Some(ip))
     check(desk, None)
   }
