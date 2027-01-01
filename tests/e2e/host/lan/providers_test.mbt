@@ -677,6 +677,62 @@ async fn Census::reject_duplicate(
 }
 
 ///|
+/// The controller journal and census both use guest uptime. Host client
+/// latency is measured separately, never subtracted from a guest timestamp.
+async fn recovery_events(
+  vm : @lab.Console,
+  since : Int32,
+) -> Array[(Int32, String, Int64)] {
+  vm.send("recovery")
+  let line = vm.until("^MC1 ", timeout=3000)
+  guard line.strip_prefix("MC1 recovery events=") is Some(rows) else {
+    fail("missing recovery journal")
+  }
+  let events = []
+  for row in rows.split(",") {
+    if row.is_empty() {
+      continue
+    }
+    guard row.split(":").to_array() is [seq, kind, at] else {
+      fail("invalid recovery event")
+    }
+    let id = @string.parse_int(seq)
+    if id > since {
+      events.push((id, kind.to_owned(), @string.parse_int64(at)))
+    }
+  }
+  events
+}
+
+///|
+/// A supervised worker may still be starting at the immediate readback.
+/// Wait only for publication after the client has independently succeeded.
+async fn verified_recovery(
+  vm : @lab.Console,
+  since : Int32,
+  earliest_ms : Int64,
+) -> Int32 {
+  @async.with_timeout(15000, () => {
+    for ;; {
+      let rows = recovery_events(vm, since)
+      if rows.last() is Some((id, "Recovered", last)) {
+        guard rows is [(_, "Missing", first), (_, "Repairing", attempt), ..] &&
+          first >= earliest_ms / 1000L &&
+          first <= attempt &&
+          attempt <= last else {
+          fail("recovery without a current attempt")
+        }
+        println(
+          "LAN recovery first_s=\{first} confirmed_s=\{last} events=\{rows.length()}",
+        )
+        break id
+      }
+      @async.sleep(200)
+    }
+  })
+}
+
+///|
 async fn Census::exercise_watchdog(
   self : Census,
   vm : @lab.Console,
@@ -685,6 +741,10 @@ async fn Census::exercise_watchdog(
   supervised~ : Bool,
 ) -> Census {
   let mut before = self
+  let mut cursor = match recovery_events(vm, 0).last() {
+    Some((id, _, _)) => id
+    None => 0
+  }
   let pid = before.children["dns"]["pid"]
   vm.send("brief-dns")
   ignore(vm.until("^init: brief-dns pid=" + pid + "$", timeout=16000))
@@ -703,10 +763,17 @@ async fn Census::exercise_watchdog(
       renew()
       before.compare(census(vm, supervised~))
     }
+    for (id, kind, _) in recovery_events(vm, cursor) {
+      // A previous process exit may still have a pending readback.
+      assert_eq(attempt, 1)
+      assert_eq(kind, "Recovered")
+      cursor = id
+    }
     let child = before.children["dns"]["pid"]
     vm.send("pause-dns")
     ignore(vm.until("^init: pause-dns pid=" + child + "$"))
     let paused = @async.now()
+    assert_true(@async.with_timeout_opt(250, dns) is None)
     renew()
     ignore(vm.until("^MC1 reaped role=dns pid=" + child + "$", timeout=32000))
     let reaped = @async.now()
@@ -718,8 +785,9 @@ async fn Census::exercise_watchdog(
     renew()
     dns()
     after.compare(census(vm, supervised~))
+    cursor = verified_recovery(vm, cursor, before.at)
     println(
-      "DNS suspension supervised=\{supervised} attempt=\{attempt} elapsed ms reap=\{reaped-paused} replacement=\{replaced-paused} answer=\{answered-paused}",
+      "DNS suspension missed=1 supervised=\{supervised} attempt=\{attempt} elapsed ms reap=\{reaped-paused} replacement=\{replaced-paused} answer=\{answered-paused}",
     )
     before = after
   }

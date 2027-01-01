@@ -9,6 +9,7 @@ struct Reconciler[T] {
   timeout_ms : Int32
   mut next_ms : Int64
   mut retry_ms : Int32
+  mut awaiting_recovery : Bool
   mut running : Bool
   mut condition : @model.Condition
   mut repairs : UInt64
@@ -36,6 +37,7 @@ pub fn[T] Reconciler::Reconciler(
     timeout_ms: timeout_ms.max(1),
     next_ms: 0L,
     retry_ms: interval_ms,
+    awaiting_recovery: false,
     running: false,
     condition: Unknown,
     repairs: 0UL,
@@ -117,6 +119,13 @@ pub async fn[T] Reconciler::poll(
       },
     )
   }
+  // A supervised worker can return after the immediate readback failed.
+  // Close the incident once without crediting that write as a verified repair.
+  if !attempted && self.awaiting_recovery && result == Ready {
+    record(Recovered)
+  }
+  self.awaiting_recovery = (attempted || self.awaiting_recovery) &&
+    !(result is (Ready | Disabled))
   let delay = if result is (Ready | Disabled) {
     if attempted && result == Ready {
       self.repairs += 1UL
@@ -142,6 +151,7 @@ pub fn[T] Reconciler::repairs(self : Reconciler[T]) -> UInt64 {
 ///|
 /// The owner calls this after replacing the intent, serialized with check.
 pub fn[T] Reconciler::invalidate(self : Reconciler[T]) -> Unit {
+  self.awaiting_recovery = false
   self.next_ms = 0L
   self.retry_ms = self.interval_ms
   self.condition = Unknown
