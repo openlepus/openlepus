@@ -241,6 +241,16 @@ async test "independent workers preserve the wired lease and local DNS" {
     defer listener.close()
     let vm = @lab.console(group, args)
     defer @async.protect_from_cancel(() => vm.machine.stop())
+    let peer = if @lab.profile() == "native" {
+      Some(start_upstream(group, dir, vm))
+    } else {
+      None
+    }
+    defer @async.protect_from_cancel(() => {
+      if peer is Some(upstream) {
+        upstream.machine.stop()
+      }
+    })
     ignore(vm.until("^routing ready wan=eth1 lan=eth0$"))
     let socket = listener.accept()
     defer socket.close()
@@ -288,12 +298,12 @@ async test "independent workers preserve the wired lease and local DNS" {
     assert_true(code == 0x8001 || (@lab.profile() == "dhcp" && code == 0x8005))
     let mut before = census(vm)
     before.compare(census(vm))
-    if @lab.profile() == "native" {
+    if peer is Some(upstream) {
       before.reject_duplicate(vm, supervised=false)
       dns()
       renew()
       let owner = before.children["network"]["pid"]
-      takeover(group, dir, vm, owner, link, ip)
+      takeover(upstream, vm, owner, link, ip)
       let replacement = census(vm)
       assert_not_eq(replacement.children["network"]["pid"], owner)
       for role in ["init", "manager"] {
@@ -425,6 +435,8 @@ async test "PID 1 retains native DHCP and DNS across Network replacement" {
     defer listener.close()
     let vm = @lab.console(group, args)
     defer @async.protect_from_cancel(() => vm.machine.stop())
+    let upstream = start_upstream(group, dir, vm)
+    defer @async.protect_from_cancel(() => upstream.machine.stop())
     ignore(vm.until("^routing ready wan=eth1 lan=eth0$"))
     let socket = listener.accept()
     defer socket.close()
@@ -441,7 +453,7 @@ async test "PID 1 retains native DHCP and DNS across Network replacement" {
     let before = census(vm, supervised=true)
     before.reject_duplicate(vm, supervised=true)
     let owner = before.children["network"]["pid"]
-    takeover(group, dir, vm, owner, link, ip, during=() => {
+    takeover(upstream, vm, owner, link, ip, during=() => {
       dns()
       assert_eq(link.request(10, "desk", 3, Some(ip), unicast=true), ip)
     })
@@ -500,17 +512,15 @@ async test "PID 1 retains native DHCP and DNS across Network replacement" {
 }
 
 ///|
-async fn takeover(
+/// Connect the WAN peer while the router is still booting. Starting it
+/// after the census can exhaust neighbor discovery before the first UDP
+/// packet. The init banner proves the QEMU socket is already listening.
+async fn start_upstream(
   group : @async.TaskGroup,
   dir : String,
   vm : @lab.Console,
-  owner : String,
-  link : @network.Link,
-  ip : Bytes,
-  during? : async () -> Unit,
-) -> Unit {
-  // The upstream replies only to sequences translated to the WAN IP.
-  // Keep the same UDP flow alive across the actual owner exit.
+) -> @lab.Console {
+  ignore(vm.until("^init: ready pid=1$"))
   let peer = @lab.qemu(
     @lab.artifact("lab.sqfs"),
     "OPENLEPUS_STATION=verify OPENLEPUS_ROLE=upstream OPENLEPUS_FORWARDING=1",
@@ -521,8 +531,20 @@ async fn takeover(
     "11:02",
     "server=off,addr.type=unix,addr.path=" + dir + "/wan",
   )
-  let upstream = @lab.console(group, peer)
-  defer @async.protect_from_cancel(() => upstream.machine.stop())
+  @lab.console(group, peer)
+}
+
+///|
+async fn takeover(
+  upstream : @lab.Console,
+  vm : @lab.Console,
+  owner : String,
+  link : @network.Link,
+  ip : Bytes,
+  during? : async () -> Unit,
+) -> Unit {
+  // The upstream replies only to sequences translated to the WAN IP.
+  // Keep the same UDP flow alive across the actual owner exit.
   ignore(upstream.until("^forwarding upstream ready$"))
   async fn path() -> String {
     vm.send("wired-path")
