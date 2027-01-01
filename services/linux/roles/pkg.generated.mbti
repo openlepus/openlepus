@@ -18,6 +18,8 @@ pub const NTPD : String = "ntpd"
 
 pub const RESOLVER_FRAME : Int32 = 16
 
+pub const TIME_FRAME : Int32 = 24
+
 pub fn dns_pidfile(@service.Subnet) -> String
 
 pub fn endpoint_ready(Endpoint) -> Bool
@@ -130,6 +132,7 @@ pub(all) enum EndpointAction {
   Stop
   Inspect
   Replace(Int64, Int32)
+  SetTime(Int64, Int32, Array[String])
   Ready(Int32)
 }
 
@@ -231,6 +234,17 @@ pub struct Spec {
 pub(all) enum Subnet {
   Lan
 }
+
+#derive(Eq, @debug.Debug)
+pub(all) struct TimeSources {
+  revision : UInt64
+  addresses : Array[String]
+}
+pub fn TimeSources::decode(Bytes, UInt64) -> Self raise
+pub fn TimeSources::encode(Self) -> Bytes raise
+pub fn TimeSources::installed(Self, Int32) -> Bytes raise
+pub fn TimeSources::publish(Self, Int32) -> Bool
+pub fn TimeSources::readback(Self, Int32, Int32) -> NativeMessage
 
 // Type aliases
 

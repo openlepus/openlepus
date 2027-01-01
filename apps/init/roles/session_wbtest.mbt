@@ -301,3 +301,71 @@ test "leased forwarding requires current ownership and is withdrawn before takeo
     Resolved(1L, pid, withdrawn(3UL)),
   )
 }
+
+///|
+#borrow(bytes)
+extern "C" fn post_time(fd : Int32, bytes : Bytes, count : UInt64) -> Int64 = "write"
+
+///|
+test "only the pinned clock installs sources and withdrawal precedes takeover" {
+  guard @profile.Inbox::channel() is Some(controller) &&
+    @profile.Inbox::channel() is Some(clock) else {
+    fail("missing socketpair")
+  }
+  defer clock.close()
+  let session = NativeSession::new()
+  session.controller = Some(controller)
+  let slot = session.clock
+  let pid = 2147483647
+  slot.select(1L, Some(Endpoint(1L, Clock, Start("10.42.0.1"))), 0L)
+  ignore(slot.worker.poll(0L, ready=true, start=_ => pid))
+  slot.child = Some(clock)
+  slot.recovery_due = 1500L
+  let ready = @profile.NativeMessage::Endpoint(1L, Clock, Ready(pid))
+  assert_true(ready.send(clock.sender()))
+  ignore(session.poll(1L))
+  assert_eq(@profile.NativeMessage::receive(controller.sender()), ready)
+  let addresses = ["192.0.2.1", "192.0.2.2"]
+  let apply = @profile.EndpointAction::SetTime(1L, pid, addresses)
+  assert_false(
+    @profile.NativeMessage::Endpoint(2L, Https, apply).send(controller.sender()),
+  )
+  for
+    update in [
+      @profile.EndpointAction::SetTime(2L, pid, addresses),
+      SetTime(1L, pid - 1, addresses),
+    ] {
+    assert_true(
+      @profile.NativeMessage::Endpoint(3L, Clock, update).send(
+        controller.sender(),
+      ),
+    )
+  }
+  ignore(session.poll(2L))
+  assert_true(slot.sources is None)
+  assert_true(
+    @profile.NativeMessage::Endpoint(2L, Clock, apply).send(controller.sender()),
+  )
+  ignore(session.poll(3L))
+  assert_eq(@profile.NativeMessage::receive(controller.sender()), Idle)
+  fn installed(set : @profile.TimeSources) -> Unit raise {
+    let bytes = set.installed(pid)
+    assert_eq(
+      post_time(clock.sender(), bytes, bytes.length().to_uint64()),
+      bytes.length().to_int64(),
+    )
+  }
+  installed({ revision: 1UL, addresses, })
+  ignore(session.poll(4L))
+  assert_eq(
+    @profile.NativeMessage::receive(controller.sender()),
+    Endpoint(2L, Clock, Ready(pid)),
+  )
+  session.disconnect(5L)
+  assert_true(session.poll(6L).draining)
+  installed({ revision: 2UL, addresses: [], })
+  let held = session.poll(7L)
+  assert_false(held.draining)
+  assert_eq(held.timeout, 9998)
+  assert_eq(slot.worker.pid(), pid)
+}

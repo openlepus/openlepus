@@ -33,6 +33,14 @@ fn Wired::close_clock(self : Wired) -> Unit {
 /// instance. The normal repair loop installs the latest set on its successor.
 async fn Wired::set_ntp(self : Wired, sources : Array[String]?) -> Unit {
   self.time_sources = sources.unwrap_or([])
+  if @roles.supervised_lan() is Some(fd) {
+    self.time_pending = true
+    self.publish_time(fd) catch {
+      err if @async.is_being_cancelled() => raise err
+      _ => ()
+    }
+    return
+  }
   guard self.ntp.process is Some(child) else { return }
   self.install_time(child) catch {
     err => {
@@ -43,4 +51,20 @@ async fn Wired::set_ntp(self : Wired, sources : Array[String]?) -> Unit {
       }
     }
   }
+}
+
+///|
+/// A late reply or worker replacement can invalidate the last endpoint
+/// token. Inspect before retrying and leave the WAN lease intact on failure.
+async fn Wired::publish_time(self : Wired, fd : Int32) -> Unit {
+  let desired = self.time_sources
+  @async.with_timeout(750, () => {
+    self.endpoint(fd, Clock, Inspect)
+    guard self.ntp.supervised is Some((pid, token)) &&
+      self.time_sources == desired else {
+      fail("stale clock publication")
+    }
+    self.endpoint(fd, Clock, SetTime(token, pid, desired))
+    self.time_pending = self.time_sources != desired
+  })
 }

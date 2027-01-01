@@ -34,6 +34,7 @@ pub(all) enum EndpointAction {
   Stop
   Inspect
   Replace(Int64, Int32)
+  SetTime(Int64, Int32, Array[String])
   Ready(Int32)
 }
 
@@ -106,6 +107,26 @@ pub fn NativeMessage::send(self : NativeMessage, fd : Int32) -> Bool {
           token < g &&
           pid > 1 &&
           send_frame(fd, [tag, g, 4L, token, pid.to_int64()])
+        SetTime(token, pid, sources) => {
+          guard role == Clock &&
+            token > 0L &&
+            token < g &&
+            pid > 1 &&
+            valid_sources(sources) else {
+            return false
+          }
+          let words = FixedArray::make(5 + sources.length(), 0L)
+          words[0] = tag
+          words[1] = g
+          words[2] = 6L
+          words[3] = token
+          words[4] = pid.to_int64()
+          for i, ip in sources {
+            guard ip_word(ip) is Some(word) else { return false }
+            words[5 + i] = word
+          }
+          send_frame(fd, words)
+        }
         Ready(pid) =>
           (pid == 0 || pid > 1) && send_frame(fd, [tag, g, 5L, pid.to_int64()])
       }
@@ -206,6 +227,18 @@ pub fn NativeMessage::receive(fd : Int32) -> NativeMessage {
       (4L, 40L) if words[3] > 0L &&
         words[3] < g &&
         words[4] is (2L..<=2147483647L) => Replace(words[3], words[4].to_int())
+      (6L, 40L | 48L | 56L | 64L | 72L) if role == Clock &&
+        words[3] > 0L &&
+        words[3] < g &&
+        words[4] is (2L..<=2147483647L) => {
+        let addresses = []
+        for i in 5..<(size / 8L).to_int() {
+          guard words[i] is (0L..<=4294967295L) else { return Closed }
+          addresses.push(dotted(words[i]))
+        }
+        guard valid_sources(addresses) else { return Closed }
+        SetTime(words[3], words[4].to_int(), addresses)
+      }
       (5L, 32L) if words[3] is (0L | 2L..<=2147483647L) =>
         Ready(words[3].to_int())
       _ => return Closed
