@@ -210,7 +210,7 @@ async fn rescue_page(
   mode : String,
   media : String,
 ) -> Unit {
-  with_peer(guest, mode, (peer, group) => {
+  @lab.observed(group => {
     let server = @socket.TcpServer(@socket.Addr::parse("127.0.0.1:0"))
     defer server.close()
     let port = server.local_addr().port.to_string()
@@ -220,41 +220,58 @@ async fn rescue_page(
       "http://127.0.0.1:" + port
     }
     let scan = media == "unverified"
-    group.spawn_bg(no_wait=true, () => {
-      for ;; {
-        let conn = server.accept()
-        group.spawn_bg(no_wait=true, () => {
-          @async.with_timeout(30000, () => peer.forward(conn, origin, scan))
-        })
-      }
-    })
-    errdefer println(
-      "Rescue relay mode=\{mode} media=\{media} issued=\{peer.issued} active=\{peer.active.length()} renewal=\{peer.renewal}",
-    )
+    let ready : @aqueue.Queue[Unit] = @aqueue.Queue(kind=Blocking(1))
+    let attached : @aqueue.Queue[RescuePeer] = @aqueue.Queue(kind=Blocking(1))
+    let mut current : RescuePeer? = None
     @lab.build_probe()
-    @lab.run_browser(
-      group,
-      [
-        "run", "routing", "--target", "js", "--deny-warn", "--", "rescue-peer", port,
-        "40000",
-      ],
-      { "OPENLEPUS_MEDIA": media, "OPENLEPUS_PEER": mode },
-      (path, cmd) => {
-        assert_eq(path, "/routing")
-        assert_eq(cmd, "renew")
-        assert_true(mode != "static" && peer.renewal == 0)
-        peer.issued += 1
-        peer.renewal = peer.issued
-        peer.send(peer.issued, 7)
-        while peer.renewal != 0 {
-          @async.sleep(10)
+    let browser = group.spawn(() => {
+      @lab.run_browser(
+        group,
+        [
+          "run", "routing", "--target", "js", "--deny-warn", "--", "rescue-peer",
+          port, "40000",
+        ],
+        { "OPENLEPUS_MEDIA": media, "OPENLEPUS_PEER": mode },
+        (path, cmd) => {
+          assert_eq(path, "/routing")
+          if cmd == "ready" {
+            guard current is None else { fail("duplicate browser readiness") }
+            ready.put(())
+            current = Some(attached.get())
+            return ""
+          }
+          guard current is Some(peer) else { fail("browser not ready") }
+          assert_eq(cmd, "renew")
+          assert_true(mode != "static" && peer.renewal == 0)
+          peer.issued += 1
+          peer.renewal = peer.issued
+          peer.send(peer.issued, 7)
+          while peer.renewal != 0 {
+            @async.sleep(10)
+          }
+          if scan {
+            let bytes = guest.qmp.read(true)
+            assert_true(bytes >= 1048576L && bytes < 152043520L)
+          }
+          ""
+        },
+      )
+    })
+    ready.get()
+    with_peer(guest, mode, (peer, relay) => {
+      relay.spawn_bg(no_wait=true, () => {
+        for ;; {
+          let conn = server.accept()
+          relay.spawn_bg(no_wait=true, () => {
+            @async.with_timeout(30000, () => peer.forward(conn, origin, scan))
+          })
         }
-        if scan {
-          let bytes = guest.qmp.read(true)
-          assert_true(bytes >= 1048576L && bytes < 152043520L)
-        }
-        ""
-      },
-    )
+      })
+      errdefer println(
+        "Rescue relay mode=\{mode} media=\{media} issued=\{peer.issued} active=\{peer.active.length()} renewal=\{peer.renewal}",
+      )
+      attached.put(peer)
+      browser.wait()
+    })
   })
 }
