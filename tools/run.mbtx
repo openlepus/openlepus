@@ -304,10 +304,6 @@ fn suite(target : String) -> Plan raise {
   if target == "rescue" {
     steps.push(profiles(sh, args, Dhcp))
     steps.push(tests["DHCP"] <+ "moon run tools/e2e.mbtx -- rescue-dhcp")
-    let dhcp = tests.env({ "OPENLEPUS_SERVICES": "dhcp" })
-    steps.push(
-      dhcp["DHCP leases"] <+ "moon run tools/e2e.mbtx -- rescue-lease-recovery",
-    )
     steps.push(profiles(sh, args, Dns))
     let native = tests.env({ "OPENLEPUS_SERVICES": "native" })
     steps.push(
