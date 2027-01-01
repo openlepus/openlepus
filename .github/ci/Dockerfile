@@ -41,10 +41,10 @@ RUN OPENLEPUS_APT_IN_CONTAINER=1 bash /tmp/ubuntu-packages.sh efi /opt/openlepus
 FROM alpine AS arm64-packages
 RUN apk add --no-cache bash
 COPY tools/setup/versions.sh tools/setup/alpine-packages.sh /tmp/
-COPY platform/linux/lab.packages /tmp/lab.packages
+COPY platform/linux/device.packages platform/linux/lab.packages /tmp/
 RUN mkdir -p /opt/openlepus-alpine/root /opt/openlepus-alpine/apk \
     && OPENLEPUS_APK_IN_CONTAINER=1 bash /tmp/alpine-packages.sh \
-       /opt/openlepus-alpine/root /opt/openlepus-alpine/apk $(cat /tmp/lab.packages)
+       /opt/openlepus-alpine/root /opt/openlepus-alpine/apk $(cat /tmp/device.packages /tmp/lab.packages)
 
 # Device packaging and startup profiling require QEMU, but no browser.
 FROM compile AS build

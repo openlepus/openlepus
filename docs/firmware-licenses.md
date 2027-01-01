@@ -63,7 +63,7 @@ retain its corresponding source, configuration, patches and build recipes
 separately. The standalone emulator FIP has a different ABI.
 
 The [archive check](../tests/e2e/host/lab/catalog.mbt) matched nine regular
-files to eight [Alpine 3.23 ARM64 packages](../platform/linux/lab.packages).
+files to eight [Alpine 3.23 ARM64 packages](../platform/linux/device.packages).
 The table transcribes `.PKGINFO` for those packages. The build cache also
 contains tools for other targets. Its directory listing overstates the
 contents of this card.

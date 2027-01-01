@@ -1,11 +1,16 @@
 #!/usr/bin/env bash
 set -euo pipefail
 source tools/setup/versions.sh
+if [[ "$PROFILE" == alpine || "$PROFILE" == device ]]; then
+  mapfile -t packages < platform/linux/device.packages
+  if [[ "$PROFILE" == alpine ]]; then
+    mapfile -t -O "${#packages[@]}" packages < platform/linux/lab.packages
+  fi
+fi
 if [[ "$HIT" != true ]] || ! (cd "$STORE" && sha256sum --check --status SHA256SUMS); then
   if [[ -e "$STORE" ]]; then mv "$STORE" "$(mktemp -d)/incomplete"; fi
-  if [[ "$PROFILE" == alpine ]]; then
+  if [[ "$PROFILE" == alpine || "$PROFILE" == device ]]; then
     mkdir -p "$STORE/files/"{root,apk}
-    mapfile -t packages < platform/linux/lab.packages
     # Avoid pulling the image for every target. Retry transport failures
     # before invoking the unchanged, signature-checking package recipe.
     image="alpine:$ALPINE_VERSION"
@@ -20,10 +25,10 @@ if [[ "$HIT" != true ]] || ! (cd "$STORE" && sha256sum --check --status SHA256SU
   HIT=false
 fi
 case "$PROFILE" in
-  alpine)
-    while read -r package; do
+  alpine|device)
+    for package in "${packages[@]}"; do
       test -s "$STORE/files/apk/$package.apk"
-    done < platform/linux/lab.packages
+    done
     test -d "$STORE/files/root/usr"
     echo "OPENLEPUS_ALPINE_STORE=$STORE/files" >> "$GITHUB_ENV" ;;
   sysroot)

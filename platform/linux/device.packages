@@ -1,0 +1,8 @@
+gmp
+jansson
+libmnl
+libncursesw
+libnftnl
+musl
+nftables
+readline

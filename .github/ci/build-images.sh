@@ -5,7 +5,7 @@ source tools/setup/versions.sh
 # Keep the cache fingerprint and the public build context in sync.
 inputs=(.github/ci/{Dockerfile,Dockerfile.dockerignore,build-images.sh,install-image-packages.sh}
         tools/setup/{versions,install-moonbit,install-web,ubuntu-host,ubuntu-packages,alpine-packages}.sh
-        platform/linux/lab.packages tests/e2e/{package,package-lock}.json)
+        platform/linux/{device,lab}.packages tests/e2e/{package,package-lock}.json)
 if [[ ${1:-} == key ]]; then
   digest=$(sha256sum "${inputs[@]}" | sha256sum)
   # Refresh moving Ubuntu, Alpine and Chrome inputs even without a recipe change.

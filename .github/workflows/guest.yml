@@ -158,6 +158,7 @@ jobs:
       # Share public package inputs, programs and pages before provisioning.
       # Never cache a generated image, credentials or a provisioned disk.
       - &alpine-packages
+        if: ${{ !inputs.bpi_r3_rescue }}
         uses: ./.github/actions/arm64-inputs
         with:
           profile: alpine
@@ -244,7 +245,9 @@ jobs:
           clean: ${{ inputs.clean_kernel || false }}
           key: *board-key
           path: *board-path
-      - *alpine-packages
+      - uses: ./.github/actions/arm64-inputs
+        with:
+          profile: device
       - &restore-userspace
         uses: ./.github/actions/guest-userspace
         with:
