@@ -85,6 +85,7 @@ fn plan(files : Array[String], options : ArrayView[String]) -> Plan raise {
       "reservation-ui" => Some("lan")
       "dhcpclient"
       | "providers"
+      | "endurance"
       | "dns-transport"
       | "dhcp-delivery"
       | "lan-reboot"
