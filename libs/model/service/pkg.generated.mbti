@@ -14,6 +14,10 @@ pub fn control_current(UInt64, UInt64, same_owner~ : Bool) -> Bool
 
 pub fn control_scope(Bool, Bool) -> ControlScope
 
+pub fn dns_timeout_timely(Int64, Int64) -> Bool
+
+pub fn dns_watch_interval(Int64, Int64) -> Bool
+
 pub fn needs_snapshot(Bool, Bool) -> Bool
 
 pub fn next_revision(UInt64, UInt64) -> Bool
