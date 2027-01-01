@@ -948,7 +948,9 @@ fn lab_pipeline(
   // includes credentials. Only the disposable wired boot appends them.
   let peers = work + "/lab.list"
   let list_peers = task("List peer files", () => {
-    listing(peers, pages + "/initramfs.list", ["network", "peer-ip", "lab"])
+    listing(peers, pages + "/initramfs.list", [
+      "network", "musl", "peer-ip", "lab",
+    ])
   })
   let peer_image = (list_peers & unpack) +
     archive(build, work, peers, work + "/lab.cpio") +
@@ -976,7 +978,7 @@ fn lab_pipeline(
   let wired_files = wired_card +
     task("List wired files", () => {
       listing(wired + "/list", pages + "/shared.list", [
-        "network", "peer-ip", "admin", "wired-fixture",
+        "network", "musl", "peer-ip", "admin", "wired-fixture",
       ])
     })
   let wired_router = (unpack & wired_files & workers) +
@@ -1058,7 +1060,7 @@ fn update_files(
       listing(
         work + "/list",
         build + "/pages/initramfs.list",
-        ["network", "peer-ip", "reference", "lab", "admin", "radio"],
+        ["network", "musl", "peer-ip", "reference", "lab", "admin", "radio"],
         extra=release +
           "file /usr/bin/openssl ${LAB_ROOT}/lab/usr/bin/openssl 0755 0 0\n",
       )
@@ -1076,7 +1078,11 @@ fn update_files(
       listing(
         work + "/list",
         build + "/pages/board.list",
-        ["network", "admin", "installed"],
+        if direct {
+          ["network", "admin", "installed"]
+        } else {
+          ["network", "musl", "admin", "installed"]
+        },
         extra=release + verifier + "\n" + maintenance + "\n",
         native_shell~,
         development~,
@@ -3015,7 +3021,7 @@ async test "compact release checks the archive before extracting either stage" {
 ///|
 async test "release stages training before the final image and replay skips sampling" {
   let options = ["--tf-local", "--version", "test-1"]
-  let (plan, names) = release_pipeline("out", "stage", ["nftables"], options[:])
+  let (plan, names) = release_pipeline("out", "stage", ["musl"], options[:])
   assert_eq(names, ["device-tf-local"])
   let view = plan.inspect()
   let sample = view.find("Sample startup and relink")[0]
@@ -3023,12 +3029,7 @@ async test "release stages training before the final image and replay skips samp
   assert_true(sample.requires(view.find("Create wired identity")[0]))
   assert_true(view.find("Identify TF application")[0].requires(sample))
   let replay = ["--profile", "release.profile", "--hardware"]
-  let (locked, outputs) = release_pipeline(
-    "out",
-    "stage",
-    ["nftables"],
-    replay[:],
-  )
+  let (locked, outputs) = release_pipeline("out", "stage", ["musl"], replay[:])
   assert_eq(outputs, ["device-hardware"])
   let check = locked.inspect()
   assert_true(check.find("Sample startup and relink").is_empty())
@@ -3040,7 +3041,7 @@ async test "release stages training before the final image and replay skips samp
   let invalid = ["--tf-local", "--native-shell"]
   ignore(
     @test.expect_error(() => {
-      release_pipeline("out", "stage", ["nftables"], invalid[:])
+      release_pipeline("out", "stage", ["musl"], invalid[:])
     }),
   )
 }

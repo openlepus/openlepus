@@ -131,7 +131,7 @@ fn parse_report(data : String, tf_local : Bool) -> Map[String, Int32] raise {
       metrics[key.to_owned()] = @string.parse_int(value, radix=10)
     }
   }
-  for key in ["lepus", "section.text", "payload", "nft", "cpio", "squashfs"] {
+  for key in ["lepus", "section.text", "payload", "cpio", "squashfs"] {
     guard metrics.get_or_default(key, 0) > 0 else {
       fail("Incomplete report: " + key)
     }
@@ -303,7 +303,7 @@ test "missing, truncated and wrong profile reports are invalid" {
 test "only compare reports for the selected identity profile" {
   for tf_local in [false, true] {
     let report = signature(tf_local) +
-      "\nmetric lepus 1\nmetric section.text 1\nmetric payload 1\nmetric nft 1\nmetric cpio 1\nmetric squashfs 1\nend\n"
+      "\nmetric lepus 1\nmetric section.text 1\nmetric payload 1\nmetric cpio 1\nmetric squashfs 1\nend\n"
     assert_eq(parse_report(report, tf_local)["lepus"], 1)
     let mixed = Some(parse_report(report, !tf_local)) catch { _ => None }
     assert_true(mixed is None)

@@ -62,26 +62,18 @@ upstream clarifies their terms. Account for U-Boot under GPL-2.0 and
 retain its corresponding source, configuration, patches and build recipes
 separately. The standalone emulator FIP has a different ABI.
 
-The [archive check](../tests/e2e/host/lab/catalog.mbt) matched nine regular
-files to eight [Alpine 3.23 ARM64 packages](../platform/linux/device.packages).
-The table transcribes `.PKGINFO` for those packages. The build cache also
-contains tools for other targets. Its directory listing overstates the
-contents of this card.
+The [archive check](../tests/e2e/host/lab/catalog.mbt) verifies the
+[MoonNetlink notice](../third_party/moonnetlink/LICENSE) and the exact
+system files. Current wired TF and direct-update images use the linked
+Netlink implementation. They omit the Alpine firewall program, shared
+libraries and dynamic loader. Account for the linked runtime separately.
 
-| Package | Version | Package license field | Installed file names |
-| --- | --- | --- | --- |
-| musl | 1.2.5-r24 | MIT | `ld-musl-aarch64.so.1` |
-| nftables | 1.1.5-r2 | GPL-2.0-or-later | `nft`, `libnftables.so.1` |
-| gmp | 6.3.0-r4 | LGPL-3.0-or-later OR GPL-2.0-or-later | `libgmp.so.10` |
-| jansson | 2.14.1-r0 | MIT | `libjansson.so.4` |
-| libmnl | 1.0.5-r2 | LGPL-2.1-or-later | `libmnl.so.0` |
-| libncursesw | 6.5_p20251123-r0 | X11 | `libncursesw.so.6` |
-| libnftnl | 1.3.0-r0 | GPL-2.0-or-later | `libnftnl.so.11` |
-| readline | 8.3.1-r0 | GPL-3.0-or-later | `libreadline.so.8` |
+The legacy EFI update verifier still uses OpenSSL and the musl loader.
+The isolated lab also needs musl and ships libmnl for its IP utility.
+Inspect each final archive independently of the build cache. For the
+earlier card above, retain its [eight-package record](https://github.com/openlepus/openlepus/blob/429b70115b69c7381709fb609db83e947fa04733/docs/firmware-licenses.md#wired-tf-system-files).
 
-The archive also contains a libc symlink and the
-[MoonNetlink notice](../third_party/moonnetlink/LICENSE). The package
-fields alone do not establish a complete distribution record. Repeat the
+The package fields alone do not establish a complete distribution record. Repeat the
 inventory against the accepted image. Retain matching notices and source
 records for boot stages, Linux, packaged files, linked runtime and
 libraries, and browser assets. Keep the EFI and standalone Rescue records

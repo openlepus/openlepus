@@ -52,18 +52,18 @@ async test "wired device archive excludes peer programs, radio tools and test id
     let paths = @process.run("unsquashfs", ["-ls", root], stdout=Collect, accepted_exit_code=c => {
       c == 0
     }).stdout_text()
-    assert_true(paths.contains("/sbin/nft"))
+    assert_false(paths.contains("/sbin/nft"))
     assert_eq(paths.contains("/usr/sbin/dnsmasq"), services != "native")
     assert_eq(paths.contains("/usr/sbin/lepus-dhcpd"), services != "combined")
     assert_eq(paths.contains("/usr/sbin/lepus-dnsd"), services == "native")
   }
-  for name in ["init", "router", "sbin/ip", "sbin/nft"] {
+  for name in ["init", "router", "sbin/ip"] {
     assert_true(files.contains(name) && fixture.contains(name), msg=name)
   }
   for
     name in [
-      "bin/busybox", "usr/sbin/nginx", "etc/admin.conf", "etc/https-trace", "usr/sbin/iw",
-      "usr/bin/hostapd_cli", "sbin/wpa_cli",
+      "sbin/nft", "usr/lib/libnftables.so.1", "bin/busybox", "usr/sbin/nginx", "etc/admin.conf",
+      "etc/https-trace", "usr/sbin/iw", "usr/bin/hostapd_cli", "sbin/wpa_cli",
     ] {
     assert_false(files.contains(name) || fixture.contains(name), msg=name)
   }

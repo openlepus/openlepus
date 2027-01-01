@@ -76,22 +76,21 @@ async test "native console fails closed when its shell link is broken" {
 
 ///|
 async test "native UART enters the shared ELF directly and clears history on exit and requires a fresh session after Ctrl+D" {
-  let archive = @shared.open_archive(@lab.load(profile + "/boot.cpio"))
-  @lab.check_catalog(archive, "maintenance", "board-init", false)
-  let list = archive.paths()
-  for name in ["init", "etc/lepus-layout", "sbin/lepus", "sbin", "sbin/nft"] {
-    assert_true(list.contains(name))
-  }
-  assert_true(list.search("sbin").unwrap() < list.search("sbin/nft").unwrap())
+  let data = @lab.load(profile + "/boot.cpio")
+  let list = @lab.hardware_layout(data)
+  @lab.check_catalog(
+    @shared.open_archive(data),
+    "maintenance",
+    "board-init",
+    false,
+  )
   for
     name in [
-      "usr/sbin/nft", "router", "network", "lab", "observer", "usr/sbin/dnsmasq",
       "bin/lepus-shell", "bin/lepus-login", "bin/login", "bin/busybox", "etc/lepus-serial-credential",
       "bin/sh", "sbin/serial-rescue",
     ] {
     assert_false(list.contains(name))
   }
-  assert_false(list.any(name => name.has_prefix("usr/sbin/lepus-")))
   let dir = @fs.tmpdir(prefix="r3-links-")
   defer @async.protect_from_cancel(() => @fs.remove(dir, recursive=true))
   let links = ["bin/lsh", "bin/uptime", "bin/cat", "sbin/service"]

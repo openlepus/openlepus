@@ -1,0 +1,2 @@
+file /lib/ld-musl-aarch64.so.1 ${LAB_ROOT}/lab/lib/ld-musl-aarch64.so.1 0755 0 0
+slink /lib/libc.musl-aarch64.so.1 ld-musl-aarch64.so.1 0777 0 0

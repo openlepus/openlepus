@@ -43,7 +43,7 @@ pub fn check_commands(
   legacy : Bool,
 ) -> Unit raise {
   let items = a.checked()
-  let paths = [..commands, "/sbin/init", "/sbin/nft"]
+  let paths = [..commands, "/sbin/init"]
   if legacy {
     paths.push("/usr/bin/openssl")
   }
@@ -192,7 +192,6 @@ pub fn sizes(a : Archive) -> Json raise {
   }
   let mut payload = 0
   let mut web = 0
-  let mut nft = 0
   let result : Map[String, Json] = {
     "files": number(files),
     "inodes": number(groups.length()),
@@ -205,19 +204,9 @@ pub fn sizes(a : Archive) -> Json raise {
     if links.names.any(path => path.has_prefix("/www/")) {
       web += links.size
     }
-    for name in links.names {
-      if name == "/sbin/nft" || library(name) {
-        nft += links.size
-        result["firewall." + @path.Path(name).basename().to_owned()] = number(
-          links.size,
-        )
-        break
-      }
-    }
   }
   result["payload"] = number(payload)
   result["web"] = number(web)
-  result["nft"] = number(nft)
   Json::object(result)
 }
 

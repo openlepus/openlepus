@@ -35,19 +35,10 @@ pub async fn check_catalog(
     load("aarch64/" + program),
     legacy,
   )
-  let packages = [
-    ("musl", "lib/ld-musl-aarch64.so.1", "/lib/ld-musl-aarch64.so.1"),
-    ("nftables", "usr/sbin/nft", "/sbin/nft"),
-    ("nftables", "usr/lib/libnftables.so.1.1.0", "/usr/lib/libnftables.so.1"),
-    ("gmp", "usr/lib/libgmp.so.10.5.0", "/usr/lib/libgmp.so.10"),
-    ("jansson", "usr/lib/libjansson.so.4.14.1", "/usr/lib/libjansson.so.4"),
-    ("libmnl", "usr/lib/libmnl.so.0.2.0", "/usr/lib/libmnl.so.0"),
-    ("libncursesw", "usr/lib/libncursesw.so.6.5", "/usr/lib/libncursesw.so.6"),
-    ("libnftnl", "usr/lib/libnftnl.so.11.6.0", "/usr/lib/libnftnl.so.11"),
-    ("readline", "usr/lib/libreadline.so.8.3", "/usr/lib/libreadline.so.8"),
-  ]
+  let packages = []
   if legacy {
     packages.append([
+      ("musl", "lib/ld-musl-aarch64.so.1", "/lib/ld-musl-aarch64.so.1"),
       ("openssl", "usr/bin/openssl", "/usr/bin/openssl"),
       ("libcrypto3", "usr/lib/libcrypto.so.3", "/usr/lib/libcrypto.so.3"),
       ("libssl3", "usr/lib/libssl.so.3", "/usr/lib/libssl.so.3"),
@@ -71,17 +62,11 @@ pub async fn check_catalog(
     0o100644,
     @fs.read_binary(root + "/third_party/moonnetlink/LICENSE"),
   )
-  @shared.expect_file(
-    // GNU cpio emits the link target without gen_init_cpio’s trailing NUL.
-    expected,
-    "/lib/libc.musl-aarch64.so.1",
-    0o120777,
-    if program == "installed-init" {
-      b"ld-musl-aarch64.so.1"
-    } else {
-      b"ld-musl-aarch64.so.1\x00"
-    },
-  )
+  if legacy {
+    @shared.expect_file(
+      expected, "/lib/libc.musl-aarch64.so.1", 0o120777, b"ld-musl-aarch64.so.1",
+    )
+  }
   @shared.check_system(a, expected, commands)
   if template is Some(files) {
     @shared.check_template(a, expected, commands, files)
