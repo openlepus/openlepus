@@ -905,9 +905,19 @@ async test "supervised wired trials preserve the original confirmation window" {
 /// Both upstream addresses require a default route. The clock peer accepts
 /// only the new WAN source, and the first DNS answer is still cacheable.
 async test "WAN lease replacement moves DNS and time without replacing LAN workers" {
+  wan_transition(supervised=false)
+}
+
+///|
+async test "a fresh WAN grant after Network replacement preserves both leased clients" {
+  wan_transition(supervised=true)
+}
+
+///|
+async fn wan_transition(supervised~ : Bool) -> Unit {
   guard @lab.profile() == "native" else { return }
   @lab.isolated(timeout=230000, (group, dir) => {
-    let args = provider_args(dir)
+    let args = provider_args(dir, supervised~)
     let i = args.search("-append").unwrap() + 1
     args[i] += " OPENLEPUS_DEFAULT_WAN=dhcp"
     let listener = lan_listener(args)
@@ -938,31 +948,87 @@ async test "WAN lease replacement moves DNS and time without replacing LAN worke
     let desk = link.bind(10, "desk")
     let phone = link.bind(11, "phone")
     assert_not_eq(desk, phone)
-    async fn external(n : Int32, address : Bytes, origin : Bytes) {
-      let query = @network.question(link.next_id(), "transfer.example.com")
+    async fn local_once(n : Int32, ip : Bytes, name : String, other : Bytes) {
+      let query = @network.question(link.next_id(), name)
       @network.udp(
         socket,
         @network.client(n),
         link.gateway,
-        address,
+        ip,
         link.scope.server,
         49156,
         53,
         query,
       )
-      let record = @network.dns_record(1, origin, ttl=300)
-      assert_eq(
-        link.receive(n, address, 53),
-        @network.dns_answer(query, record~, aa=true, ra=false),
-      )
+      assert_eq(link.receive(n, ip, 53), @network.answer(query, Some(other)))
+    }
+    let mut phase = "initial upstream"
+    let mut refusals = 0
+    errdefer println(
+      "WAN supervised=\{supervised} phase=\{phase} DNS refusals=\{refusals}",
+    )
+    async fn external(
+      n : Int32,
+      address : Bytes,
+      origin : Bytes,
+      recovery : Bool,
+    ) {
+      let start = @async.now()
+      for ;; {
+        let query = @network.question(link.next_id(), "transfer.example.com")
+        @network.udp(
+          socket,
+          @network.client(n),
+          link.gateway,
+          address,
+          link.scope.server,
+          49156,
+          53,
+          query,
+        )
+        let record = @network.dns_record(1, origin, ttl=300)
+        let response = link.receive(n, address, 53)
+        // Only after explicitly killing DNS, allow a new instance to
+        // refuse forwarding until Network verifies the current lease.
+        if recovery && response == @network.answer(query, None, auth=false) {
+          refusals += 1
+          local_once(10, desk, "phone.lan.test", phone)
+          @async.sleep(100)
+          continue
+        }
+        assert_eq(
+          response,
+          @network.dns_answer(query, record~, aa=true, ra=false),
+        )
+        if recovery {
+          println(
+            "DNS restart refused=\{refusals} restored_ms=\{@async.now()-start}",
+          )
+        }
+        break
+      }
     }
     ignore(upstream.until("^uplink clock 203.0.113.123 source=192.0.2.40$"))
-    external(10, desk, b"\xcb\x00\x71\x50")
-    let before = census(vm)
+    external(10, desk, b"\xcb\x00\x71\x50", false)
+    phase = "initial census"
+    let before = census(vm, supervised~)
     upstream.send("uplink-next")
     ignore(upstream.until("^uplink ready 198.51.100.1$"))
+    phase = "WAN change"
+    let start = @async.now()
+    if supervised {
+      before.interrupt(vm, "network")
+    }
     let mut changed = false
     let mut probes = 0
+    let worst = [0L, 0L]
+    let attempts = [0, 0]
+    let replies = [0, 0]
+    defer (for i, latency in worst {
+      println(
+        "WAN client=\{i+10} attempts=\{attempts[i]} valid=\{replies[i]} missed=\{attempts[i]-replies[i]} worst_ms=\{latency}",
+      )
+    })
     @async.with_task_group(tasks => {
       tasks.spawn_bg(() => {
         ignore(
@@ -971,20 +1037,68 @@ async test "WAN lease replacement moves DNS and time without replacing LAN worke
             timeout=165000,
           ),
         )
+        println("WAN new source observed ms=\{@async.now()-start}")
         changed = true
       })
-      while !changed {
-        link.lookup(10, desk, "phone", Some(phone))
-        link.lookup(11, phone, "desk", Some(desk))
+      // One query per client per round. A retry could mask a missed
+      // response during takeover. Keep sampling across the startup delay.
+      while !changed || (supervised && @async.now() - start < 7500L) {
+        for
+          (n, ip, name, other) in [
+            (10, desk, "phone.lan.test", phone),
+            (11, phone, "desk.lan.test", desk),
+          ] {
+          let sent = @async.now()
+          attempts[n - 10] += 1
+          local_once(n, ip, name, other)
+          replies[n - 10] += 1
+          worst[n - 10] = worst[n - 10].max(@async.now() - sent)
+          if probes == 0 {
+            println("WAN client=\{n} first local DNS ms=\{@async.now()-start}")
+          }
+        }
         probes += 1
-        @async.sleep(1000)
+        @async.sleep(if supervised { 100 } else { 1000 })
       }
     })
     assert_true(probes > 0)
-    external(11, phone, b"\xcb\x00\x71\x51")
+    phase = "new upstream"
+    external(11, phone, b"\xcb\x00\x71\x51", false)
+    phase = "lease renewals"
     assert_eq(link.request(10, "desk", 3, Some(desk), unicast=true), desk)
     assert_eq(link.request(11, "phone", 3, Some(phone), unicast=true), phone)
-    before.compare(census(vm))
-    println("WAN source transition local DNS pairs=\{probes}")
+    if supervised {
+      ignore(vm.until("^retained LAN during WAN discovery$"))
+      ignore(vm.until("^routing ready wan=eth1 lan=eth0$"))
+    }
+    phase = "controller census"
+    let after = census(vm, supervised~)
+    before.compare(after, replaced=if supervised { "network" } else { "" })
+    if supervised {
+      // Reopen the same upstream after the reaping event so a queued
+      // observation from the old clock cannot satisfy this check.
+      phase = "clock restart"
+      after.interrupt(vm, "ntp")
+      upstream.send("uplink-next")
+      ignore(upstream.until("^uplink ready 198.51.100.1$"))
+      ignore(
+        upstream.until(
+          "^uplink clock 203.0.113.124 source=198.51.100.60$",
+          timeout=35000,
+        ),
+      )
+      let clock = census(vm, supervised=true)
+      after.compare(clock, replaced="ntp")
+      phase = "DNS restart"
+      clock.interrupt(vm, "dns")
+      let restored = census(vm, supervised=true)
+      clock.compare(restored, replaced="dns")
+      phase = "local name after restart"
+      link.lookup(10, desk, "phone", Some(phone))
+      phase = "forwarding after restart"
+      @async.with_timeout(5000, () => {
+        external(11, phone, b"\xcb\x00\x71\x51", true)
+      })
+    }
   })
 }

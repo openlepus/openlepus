@@ -90,6 +90,15 @@ async fn router(
       uptime() < deadline {
       owner.trial = trial
       Retain
+    } else if pilot &&
+      initial.wan_mode == Dhcp &&
+      initial.problem(wireless=wireless_subnet) is None &&
+      @netlink.lan_matches(wan, lan, initial.port(Lan)) &&
+      ports.forwarding_status(initial) == Ready {
+      // The confirmed LAN may survive Network. A lease from its previous
+      // DHCP session cannot establish the new owner's WAN state.
+      ports.clear_wan()
+      Retain
     } else if ports.retains(initial, repair_forwarding=pilot) {
       Retain
     } else {
