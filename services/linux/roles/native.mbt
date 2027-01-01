@@ -270,11 +270,21 @@ pub fn NativeMessage::receive(fd : Int32) -> NativeMessage {
 }
 
 ///|
-/// A single outstanding readback on the private worker socket. The
-/// controller cannot choose the sequence or redirect the acknowledgement.
-pub fn inspect_dns(fd : Int32, sequence : Int64) -> Bool {
-  sequence > 1L &&
-  control_write(fd, sequence.reinterpret_as_uint64().to_be_bytes()) == 8L
+/// An inspection carries only the supervisor sequence. A lease change
+/// also carries the worker's next cache generation and both resolver slots.
+pub fn inspect_dns(
+  fd : Int32,
+  sequence : Int64,
+  install? : ResolverSnapshot,
+) -> Bool {
+  guard sequence > 1L else { return false }
+  let header = sequence.reinterpret_as_uint64().to_be_bytes()
+  let packet = if install is Some(update) {
+    header + (update.frame() catch { _ => return false })
+  } else {
+    header
+  }
+  control_write(fd, packet) == packet.length().to_int64()
 }
 
 ///|
