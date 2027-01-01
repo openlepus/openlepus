@@ -83,13 +83,27 @@ async fn Reference::serve(self : Reference, server : @socket.UdpServer) -> Unit 
 }
 
 ///|
-async fn publish(revision : Int32, enabled : Bool) -> Unit {
-  let addresses = if enabled { "192.0.2.123@wan\n" } else { "" }
-  @fs.write_text(
-    "/run/wan.ntp.tmp",
-    "revision=fixture-\{revision}\n" + addresses,
-  )
-  @fs.rename("/run/wan.ntp.tmp", "/run/wan.ntp")
+async fn publish(
+  worker : @process.Process,
+  revision : UInt64,
+  last : Byte,
+) -> Unit {
+  // Independent fixed-width peer. Zero revokes all four addresses.
+  let first = if last == 0 {
+    b"\x00\x00\x00\x00"
+  } else {
+    Bytes::from_array([192, 0, 2, last])
+  }
+  let frame = revision.to_be_bytes() +
+    first +
+    b"\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"
+  @async.with_timeout(2000, () => {
+    worker.stdin.write(frame)
+    assert_eq(
+      worker.stdout.read_exactly(32),
+      worker.pid.to_uint64().to_be_bytes() + frame,
+    )
+  })
 }
 
 ///|
@@ -171,6 +185,7 @@ async fn run() -> Unit {
       ["link", "set", "lo", "up"],
       ["addr", "add", "10.42.0.1/32", "dev", "lo"],
       ["addr", "add", "192.0.2.123/32", "dev", "lo"],
+      ["addr", "add", "192.0.2.124/32", "dev", "lo"],
     ] {
     ignore(@process.run("/sbin/ip", args, accepted_exit_code=c => c == 0))
   }
@@ -187,22 +202,39 @@ async fn run() -> Unit {
   defer upstream.close()
   @async.with_task_group(group => {
     group.spawn_bg(no_wait=true, () => reference.serve(upstream))
-    publish(0, true)
     let observer = @process.spawn(
       group,
       "/usr/sbin/lepus-ntpd",
       ["--pid-file=/run/ntp.pid", "10.42.0.1", "-"],
+      stdin=FeedFromParent,
       stdout=Collect,
       no_wait=true,
       cancel_handler=@process.hard_cancel(),
     )
+    defer observer.stdin.close()
     defer observer.stdout.close()
     assert_eq(observer.stdout.read_exactly(1), b"1")
+    publish(observer, 1UL, 123)
     @async.with_timeout(5000, () => {
       while reference.requests == 0 {
         @async.sleep(100)
       }
     })
+    let other = @socket.UdpServer(
+      @socket.Addr(@socket.IpAddr("192.0.2.124"), 123),
+    )
+    defer other.close()
+    publish(observer, 2UL, 124)
+    let (packet, _) = @async.with_timeout(5000, () => other.recv(max_len=68))
+    assert_eq(packet.length(), 48)
+    let previous = reference.requests
+    publish(observer, 3UL, 123)
+    @async.with_timeout(5000, () => {
+      while reference.requests == previous {
+        @async.sleep(50)
+      }
+    })
+    publish(observer, 4UL, 0)
     let baseline = reference.residual()
     @async.sleep(4000)
     assert_true((reference.residual() - baseline).abs() < 1000000L)
@@ -210,34 +242,35 @@ async fn run() -> Unit {
     port.close()
     observer.cancel()
     ignore(observer.wait())
-    publish(0, false)
     println("NTPTEST ordinary worker probes without slewing or binding UDP 123")
     let worker = @process.spawn(
       group,
       "/usr/sbin/ntp-fixture",
       ["--pid-file=/run/ntp.pid", "10.42.0.1", "lan"],
+      stdin=FeedFromParent,
       stdout=Collect,
       no_wait=true,
       cancel_handler=@process.hard_cancel(),
     )
+    defer worker.stdin.close()
     defer worker.stdout.close()
     assert_eq(worker.stdout.read_exactly(1), b"1")
     assert_eq(query(), None)
     println("NTPTEST unsynchronized client receives no reply")
-    publish(1, true)
+    publish(worker, 1UL, 123)
     converge(reference, "positive-slew")
     probe_client()
     reference.shift_ns -= 12000000L
-    publish(2, true)
+    publish(worker, 2UL, 123)
     converge(reference, "negative-slew")
     probe_client()
-    publish(3, false)
+    publish(worker, 3UL, 0)
     assert_eq(query(), None)
     println("NTPTEST revoked source stops LAN replies")
     let before = reference.residual()
     reference.shift_ns += 500000000L
     let count = reference.requests
-    publish(4, true)
+    publish(worker, 4UL, 123)
     @async.with_timeout(5000, () => {
       while reference.requests == count {
         @async.sleep(100)

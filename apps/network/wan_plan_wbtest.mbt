@@ -71,7 +71,7 @@ test "native DHCP grant validates a complete plan and preserves infinite leases"
   assert_eq(plan.link.resolver, Some("203.0.113.53"))
   assert_eq(plan.alternate, Some("203.0.113.54"))
   assert_eq(plan.link.expires_at, Some(60UL))
-  assert_eq(plan.ntp, Some("192.0.2.123"))
+  assert_eq(plan.ntp, Some(["192.0.2.123"]))
   let infinite = {
     ..grant,
     deadlines: { renew_at: None, rebind_at: None, expires_at: None, },
@@ -139,4 +139,36 @@ async test "a repeated grant needs live gateway evidence before extending the le
   })
   assert_eq(client.plan.link, renewed.link)
   assert_not_eq(client.plan.link.expires_at, original.link.expires_at)
+}
+
+///|
+async test "a time-only renewal leaves the installed DNS pair and WAN path alone" {
+  let settings = { ..@model.Settings::initial(), wan_mode: Dhcp, }
+  let grant = test_grant()
+  let plan = WanPlan::from_grant(settings, grant, 1000UL, None).unwrap()
+  let ports = wired_ports(Some("eth1"), Some("eth0"), profile=Some("native"))
+  let client : WanClient = {
+    carrier: WanCarrier::new(),
+    ports,
+    session: None,
+    plan,
+    discovery: Discovery::ready(),
+    dirty: false,
+  }
+  let previous = ports.services.desired
+  for ntp in [Some([0xc000027cU]), Some([0xc000027bU]), None] {
+    let next = WanPlan::from_grant(
+      settings,
+      { ..grant, reply: { ..grant.reply, ntp, }, },
+      1000UL,
+      None,
+    ).unwrap()
+    client.install(next, ensure_gateway=(_, gateway) => {
+      assert_eq(gateway, "192.0.2.1")
+    })
+    assert_eq(ports.time_sources, ntp.unwrap_or([]).map(dhcp_ipv4))
+    assert_eq(ports.services.desired, previous)
+    assert_eq(client.plan.link, plan.link)
+    assert_false(client.dirty)
+  }
 }

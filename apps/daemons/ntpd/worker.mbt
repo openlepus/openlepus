@@ -1,17 +1,20 @@
 ///|
-/// The LAN server reads this snapshot on every datagram. The poll loop is
-/// the only writer, so a reply never observes a half-updated quality.
+/// The LAN server reads this snapshot on every datagram. Installing a new
+/// revision revokes quality before a retired probe can complete.
 let clock_state : Ref[@ntp.Quality] = Ref(@ntp.Quality::unsynchronized())
 
 ///|
-let active_sources : Ref[Sources] = Ref(sources(""))
+let active_sources : Ref[@router.TimeSources] = Ref({
+  revision: 0UL,
+  addresses: [],
+})
 
 ///|
 /// Return false before applying a result from a retired publication. Check
 /// after every wait, not just after the whole set has been probed.
 async fn collect(
-  selected : Sources,
-  read : async () -> Sources,
+  selected : @router.TimeSources,
+  read : () -> @router.TimeSources,
   query : async (String, Int64) -> Sample?,
   apply : (Sample) -> Unit raise,
   boot_ms : Int64,
@@ -32,37 +35,41 @@ async fn collect(
 }
 
 ///|
-/// Configuration is checked every 200 ms even between upstream polls. LAN
-/// replies independently validate the publication before using its quality.
-async fn poll(fixture_slew : ((Int64) -> Unit raise)?) -> Unit {
-  let mut next_poll = 0L
-  for ;; {
-    let current = read_sources()
-    if current != active_sources.val {
-      active_sources.val = current
-      clock_state.val = @ntp.Quality::unsynchronized()
-      next_poll = 0L
-    }
-    let now = @linux.BootTime.milliseconds()
-    if now >= next_poll {
-      let accepted = collect(
-        current,
-        read_sources,
-        probe,
-        sample => {
-          clock_state.val = @ntp.Quality::unsynchronized()
-          if fixture_slew is Some(write) && adjust(sample, write) {
-            clock_state.val = sample.quality
+/// Each revision owns its outstanding probe. Invalidate quality before
+/// yielding and join the retired probe before acknowledging the next set.
+async fn follow(fixture_slew : ((Int64) -> Unit raise)?) -> Unit {
+  let mut frame = @stdio.stdin.read_exactly(@router.TIME_FRAME)
+  for revision = 1UL; ; revision = revision + 1UL {
+    let current = @router.TimeSources::decode(frame, revision)
+    active_sources.val = current
+    clock_state.val = @ntp.Quality::unsynchronized()
+    @stdio.stdout.write(active_sources.val.installed(@linux.process_id()))
+    @async.with_task_group(group => {
+      if !current.addresses.is_empty() {
+        group.spawn_bg(no_wait=true, () => {
+          for ;; {
+            guard collect(
+              current,
+              () => active_sources.val,
+              probe,
+              sample => {
+                clock_state.val = @ntp.Quality::unsynchronized()
+                if fixture_slew is Some(write) && adjust(sample, write) {
+                  clock_state.val = sample.quality
+                }
+              },
+              @linux.BootTime.milliseconds(),
+            ) else {
+              return
+            }
+            @async.sleep(POLL_MS)
           }
-        },
-        now,
-      )
-      if !accepted {
-        clock_state.val = @ntp.Quality::unsynchronized()
+        })
       }
-      next_poll = @linux.BootTime.milliseconds() + POLL_MS.to_int64()
-    }
-    @async.sleep(200)
+      frame = @stdio.stdin.read_exactly(@router.TIME_FRAME)
+      active_sources.val = { revision: 0UL, addresses: [], }
+      clock_state.val = @ntp.Quality::unsynchronized()
+    })
   }
 }
 
@@ -109,9 +116,14 @@ pub async fn run(
       guard @roles.endpoint_ready(Clock) else {
         fail("NTP supervisor disconnected")
       }
+
+      // The supervised pilot admits static WAN only, with no clock sources.
+      for ;; {
+        @async.sleep(60000)
+      }
     } else {
       @stdio.stdout.write(b"1")
+      follow(fixture_slew)
     }
-    poll(fixture_slew)
   })
 }

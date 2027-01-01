@@ -219,11 +219,12 @@ async fn WanClient::install(
   if change_route || (self.plan.link.resolver, self.plan.alternate) != servers {
     self.ports.set_resolver(servers.0, alternate=servers.1, reload=true)
   }
-  if change_ntp {
-    set_ntp(plan.ntp)
-  }
   self.dirty = false
   self.plan = { ..plan, alternate: servers.1, }
+  // A slow or failed clock observer cannot invalidate an installed route.
+  if change_ntp {
+    self.ports.set_ntp(plan.ntp)
+  }
 }
 
 ///|

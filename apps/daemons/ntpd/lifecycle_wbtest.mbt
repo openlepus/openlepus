@@ -51,27 +51,20 @@ test "NTP accepts eth2 only under the installed virt policy" {
 }
 
 ///|
-test "publication identity distinguishes restored sources from an old attempt" {
-  let a = sources("revision=1:10\n192.0.2.1@wan\n")
-  let b = sources("revision=2:10\n192.0.2.1@wan\n")
-  assert_eq(a.addresses, b.addresses)
-  assert_false(a == b)
-  assert_eq(sources("192.0.2.1@wan\n").addresses, [])
-  assert_eq(sources("revision=3:10\n").addresses, [])
-}
-
-///|
 fn fixture_sample() -> Sample {
   { quality: @ntp.Quality::unsynchronized(), offset_ns: 0L, }
 }
 
 ///|
 async test "retired upstream results cannot reach the clock writer" {
-  let selected = sources("revision=1:10\n192.0.2.1@wan\n")
+  let selected = @router.TimeSources::{
+    revision: 1UL,
+    addresses: ["192.0.2.1"],
+  }
   let applied = Ref(false)
   let accepted = collect(
     selected,
-    () => sources("revision=2:10\n192.0.2.1@wan\n"),
+    () => @router.TimeSources::{ revision: 2UL, addresses: ["192.0.2.1"], },
     (_, _) => Some(fixture_sample()),
     _ => applied.val = true,
     0L,
@@ -82,7 +75,10 @@ async test "retired upstream results cannot reach the clock writer" {
 
 ///|
 async test "a failed source does not prevent a healthy source or later recovery" {
-  let selected = sources("revision=1:10\n192.0.2.1@wan\n192.0.2.2@wan\n")
+  let selected = @router.TimeSources::{
+    revision: 1UL,
+    addresses: ["192.0.2.1", "192.0.2.2"],
+  }
   let applied = Ref(0)
   let attempted = Ref(0)
   for _ in 0..<2 {
