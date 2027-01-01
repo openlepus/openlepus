@@ -115,16 +115,23 @@ fn State::native_dns(self : State) -> Bool {
 }
 
 ///|
+priv enum DirectImage {
+  Wired
+  Board
+  RadioLab
+}
+
+///|
 /// The device carries both workers. Only isolated comparison images
 /// include a reference daemon and can select a different service layout.
-fn wired_services(
+fn direct_services(
   requested : String?,
   dhcp~ : Bool,
   dns~ : Bool,
   reference~ : Bool,
-  board~ : Bool = false,
+  image~ : DirectImage = Wired,
 ) -> String? raise {
-  if reference && !board {
+  if reference && !(image is Board) {
     // A comparison executable is never an implicit replacement for
     // a missing native worker. Check the entire selected pair.
     return match (requested, dhcp, dns) {
@@ -134,26 +141,40 @@ fn wired_services(
       _ => fail("ambiguous LAN service ownership")
     }
   }
-  guard !reference && dhcp && dns && requested is None else {
-    fail("expected both built-in LAN services and no profile override")
+  let expected = match image {
+    RadioLab => Some("native")
+    Wired | Board => None
+  }
+  guard !reference && dhcp && dns && requested == expected else {
+    fail("unexpected native LAN service selection")
   }
   Some("native")
 }
 
 ///|
-/// Resolve the direct wired image once per process, before starting any
-/// lease watchers or reporting health. Lab and installed boots keep their
-/// own launch contracts.
+/// Resolve a direct router before discovering ports or watching leases.
+/// Installed media keep their own launch contract.
 pub async fn prepare_lan_services() -> String? {
   let requested = @env.get_env_var("OPENLEPUS_SERVICES")
-  guard is_router() && @fs.exists("/network") else { return requested }
-  let profile = wired_services(
+  guard is_router() else { return requested }
+  let image : DirectImage = if @fs.exists("/network") {
+    if @ports.r3_uplink(@env.get_env_var("OPENLEPUS_WAN")) ||
+      @ports.r3_lan(@env.get_env_var("OPENLEPUS_LAN")) {
+      Board
+    } else {
+      Wired
+    }
+  } else if @env.get_env_var("OPENLEPUS_SLOT") is None && @fs.exists("/lab") {
+    RadioLab
+  } else {
+    return requested
+  }
+  let profile = direct_services(
     requested,
     dhcp=@fs.exists("/usr/sbin/lepus-dhcpd"),
     dns=@fs.exists("/usr/sbin/lepus-dnsd"),
     reference=@fs.exists("/usr/sbin/dnsmasq"),
-    board=@ports.r3_uplink(@env.get_env_var("OPENLEPUS_WAN")) ||
-      @ports.r3_lan(@env.get_env_var("OPENLEPUS_LAN")),
+    image~,
   )
   if profile != live.profile {
     live.profile = profile

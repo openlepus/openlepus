@@ -1,6 +1,6 @@
 ///|
 test "a standalone wired image requires both workers with no service override" {
-  let profile = wired_services(None, dhcp=true, dns=true, reference=false)
+  let profile = direct_services(None, dhcp=true, dns=true, reference=false)
   assert_eq(profile, Some("native"))
   let state = State("/run", profile~)
   assert_true(state.native_dns() && state.leases.native)
@@ -21,7 +21,7 @@ test "a standalone wired image requires both workers with no service override" {
       (Some("native"), true, true, false),
       (Some("split"), true, true, false),
     ] {
-    try wired_services(requested, dhcp~, dns~, reference~) catch {
+    try direct_services(requested, dhcp~, dns~, reference~) catch {
       _ => ()
     } noraise {
       _ => fail("accepted a missing or conflicting provider")
@@ -35,27 +35,56 @@ test "a standalone wired image requires both workers with no service override" {
       ("dns", false, true),
     ] {
     assert_eq(
-      wired_services(Some(name), dhcp~, dns~, reference=true),
+      direct_services(Some(name), dhcp~, dns~, reference=true),
       Some(name),
     )
   }
   assert_eq(
-    wired_services(None, dhcp=true, dns=true, reference=false, board=true),
+    direct_services(None, dhcp=true, dns=true, reference=false, image=Board),
     Some("native"),
   )
   for requested in [None, Some("native"), Some("combined")] {
     try
-      wired_services(
+      direct_services(
         requested,
         dhcp=false,
         dns=false,
         reference=true,
-        board=true,
+        image=Board,
       )
     catch {
       _ => ()
     } noraise {
       _ => fail("reference image admitted on board ports")
+    }
+  }
+}
+
+///|
+test "direct radio guests require the requested workers before discovery" {
+  fn select(requested : String?, reference : Bool) -> String? raise {
+    direct_services(
+      requested,
+      dhcp=!reference,
+      dns=!reference,
+      reference~,
+      image=RadioLab,
+    )
+  }
+  assert_eq(select(Some("native"), false), Some("native"))
+  assert_eq(select(Some("combined"), true), Some("combined"))
+  for
+    (requested, reference) in [
+      (None, false),
+      (None, true),
+      (Some("other"), true),
+      (Some("native"), true),
+      (Some("combined"), false),
+    ] {
+    try select(requested, reference) catch {
+      _ => ()
+    } noraise {
+      _ => fail("radio profile did not identify its workers")
     }
   }
 }
