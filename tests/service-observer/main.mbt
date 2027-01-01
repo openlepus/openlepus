@@ -46,6 +46,7 @@ const NTP = 6
 priv enum Command {
   Snapshot(Bool)
   WiredPath
+  Recovery
   Trial
   DisableForwarding
   Interrupt(Int32)
@@ -64,6 +65,7 @@ fn Profile::command(
 ) -> Command? {
   match (self, line) {
     (Native, b"disable-forwarding") if supervised => Some(DisableForwarding)
+    (Native, b"recovery") => Some(Recovery)
     (Native, b"trial") if supervised => Some(Trial)
     (Native, b"wired-path") if supervised => Some(WiredPath)
     (_, b"snapshot") => Some(Snapshot(false))
@@ -126,6 +128,14 @@ fn Layout::execute(self : Layout, line : Bytes) -> Bool {
       println("MC1 trial \{last} \{deadline.stringify()} \{token}")
       return true
     }
+    Some(Recovery) => {
+      guard @proc.text("/run/journal/network", 12288) is Some(text) &&
+        recovery(text) is Some(events) else {
+        return false
+      }
+      println("MC1 recovery " + events)
+      return true
+    }
     Some(WiredPath) => {
       println("MC1 path " + wired_path())
       return true
@@ -163,7 +173,8 @@ fn Layout::execute(self : Layout, line : Bytes) -> Bool {
     Duplicate =>
       return duplicate_owner(@utf8.encode(self.paths[NETWORK] + "\u0000")) == 0
     Interrupt(role) => return self.interrupt(s, role, line)
-    DisableForwarding | Trial | WiredPath | Intent | Reboot => return false
+    Recovery | DisableForwarding | Trial | WiredPath | Intent | Reboot =>
+      return false
   }
   true
 }
@@ -333,4 +344,43 @@ fn main {
       println("MC1 error")
     }
   }
+}
+
+///|
+/// Report only the wired service timeline. Never forward operation IDs,
+/// session identifiers or arbitrary strings from the guest journal.
+fn recovery(text : String) -> String? {
+  let window = @json.parse(text, reject_duplicate_keys=true) catch {
+    _ => return None
+  }
+  guard window
+    is {
+      "writer": "Network",
+      "entries": Array(rows),
+      "stale": false,
+      "dropped": 0,
+      "failures": 0,
+      ..
+    } &&
+    rows.length() <= 32 else {
+    return None
+  }
+  let events = []
+  for row in rows {
+    if row is { "subject": ["Service", "LanDhcpDns"], .. } {
+      guard row
+        is {
+          "seq": Number(seq, ..),
+          "kind": String(kind),
+          "last": String(at),
+          ..
+        } &&
+        kind is ("Missing" | "Repairing" | "Recovered" | "Unknown" | "Failed") else {
+        return None
+      }
+      let last = @string.parse_uint64(at) catch { _ => return None }
+      events.push("\{seq.to_int()}:\{kind}:\{last}")
+    }
+  }
+  Some("events=" + events.join(","))
 }

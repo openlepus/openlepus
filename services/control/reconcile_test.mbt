@@ -114,31 +114,53 @@ async test "a later healthy observation does not credit an unverified repair" {
     },
     clock_ms=() => now.val,
   )
-  assert_eq(controller.poll(()), Some(TimedOut))
+  let events : Array[@model.EventKind] = []
+  async fn poll() -> @model.Condition? {
+    controller.poll((), record=kind => events.push(kind))
+  }
+  assert_eq(poll(), Some(TimedOut))
   assert_eq(controller.repairs(), 0UL)
   now.val = 1999L
-  assert_eq(controller.poll(()), None)
+  assert_eq(poll(), None)
   now.val = 2000L
-  assert_eq(controller.poll(()), Some(TimedOut))
+  assert_eq(poll(), Some(TimedOut))
   condition = Ready
   now.val = 5999L
-  assert_eq(controller.poll(()), None)
+  assert_eq(poll(), None)
+  assert_eq(events, [Missing, Repairing, Unknown])
   now.val = 6000L
-  assert_eq(controller.poll(()), Some(Ready))
+  assert_eq(poll(), Some(Ready))
   assert_eq(starts, 1)
   assert_eq(controller.repairs(), 0UL)
+  assert_eq(events, [Missing, Repairing, Unknown, Recovered])
   // Recovery resets both the next probe and the retry after another miss.
   condition = Drifted
   now.val = 7999L
-  assert_eq(controller.poll(()), None)
+  assert_eq(poll(), None)
   now.val = 8000L
-  assert_eq(controller.poll(()), Some(TimedOut))
+  assert_eq(poll(), Some(TimedOut))
   assert_eq(starts, 2)
   now.val = 9999L
-  assert_eq(controller.poll(()), None)
+  assert_eq(poll(), None)
   now.val = 10000L
-  assert_eq(controller.poll(()), Some(TimedOut))
+  assert_eq(poll(), Some(TimedOut))
   assert_eq(starts, 2)
+  // A disabled resource ends this incident. Re-enabling it is not recovery.
+  condition = Disabled
+  now.val = 14000L
+  assert_eq(poll(), Some(Disabled))
+  condition = Ready
+  now.val = 16000L
+  assert_eq(poll(), Some(Ready))
+  assert_eq(events, [
+    Missing,
+    Repairing,
+    Unknown,
+    Recovered,
+    Missing,
+    Repairing,
+    Unknown,
+  ])
 }
 
 ///|
