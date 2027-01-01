@@ -2,7 +2,7 @@ name: Public ARM64 inputs
 description: Reuse the public files installed by the system image package recipes
 inputs:
   profile:
-    description: sysroot, efi, device or alpine
+    description: sysroot, efi, device, alpine or reference
     required: true
 runs:
   using: composite
@@ -12,7 +12,11 @@ runs:
       env:
         PROFILE: ${{ inputs.profile }}
         ACTION: ${{ hashFiles('.github/actions/arm64-inputs/action.yml', '.github/ci/arm64-inputs.sh', 'tools/setup/versions.sh') }}
-        RECIPE: ${{ inputs.profile == 'device' && hashFiles('tools/setup/alpine-packages.sh', 'platform/linux/device.packages') || inputs.profile == 'alpine' && hashFiles('tools/setup/alpine-packages.sh', 'platform/linux/*.packages') || hashFiles('tools/setup/ubuntu-packages.sh') }}
+        RECIPE: >-
+          ${{ inputs.profile == 'device' && hashFiles('tools/setup/alpine-packages.sh', 'platform/linux/device.packages')
+          || inputs.profile == 'alpine' && hashFiles('tools/setup/alpine-packages.sh', 'platform/linux/device.packages', 'platform/linux/lab.packages')
+          || inputs.profile == 'reference' && hashFiles('tools/setup/alpine-packages.sh', 'platform/linux/*.packages')
+          || hashFiles('tools/setup/ubuntu-packages.sh') }}
       run: |
         echo "key=arm64-$PROFILE-$ACTION-$RECIPE-$(date -u +%F)" >> "$GITHUB_OUTPUT"
         echo "path=$RUNNER_TEMP/arm64-$PROFILE" >> "$GITHUB_OUTPUT"

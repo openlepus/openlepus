@@ -194,7 +194,10 @@ async test "clean build and first-request dispatch keep their narrower runner pl
 }
 
 ///|
-async fn selected_matrix(suites : Array[String]) -> Json {
+async fn selected_matrix(
+  suites : Array[String],
+  storage~ : Bool = false,
+) -> Json {
   let script =
     #|set -eo pipefail
     #|jq -r -f .github/ci/guest-matrix.jq <<< "$PLAN" | sed -n 's/^matrix=//p'
@@ -205,7 +208,7 @@ async fn selected_matrix(suites : Array[String]) -> Json {
     inherit_env=false,
     extra_env={
       "PATH": @env.get_env_var("PATH").unwrap(),
-      "PLAN": expected(suites).stringify(),
+      "PLAN": expected(suites, storage~).stringify(),
     },
     stdout=Collect,
     accepted_exit_code=c => c == 0,
@@ -234,6 +237,7 @@ async test "selected EFI profiles run independently while clean builds stay seri
       "include": [
         {
           "suite": "all",
+          "reference": true,
           "media": "media",
           "efi": true,
           "boot": true,
@@ -246,7 +250,34 @@ async test "selected EFI profiles run independently while clean builds stay seri
   )
   let smoke = selected_matrix(["smoke"])
   assert_true(
-    smoke is { "include": [{ "suite": "smoke", "smoke": true, .. }], .. },
+    smoke
+    is {
+      "include": [{ "suite": "smoke", "smoke": true, "reference": false, .. }],
+      ..
+    },
+  )
+}
+
+///|
+async test "only comparison suites request the extra package store" {
+  let plan = selected_matrix(
+    ["smoke", "network", "boot", "first-https", "native", "services", "install"],
+    storage=true,
+  )
+  assert_true(
+    plan
+    is {
+      "include": [
+        { "suite": "smoke", "reference": true, .. },
+        { "suite": "network", "reference": true, .. },
+        { "suite": "boot", "reference": true, .. },
+        { "suite": "first-https", "reference": true, .. },
+        { "suite": "native", "reference": true, .. },
+        { "suite": "services", "reference": false, .. },
+        { "suite": "install", "reference": false, .. },
+      ],
+      ..
+    },
   )
 }
 

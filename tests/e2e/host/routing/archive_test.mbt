@@ -42,12 +42,18 @@ async test "wired device archive excludes peer programs, radio tools and test id
     ).stdout_binary()
     assert_true(!data.is_empty() && keys.find(data) is Some(_))
   }
-  let (_, reference) = archive("reference")
-  assert_eq(reference, ["usr/sbin/dnsmasq"])
-  assert_false(files.contains(reference[0]) || fixture.contains(reference[0]))
+  assert_false(
+    files.contains("usr/sbin/dnsmasq") || fixture.contains("usr/sbin/dnsmasq"),
+  )
+  let profiles = ["native"]
+  if @lab.profile() != "native" {
+    let (_, reference) = archive("lab/reference")
+    assert_eq(reference, ["usr/sbin/dnsmasq"])
+    profiles.append(["combined", "dhcp"])
+  }
   let dir = @fs.tmpdir(prefix="openlepus-layers-")
   defer @async.protect_from_cancel(() => @fs.remove(dir, recursive=true))
-  for services in ["combined", "dhcp", "native"] {
+  for services in profiles {
     let root = @lab.wired_image(dir, services~)
     let paths = @process.run("unsquashfs", ["-ls", root], stdout=Collect, accepted_exit_code=c => {
       c == 0

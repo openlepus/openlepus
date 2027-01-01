@@ -62,7 +62,9 @@ moon run tools/build.mbtx -- arm64 guest
 moon run tools/image.mbtx -- lab
 ```
 
-The prebuilt wired and wireless lab roots use OpenLepus DHCP and DNS. The full lab build also creates a separate `reference.cpio` for comparisons. Mixed profiles add it when assembling their test root.
+The default lab and its wired and wireless guests use OpenLepus DHCP and DNS. Leave `OPENLEPUS_SERVICES` unset for native tests.
+
+For comparisons, build with `moon run tools/image.mbtx -- lab --reference` and select `combined`, `split`, `dhcp` or `dns` through `OPENLEPUS_SERVICES`. The alternating wired HTTPS tests and direct lab reference media also need this build. Use a package store that includes [the comparison package](../platform/linux/reference.packages) or unset `OPENLEPUS_ALPINE_STORE` for a fresh download. Only comparison roots add `lab/reference.cpio`. Rebuilding the default lab retires the layer.
 
 If the build container provides a standalone esbuild matching the Web lockfile, keep it on the path. The npm launcher requires Node.js in the same environment.
 

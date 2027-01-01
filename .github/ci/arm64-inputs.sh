@@ -1,15 +1,19 @@
 #!/usr/bin/env bash
 set -euo pipefail
 source tools/setup/versions.sh
-if [[ "$PROFILE" == alpine || "$PROFILE" == device ]]; then
+packages=()
+if [[ "$PROFILE" == alpine || "$PROFILE" == reference || "$PROFILE" == device ]]; then
   mapfile -t packages < platform/linux/device.packages
-  if [[ "$PROFILE" == alpine ]]; then
+  if [[ "$PROFILE" != device ]]; then
     mapfile -t -O "${#packages[@]}" packages < platform/linux/lab.packages
+  fi
+  if [[ "$PROFILE" == reference ]]; then
+    mapfile -t -O "${#packages[@]}" packages < platform/linux/reference.packages
   fi
 fi
 if [[ "$HIT" != true ]] || ! (cd "$STORE" && sha256sum --check --status SHA256SUMS); then
   if [[ -e "$STORE" ]]; then mv "$STORE" "$(mktemp -d)/incomplete"; fi
-  if [[ "$PROFILE" == alpine || "$PROFILE" == device ]]; then
+  if (( ${#packages[@]} )); then
     mkdir -p "$STORE/files/"{root,apk}
     # Avoid pulling the image for every target. Retry transport failures
     # before invoking the unchanged, signature-checking package recipe.
@@ -25,7 +29,7 @@ if [[ "$HIT" != true ]] || ! (cd "$STORE" && sha256sum --check --status SHA256SU
   HIT=false
 fi
 case "$PROFILE" in
-  alpine|device)
+  alpine|reference|device)
     for package in "${packages[@]}"; do
       test -s "$STORE/files/apk/$package.apk"
     done

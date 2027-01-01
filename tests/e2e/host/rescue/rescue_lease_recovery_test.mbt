@@ -1,16 +1,20 @@
 ///|
-async test "Web Rescue keeps volatile leases separate from the returning Linux owner" {
-  let profile = @lab.profile()
-  guard profile is ("native" | "dhcp") else {
-    println("Set OPENLEPUS_SERVICES=dhcp or native for lease handoff")
-    return
-  }
-  let dns = profile == "native"
+async test "DHCP-only Rescue keeps volatile leases separate from the returning Linux owner" {
+  lease_handoff(dns=false)
+}
+
+///|
+async test "Rescue with DNS returns leases and name ownership to Linux" {
+  lease_handoff(dns=true)
+}
+
+///|
+async fn lease_handoff(dns~ : Bool) -> Unit {
   let linux = b"\x0a\x2a\x00\x64"
   let rescue = b"\x0a\x00\x02\x20"
   let reserved = b"\x0a\x2a\x00\x67"
   async fn owner(link : @network.Link) -> Unit {
-    if !dns {
+    if !dns && !link.scope.router {
       return
     }
     let router = link.scope.router
