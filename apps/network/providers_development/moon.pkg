@@ -1,6 +1,5 @@
 import {
   "openlepus/network/command_catalog/development",
-  "openlepus/network/provider_runtime",
   "openlepus/network/internal/shell_entry",
   "openlepus/services/shell/commands_development" @shell_commands,
 }

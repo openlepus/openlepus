@@ -1,6 +1,5 @@
 import {
   "openlepus/network/command_catalog/maintenance",
-  "openlepus/network/provider_runtime",
   "openlepus/network/internal/shell_entry",
   "openlepus/services/shell/commands" @shell_commands,
 }
@@ -8,6 +7,7 @@ import {
 import {
   "openlepus/network/command_catalog/production",
   "moonbitlang/core/async",
+  "openlepus/network/provider_runtime",
 } for "wbtest"
 
 pkgtype(kind: "executable")

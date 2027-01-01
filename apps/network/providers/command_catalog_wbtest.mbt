@@ -58,11 +58,17 @@ test "WAN callback markers cannot select generated commands" {
 }
 
 ///|
-async test "maintenance command selection keeps shell aliases and arguments distinct" {
-  assert_eq(command_invocation(["/bin/lsh"], _ => None), Some(("lsh", [])))
-  assert_eq(command_invocation(["-lsh"], _ => None), Some(("-lsh", [])))
+async test "maintenance uses the command name and rejects marked WAN callbacks" {
   assert_eq(
-    command_invocation(["/bin/lsh", "--invalid"], _ => None),
+    @provider_runtime.direct_selector(["/bin/lsh"], _ => None),
+    Some(("lsh", [])),
+  )
+  assert_eq(
+    @provider_runtime.direct_selector(["-lsh"], _ => None),
+    Some(("-lsh", [])),
+  )
+  assert_eq(
+    @provider_runtime.direct_selector(["/bin/lsh", "--invalid"], _ => None),
     Some(("lsh", ["--invalid"])),
   )
   for
@@ -70,37 +76,25 @@ async test "maintenance command selection keeps shell aliases and arguments dist
       ("/sbin/lepus", "lepus"),
       ("/bin/lepus-shell", "lepus-shell"),
     ] {
-    assert_eq(command_invocation([path], _ => None), Some((name, [])))
+    assert_eq(
+      @provider_runtime.direct_selector([path], _ => None),
+      Some((name, [])),
+    )
     assert_eq(@maintenance.dispatch(name, [], (_, _) => false), None)
   }
   assert_eq(
-    command_invocation(["/bin/status", "--bad"], _ => None),
+    @provider_runtime.direct_selector(["/bin/status", "--bad"], _ => None),
     Some(("status", ["--bad"])),
   )
-  for path in ["lepus", "/sbin/lepus"] {
-    assert_eq(command_invocation([path, "shell"], _ => None), Some(("lsh", [])))
-    assert_eq(
-      @provider_runtime.direct_selector([path, "shell"], _ => None),
-      Some(("lepus", ["shell"])),
-    )
-    assert_eq(
-      command_invocation([path, "shell", "extra"], _ => None),
-      Some(("lepus", ["shell", "extra"])),
-    )
-  }
+  assert_eq(@provider_runtime.direct_selector([], _ => None), None)
   assert_eq(
-    command_invocation(["/bin/lepus", "shell"], _ => None),
-    Some(("lepus", ["shell"])),
-  )
-  assert_eq(command_invocation([], _ => None), None)
-  assert_eq(
-    command_invocation(["/sbin/dhcpd", "shell"], _ => None),
+    @provider_runtime.direct_selector(["/sbin/dhcpd", "shell"], _ => None),
     Some(("dhcpd", ["shell"])),
   )
   for marker in ["OPENLEPUS_WAN_CLIENT_ID", "OPENLEPUS_WAN_INTERFACE"] {
-    for args in [["/bin/lsh"], ["lepus", "shell"]] {
+    for args in [["/bin/lsh"], ["-lsh"]] {
       assert_eq(
-        command_invocation(args, name => {
+        @provider_runtime.direct_selector(args, name => {
           if name == marker {
             Some("marked")
           } else {
