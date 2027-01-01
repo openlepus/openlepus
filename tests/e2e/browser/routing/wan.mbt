@@ -277,6 +277,8 @@ async fn wan(lab : Lab) -> Unit {
     linux_wan(ip=b, gateway="198.51.100.1", resolver="203.0.113.54")
     ignore(check_dns(lab.subscription(en), page, en, true))
   }
+  let reader = lab.readers.last().unwrap().1
+  let previous = reader.next()
   send("router", "kill-owner")
   ignore(
     @string.parse_int(
@@ -286,6 +288,30 @@ async fn wan(lab : Lab) -> Unit {
   expect("router", "^routing ready ")
   live(second)
   linux_wan(ip=b, gateway="198.51.100.1", resolver="203.0.113.54")
+  // Require the open dashboard to reconnect by itself before any reload.
+  let resumed = @async.with_timeout(30000, () => {
+    errdefer reader.report("WAN owner replacement", false)
+    for ;; {
+      if reader.current is Some(feed) && !feed.closed && feed.id != previous.id {
+        while !feed.frames.is_empty() {
+          let frame = feed.frames.remove(0)
+          let net = frame_network(frame)
+          if frame["type"].to_string() == "snapshot" &&
+            !@js.is_undefined(net) &&
+            json(net["controller"]) == Json::string("Current") &&
+            json(net["wan"]["address"]) == Json::string(b) {
+            return Subscription::{ feed, data: frame["data"], }
+          }
+        }
+      }
+      @async.sleep(15)
+    }
+  })
+  let recovered = resumed.data["network.status"]
+  assert_eq(json(recovered["settings"]), json(leased))
+  assert_true(@js.is_undefined(recovered["trial_id"]))
+  active(b, 30000, false)
+  ignore(check_dns(resumed, page, en, true))
   upstream("off", "offline")
   send("router", "reboot")
   expect("router", "init: ready pid=1", timeout=240000)
