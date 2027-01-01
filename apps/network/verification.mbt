@@ -208,6 +208,30 @@ async fn lab_control(point : Checkpoint) -> Unit {
       report_wan(services)
       return
     }
+    ("wan-drop-default" | "wan-resolver-generation", Observe(services)) => {
+      @fs.remove(path, allow_missing=true)
+      guard services.channel is Some(channel) &&
+        services.current(channel) &&
+        channel.installed is Some(_) else {
+        fail("no installed resolver")
+      }
+      if action == "wan-drop-default" {
+        // Only the first gateway of the isolated DHCP peer is eligible.
+        let wan = discover_ports().wan
+        let index = @string.parse_int(
+          @fs.read_text("/sys/class/net/" + wan + "/ifindex").trim().to_owned(),
+        )
+        guard @netlink.mutate(
+            DeleteDefaultRoute(index, b"\xc0\x00\x02\x01"),
+            47U,
+          )
+          is Applied else {
+          fail("fixture route removal failed")
+        }
+      }
+      println("owner: resolver generation=\{channel.generation}")
+      return
+    }
     ("wan-carrier", Observe(_)) => {
       @fs.remove(path, allow_missing=true)
       let wan = discover_ports().wan

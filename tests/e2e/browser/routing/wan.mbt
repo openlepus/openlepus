@@ -48,10 +48,14 @@ async fn linux_wan(
   ip~ : String = "",
   gateway~ : String = "192.0.2.1",
   resolver~ : String = "",
+  default_route~ : Bool = true,
 ) -> Unit {
   let rows = []
   if ip != "" {
-    rows.append(["inet " + ip, "default via " + gateway])
+    rows.push("inet " + ip)
+    if default_route {
+      rows.push("default via " + gateway)
+    }
   }
   if resolver != "" {
     rows.push("server=" + resolver)
@@ -204,6 +208,17 @@ async fn wan(lab : Lab) -> Unit {
   live(first)
   let restored = lab.subscription(en)
   let initial = number(restored.data["network.status"]["uplink"]["expires_at"])
+  // Lose only the route. Keep the DHCP lease and the resolver channel
+  // alive until a real renewal of the same address repairs forwarding.
+  let dhcp_before = workers("dhcp-status")
+  let generation = if profile() == "native" {
+    let before = control("router\ncommand\nwan-drop-default")
+    linux_wan(ip=a, resolver=r, default_route=false)
+    live("^probe failed$")
+    Some(before)
+  } else {
+    None
+  }
   let renewed = frame_network(
       observe(restored.feed, 80000, f => {
         let net = frame_network(f)
@@ -218,6 +233,13 @@ async fn wan(lab : Lab) -> Unit {
       changed(bound["uplink"], { "expires_at": json(renewed["expires_at"]) }),
     ),
   )
+  linux_wan(ip=a, resolver=r)
+  live(first)
+  assert_eq(workers("dns-status"), services)
+  assert_eq(workers("dhcp-status"), dhcp_before)
+  if generation is Some(before) {
+    assert_eq(control("router\ncommand\nwan-resolver-generation"), before)
+  }
   async fn upstream(action : String, reply : String) -> Unit {
     send("upstream", "uplink-" + action)
     expect("upstream", "^uplink " + reply + "$")

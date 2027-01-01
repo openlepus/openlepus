@@ -105,6 +105,8 @@ fn command(line : StringView, pid : Int32, test_owner : Int32) -> ExitAction? {
     | "owner-status"
     | "wan-status"
     | "wan-carrier"
+    | "wan-drop-default"
+    | "wan-resolver-generation"
     | "pause-lan-dns"
     | "resume-lan-dns"
     | "hide-lan-pid"
