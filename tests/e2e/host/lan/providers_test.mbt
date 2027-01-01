@@ -899,3 +899,92 @@ async test "supervised wired trials preserve the original confirmation window" {
     assert_eq(ticket("10.42.0.160"), "")
   })
 }
+
+///|
+/// No dashboard or management subscription drives the lease transition.
+/// Both upstream addresses require a default route. The clock peer accepts
+/// only the new WAN source, and the first DNS answer is still cacheable.
+async test "WAN lease replacement moves DNS and time without replacing LAN workers" {
+  guard @lab.profile() == "native" else { return }
+  @lab.isolated(timeout=230000, (group, dir) => {
+    let args = provider_args(dir)
+    let i = args.search("-append").unwrap() + 1
+    args[i] += " OPENLEPUS_DEFAULT_WAN=dhcp"
+    let listener = lan_listener(args)
+    defer listener.close()
+    let vm = @lab.console(group, args)
+    defer @async.protect_from_cancel(() => vm.machine.stop())
+    ignore(vm.until("^init: ready pid=1$"))
+    let peer = @lab.qemu(
+      @lab.artifact("lab.sqfs"),
+      "OPENLEPUS_ROLE=upstream OPENLEPUS_STATION=verify OPENLEPUS_UPLINK=verify",
+    )
+    @lab.link(
+      peer,
+      "wan",
+      "11:02",
+      "server=off,addr.type=unix,addr.path=" + dir + "/wan",
+    )
+    let upstream = @lab.console(group, peer)
+    defer @async.protect_from_cancel(() => upstream.machine.stop())
+    ignore(vm.until("^routing ready wan=eth1 lan=eth0$"))
+    let socket = listener.accept()
+    defer socket.close()
+    let link = @network.Link::new(
+      socket,
+      b"\x52\x54\x00\x00\x12\x01",
+      timeout=1000,
+    )
+    let desk = link.bind(10, "desk")
+    let phone = link.bind(11, "phone")
+    assert_not_eq(desk, phone)
+    async fn external(n : Int32, address : Bytes, origin : Bytes) {
+      let query = @network.question(link.next_id(), "transfer.example.com")
+      @network.udp(
+        socket,
+        @network.client(n),
+        link.gateway,
+        address,
+        link.scope.server,
+        49156,
+        53,
+        query,
+      )
+      let record = @network.dns_record(1, origin, ttl=300)
+      assert_eq(
+        link.receive(n, address, 53),
+        @network.dns_answer(query, record~, aa=true),
+      )
+    }
+    ignore(upstream.until("^uplink clock 203.0.113.123 source=192.0.2.40$"))
+    external(10, desk, b"\xcb\x00\x71\x50")
+    let before = census(vm)
+    upstream.send("uplink-next")
+    ignore(upstream.until("^uplink ready 198.51.100.1$"))
+    let mut changed = false
+    let mut probes = 0
+    @async.with_task_group(tasks => {
+      tasks.spawn_bg(() => {
+        ignore(
+          upstream.until(
+            "^uplink clock 203.0.113.124 source=198.51.100.60$",
+            timeout=165000,
+          ),
+        )
+        changed = true
+      })
+      while !changed {
+        link.lookup(10, desk, "phone", Some(phone))
+        link.lookup(11, phone, "desk", Some(desk))
+        probes += 1
+        @async.sleep(1000)
+      }
+    })
+    assert_true(probes > 0)
+    external(11, phone, b"\xcb\x00\x71\x51")
+    assert_eq(link.request(10, "desk", 3, Some(desk), unicast=true), desk)
+    assert_eq(link.request(11, "phone", 3, Some(phone), unicast=true), phone)
+    before.compare(census(vm))
+    println("WAN source transition local DNS pairs=\{probes}")
+  })
+}

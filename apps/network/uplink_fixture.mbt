@@ -76,7 +76,12 @@ async fn uplink_peer() -> Unit {
     // Static mode still resolves through its original gateway.
     let serving = if dual { backup } else { primary }
     let servers = if dual { primary + "," + backup } else { primary }
-    for ip in [serving, origin] {
+    let clock = if action == "uplink-next" {
+      "203.0.113.124"
+    } else {
+      "203.0.113.123"
+    }
+    for ip in [serving, origin, clock] {
       peer_ip(["addr", "add", "\{ip}/32", "dev", "eth0"])
     }
     let args = [
@@ -93,6 +98,7 @@ async fn uplink_peer() -> Unit {
       "--no-ping",
       "--dhcp-range=\{offer},\{offer},\{mask},2m",
       "--dhcp-option=3,\{gateway}",
+      "--dhcp-option=42,\{clock}",
       "--dhcp-option=6,\{servers}",
       "--host-record=transfer.example.com,\{origin}",
       "--dhcp-leasefile=/run/\{offer}.leases",
@@ -107,11 +113,48 @@ async fn uplink_peer() -> Unit {
     }
     start_dns(args)
     @async.with_task_group(group => {
+      let time = @socket.UdpServer(@socket.Addr(@socket.IpAddr(clock), 123))
+      group.add_defer(() => time.close())
+      group.spawn_bg(no_wait=true, () => answer_clock(time, clock, offer))
       ignore(serve_uplink(group, @socket.Addr(@socket.IpAddr(origin), 80)))
       println("uplink ready \{gateway}")
       action = peer_action()
     })
     Daemon::LanDns.stop()
     peer_ip(["addr", "flush", "dev", "eth0"])
+  }
+}
+
+///|
+/// An independent WAN endpoint. Require the current lease as the packet
+/// source and echo the request timestamp. No guest sets the system clock.
+async fn answer_clock(
+  server : @socket.UdpServer,
+  clock : String,
+  offer : String,
+) -> Unit {
+  for ;; {
+    let (packet, peer) = server.recv(max_len=68)
+    guard peer.ip == @socket.IpAddr(offer) &&
+      @ntp.parse(packet) is Some(asked) &&
+      @ntp.Timestamp::from_unix_nanoseconds(@linux.Realtime.nanoseconds())
+      is Some(now) else {
+      continue
+    }
+    let boot = @linux.BootTime.milliseconds()
+    let quality : @ntp.Quality = {
+      ..@ntp.Quality::unsynchronized(),
+      leap: NoWarning,
+      stratum: 2,
+      reference: now,
+      synchronized: true,
+      root_dispersion: 0U,
+      error_ns: 0L,
+      updated_at_boot_ms: boot,
+    }
+    if @ntp.answer(asked, quality, now, now, boot, serving=true) is Reply(reply) {
+      server.send(reply.encode(), peer)
+      println("uplink clock \{clock} source=\{offer}")
+    }
   }
 }

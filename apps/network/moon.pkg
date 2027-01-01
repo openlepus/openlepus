@@ -6,6 +6,7 @@ import {
   "moonbitlang/core/encoding/hex",
   "moonbitstack/mooncrypt/hash/sha2",
   "openlepus/model",
+  "openlepus/model/service/ntp",
   "openlepus/model/rescue",
   "openlepus/model/service",
   "openlepus/model/service/probe",
