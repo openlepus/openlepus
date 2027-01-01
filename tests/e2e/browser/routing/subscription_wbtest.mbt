@@ -215,3 +215,41 @@ test "routing observations skip empty frames before a network update" {
   )
   assert_eq(frame_network(update)["deadline"].to_string(), "0")
 }
+
+///|
+test "wireless failure diagnostics distinguish an ended trial from a missing trial" {
+  let frames = [
+    @js.json_parse("{}"),
+    @js.json_parse(
+      (
+        #|{"revision":"4","data":{"network.status":{"wireless_request":"Apply"}}}
+      ),
+    ),
+  ]
+  assert_eq(
+    wireless_trace(frames),
+    "revision=4 apply=true trial=false ended=false",
+  )
+  frames.push(
+    @js.json_parse(
+      (
+        #|{"revision":"5","data":{"network.status":{"wireless":{"deadline":44,"trial_id":"private","ssid":"private"}}}}
+      ),
+    ),
+  )
+  assert_eq(
+    wireless_trace(frames),
+    "revision=5 apply=true trial=true ended=false",
+  )
+  frames.push(
+    @js.json_parse(
+      (
+        #|{"revision":"6","data":{"network.status":{"wireless":{"deadline":0}}}}
+      ),
+    ),
+  )
+  assert_eq(
+    wireless_trace(frames),
+    "revision=6 apply=true trial=true ended=true",
+  )
+}
