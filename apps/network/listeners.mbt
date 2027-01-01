@@ -296,6 +296,7 @@ async fn Listeners::launch(
   repair~ : Bool = false,
   replace~ : @service.Instance? = None,
   retry~ : @service.Instance? = None,
+  check_pool~ : @model.Settings? = None,
 ) -> Unit {
   self.start(
     repair~,
@@ -305,6 +306,11 @@ async fn Listeners::launch(
     retire_existing=Some(role => self.retire(role)),
     launch=role => {
       let worker = self.worker(role)
+      // The previous DHCP writer has stopped. Recheck leases granted
+      // between admission and retirement before installing a trial.
+      if check_pool is Some(settings) && @router.lease_conflict(settings) {
+        fail("management address leased during admission")
+      }
       let binding = plan(role)
       if binding is Reference(_) {
         start_dns(binding.arguments(worker))

@@ -253,10 +253,18 @@ async fn Census::check(
     }
     "pending" => {
       ignore(router.until("^settings pending$"))
-      return
+      wait_for(() => self.workers.length() >= 5)
+      assert_eq(self.workers.length(), 5)
+      assert_eq(self.workers[4].0, self.workers[3].0)
+      assert_eq(self.aux.length(), 5)
     }
     "restored" => {
       ignore(router.until("^settings restored$", timeout=65000))
+      wait_for(() => self.workers.length() >= 6)
+      assert_eq(self.workers.length(), 6)
+      assert_eq(self.workers[5].0, self.workers[3].0)
+      assert_eq(self.aux.length(), 5)
+      assert_eq(link.request(10, "Desk", 3, Some(ip), unicast=true), ip)
       assert_eq(self.owners.length(), 1)
     }
     "web-network" | "cli-network" => {

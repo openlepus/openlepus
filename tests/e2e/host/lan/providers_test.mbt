@@ -845,6 +845,7 @@ async test "supervised wired trials preserve the original confirmation window" {
       "\"}"
     }
     async fn apply(last : String) -> String {
+      let prior = census(vm, supervised=true)
       let settings =
         $|{"wan_mode":"Static","wan":"192.0.2.2","wan_prefix":24,"gateway":"192.0.2.1","resolver":"192.0.2.1","lan":"10.42.0.1","lan_prefix":24,"first":"10.42.0.100","last":"\{last}","allow_http":true}
       post("config", settings, "202")
@@ -852,6 +853,7 @@ async test "supervised wired trials preserve the original confirmation window" {
       let token = ticket(last)
       assert_false(token.is_empty())
       let before = census(vm, supervised=true)
+      prior.compare(before, replaced="dhcp")
       before.interrupt(vm, "network")
       ignore(vm.until("^routing ready wan=eth1 lan=eth0$"))
       assert_eq(ticket(last), token)

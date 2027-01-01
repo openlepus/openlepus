@@ -53,7 +53,16 @@ async fn router(
     }
     group.add_defer(() => client.stop())
     async fn reapply(value : @model.Settings) -> Unit {
-      @async.with_timeout(WIRED_APPLY_MS, () => client.activate(value, Restore))
+      @async.with_timeout(WIRED_APPLY_MS, () => {
+        client.activate(
+          value,
+          Restore,
+          previous=match owner.trial {
+            Pending(active, _, _, _) => Some(active)
+            Confirmed(_) => None
+          },
+        )
+      })
     }
     async fn publish_active() -> Unit {
       let (settings, deadline) = owner.trial.status()
@@ -196,7 +205,11 @@ async fn router(
           @async.sleep(400)
           try {
             @async.with_timeout(WIRED_APPLY_MS, () => {
-              client.activate(next, Trial)
+              client.activate(
+                next,
+                Trial,
+                previous=Some(owner.trial.status().0),
+              )
             })
             if board.lab_control is Some(inspect) {
               inspect(Activation)

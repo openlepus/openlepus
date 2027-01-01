@@ -56,8 +56,7 @@ async fn Wired::retains(
   s : @model.Settings,
   repair_forwarding~ : Bool = false,
 ) -> Bool {
-  // Only a replacement controller can inherit an already verified data path.
-  // Trials and rollback must still apply their own settings.
+  // Reuse a static path only after observing its current effective state.
   if s.wan_mode == Static &&
     s.problem(wireless=self.wireless_subnet()) is None &&
     @netlink.static_ports_match(
@@ -78,6 +77,29 @@ async fn Wired::retains(
   } else {
     false
   }
+}
+
+///|
+async fn Wired::replace_pool(
+  self : Wired,
+  settings : @model.Settings,
+  mode : Activation,
+) -> Bool {
+  let services = self.services
+  guard services.worker(Dhcp) is Dhcpd(Lan) &&
+    services.worker(Dns) is Dnsd(Lan) &&
+    services.replacement is None &&
+    services.dhcp.snapshot().running &&
+    services.dns.snapshot().running &&
+    self.retains(settings) else {
+    return false
+  }
+  services.launch(
+    role => self.lan_plan(settings, role~),
+    replace=Some(@service.capture(services.dhcp)),
+    check_pool=if mode is Trial { Some(settings) } else { None },
+  )
+  true
 }
 
 ///|
