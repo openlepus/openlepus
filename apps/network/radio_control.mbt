@@ -4,6 +4,17 @@ extern "C" fn radio_connect(client_path : Bytes, remote : Bytes) -> Int32 = "ope
 
 ///|
 #borrow(path)
+extern "C" fn radio_inode(path : Bytes) -> UInt64 = "openlepus_radio_inode"
+
+///|
+fn check_radio_endpoint(path : Bytes, original : UInt64) -> Unit raise {
+  guard original != 0UL && radio_inode(path) == original else {
+    fail("radio endpoint changed")
+  }
+}
+
+///|
+#borrow(path)
 extern "C" fn radio_unlink(path : Bytes) -> Int32 = "unlink"
 
 ///|
@@ -35,7 +46,10 @@ async fn radio_query(query : RadioQuery) -> String {
     let client_path = @utf8.encode(
       "/run/wifi/query-" + @hex.encode(id) + "\u0000",
     )
-    let fd = radio_connect(client_path, @utf8.encode(remote + "\u0000"))
+    let endpoint = @utf8.encode(remote + "\u0000")
+    let original = radio_inode(endpoint)
+    guard original != 0UL else { fail("radio control unavailable") }
+    let fd = radio_connect(client_path, endpoint)
     guard fd >= 0 else { fail("radio control unavailable") }
     defer ignore(radio_unlink(client_path))
     let socket = @raw_fd.RawFd(radio_fd(fd))
@@ -65,6 +79,7 @@ async fn radio_query(query : RadioQuery) -> String {
       @linux.runtime_ctime(daemon.pidfile()) == stamp else {
       fail("radio owner changed")
     }
+    check_radio_endpoint(endpoint, original)
     result
   })
 }
