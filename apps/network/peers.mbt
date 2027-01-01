@@ -4,13 +4,20 @@ async fn upstream() -> Unit {
     return uplink_peer()
   }
   address("eth0", "192.0.2.1/24")
-  // Independent reference DNS on the WAN peer. Production devices do not
-  // inject lab host records into their own resolver.
-  start_dns([
-    "--no-resolv", "--no-hosts", "--listen-address=192.0.2.1", "--bind-interfaces",
-    "--user=root", "--group=root", "--host-record=origin.example.com,192.0.2.1",
-    "--local=/origin.example.com/", "--pid-file=/run/upstream-dns.pid",
-  ])
+  // Only the isolated WAN peer knows the origin. Keep its TCP and UDP
+  // listeners alive for exactly the lifetime of the HTTP endpoint.
+  let record = @dns.Record::new("origin.example.com", A(0xc0000201U)).unwrap()
+  @dnsd.serve(
+    @socket.Addr(@socket.IpAddr("192.0.2.1"), 53),
+    [record],
+    None,
+    _ => serve_origin(),
+    local_only=true,
+  )
+}
+
+///|
+async fn serve_origin() -> Unit {
   let server = @http.Server(
     @socket.Addr(@socket.IpAddr("192.0.2.1"), 80),
     reuse_addr=true,
