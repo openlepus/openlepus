@@ -54,7 +54,7 @@ fn Daemon::program(self : Daemon) -> String raise {
 
 ///|
 /// The caller sets the launch deadline. Only a confirmed child may outlive
-/// this handshake. DNS keeps both pipes for its resolver control channel.
+/// this handshake. DNS and NTP retain private control pipes.
 async fn Daemon::start_foreground(
   self : Daemon,
   group : @async.TaskGroup,
@@ -66,7 +66,7 @@ async fn Daemon::start_foreground(
   let (ready, channel) = match self {
     Httpd => (b"https ready\n", false)
     Dhcpd(_) => (b"1", false)
-    Ntpd => (b"1", false)
+    Ntpd => (b"1", true)
     Dnsd(_) => (b"1", true)
     _ => fail("expected a foreground daemon")
   }

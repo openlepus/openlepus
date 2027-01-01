@@ -7,11 +7,6 @@ async fn serve(server : @socket.UdpServer) -> Unit {
   for ;; {
     let (packet, peer) = server.recv(max_len=68)
     let received_ns = @linux.Realtime.nanoseconds()
-    // A retired source must not authorize a reply while the poller sleeps.
-    guard read_sources() == active_sources.val else {
-      clock_state.val = @ntp.Quality::unsynchronized()
-      continue
-    }
     let boot_ms = @linux.BootTime.milliseconds()
     guard peer.ip is Ipv4(source) && limiter.allow(source, boot_ms) else {
       continue

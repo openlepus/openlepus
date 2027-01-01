@@ -45,6 +45,7 @@ fn ForegroundSlot::available(self : ForegroundSlot, allowed : Bool) -> UInt64? {
 async fn ForegroundSlot::retire(
   self : ForegroundSlot,
   identify : async () -> Int32?,
+  close_pipes~ : Bool = false,
 ) -> Unit {
   guard self.process is Some(child) &&
     @linux.Process::open(child.pid) is Some(handle) else {
@@ -58,6 +59,10 @@ async fn ForegroundSlot::retire(
     fail("worker identity changed")
   }
   self.process = None
+  if close_pipes {
+    child.stdin.close()
+    child.stdout.close()
+  }
   @async.protect_from_cancel(() => {
     if @async.with_timeout_opt(1000, () => child.wait()) is None {
       ignore(handle.send(Kill))
@@ -100,7 +105,7 @@ async fn Wired::restart_foreground(
       }
       self.endpoint(fd, role, Replace(token, pid))
     } else {
-      slot.retire(() => daemon.pid())
+      slot.retire(() => daemon.pid(), close_pipes=request.target is Ntp)
       guard !@async.is_being_cancelled() else { fail("controller stopping") }
       if request.target is Https {
         self.start_httpd(settings)

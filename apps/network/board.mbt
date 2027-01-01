@@ -30,6 +30,8 @@ priv struct Wired {
   services : Listeners
   https : ForegroundSlot
   ntp : ForegroundSlot
+  mut time_sources : Array[String]
+  mut time_revision : UInt64
 }
 
 ///|
@@ -72,6 +74,8 @@ fn wired_ports(
     fixture: None,
     https: ForegroundSlot::new(),
     ntp: ForegroundSlot::new(),
+    time_sources: [],
+    time_revision: 0UL,
     services: Listeners::new(Lan, option=profile),
   }
 }
@@ -409,6 +413,8 @@ fn lab_ports(wan : String, lan : String, shared~ : Bool = false) -> Wired {
     services: Listeners::new(Lan),
     https: ForegroundSlot::new(),
     ntp: ForegroundSlot::new(),
+    time_sources: [],
+    time_revision: 0UL,
     fixture: Some({
       wireless_subnet: if shared {
         None

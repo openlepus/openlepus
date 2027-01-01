@@ -28,6 +28,7 @@ async fn router(
     })
     let ports = (board.ports)()
     ports.services.attach(group)
+    group.add_defer(() => ports.close_clock())
     let { wan, lan, .. } = ports
     let wireless_subnet = ports.wireless_subnet()
     println("startup ports")

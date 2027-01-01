@@ -12,6 +12,8 @@ import {
 // Values
 pub const RESOLVER_FRAME : Int32 = 16
 
+pub const TIME_FRAME : Int32 = 24
+
 pub async fn active_settings() -> (Int32, @model.Settings)
 
 pub async fn begin_owner() -> Bool
@@ -133,6 +135,15 @@ pub(all) struct Resolvers {
 }
 pub fn Resolvers::decode(Bytes, UInt64) -> Self raise
 pub fn Resolvers::encode(Self, UInt64) -> Bytes raise
+
+#derive(Eq, @debug.Debug)
+pub(all) struct TimeSources {
+  revision : UInt64
+  addresses : Array[String]
+}
+pub fn TimeSources::decode(Bytes, UInt64) -> Self raise
+pub fn TimeSources::encode(Self) -> Bytes raise
+pub fn TimeSources::installed(Self, Int32) -> Bytes raise
 
 pub struct WiredLeases {
   settings : @model.Settings

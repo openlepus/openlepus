@@ -12,7 +12,7 @@ priv struct WanPlan {
   link : @model.Uplink
   deadlines : @dhcp.ClientDeadlines?
   alternate : String?
-  ntp : String?
+  ntp : Array[String]?
 }
 
 ///|
@@ -66,6 +66,15 @@ fn WanPlan::from_grant(
       validate(dhcp_ipv4(ip)).bind(other => other.resolver)
     _ => None
   }
-  let ntp = reply.ntp.map(values => values.map(dhcp_ipv4).join(" "))
+  let ntp = reply.ntp.bind(values => {
+    let addresses = values[:values.length().min(4)].to_owned().map(dhcp_ipv4)
+    let set : @router.TimeSources = { revision: 1UL, addresses, }
+    try {
+      ignore(set.encode())
+      Some(addresses)
+    } catch {
+      _ => None
+    }
+  })
   Some({ link, deadlines: Some(grant.deadlines), alternate, ntp, })
 }

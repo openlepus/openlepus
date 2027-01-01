@@ -100,6 +100,7 @@ async fn Wired::activate(
     } else {
       Daemon::Httpd.stop()
       Daemon::Ntpd.stop()
+      self.close_clock()
     }
     self.services.stop(retain_lan=retained)
     if mode is Trial && @router.lease_conflict(s) {
@@ -117,8 +118,8 @@ async fn Wired::activate(
       @netlink.clear_ipv4(self.lan)
     })
   }
+  self.time_sources = []
   if s.wan_mode == Dhcp {
-    set_ntp(None)
     self.set_resolver(None, reload=false)
   } else if mode is (Trial | Restore | Retain) {
     if self.services.worker(Dns) is Dnsd(_) {
@@ -126,7 +127,6 @@ async fn Wired::activate(
     } else {
       @fs.remove(WAN_SERVERS, allow_missing=true)
     }
-    @fs.remove(WAN_NTP, allow_missing=true)
   }
   start_wired(step => {
     match step {
@@ -210,6 +210,13 @@ async fn Wired::start_ntp(self : Wired, s : @model.Settings) -> Unit {
       ]),
     )
   })
+  self.close_clock()
+  errdefer {
+    child.stdin.close()
+    child.stdout.close()
+    child.cancel()
+  }
+  self.install_time(child)
   self.ntp.started(child)
   println("\{path} ntpd pid=\{child.pid}")
 }
