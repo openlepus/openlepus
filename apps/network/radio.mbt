@@ -122,6 +122,15 @@ async fn join_ap(name : String, password : String) -> Unit {
     "-c/run/wifi/sta.conf",
   ])
   |> ignore
+  // The launcher can return before the background process publishes
+  // its PID record. Wait for the same ownership check used by queries.
+  @async.with_timeout(3000, () => {
+    while !@fs.exists(station_client.pidfile()) ||
+          !@fs.exists("/run/wifi/sta/wlan1") ||
+          station_client.pid() is None {
+      @async.sleep(50)
+    }
+  })
 }
 
 ///|
