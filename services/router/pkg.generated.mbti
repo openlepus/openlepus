@@ -129,15 +129,6 @@ pub(all) enum Outcome {
   WirelessApplying
 }
 
-#derive(Eq, @debug.Debug)
-pub(all) struct TimeSources {
-  revision : UInt64
-  addresses : Array[String]
-}
-pub fn TimeSources::decode(Bytes, UInt64) -> Self raise
-pub fn TimeSources::encode(Self) -> Bytes raise
-pub fn TimeSources::installed(Self, Int32) -> Bytes raise
-
 pub(all) enum WiredLeaseEvent {
   Refreshing
   Current(WiredLeases)
@@ -154,5 +145,7 @@ pub struct WiredLeases {
 
 // Type aliases
 pub using @roles {type Resolvers}
+
+pub using @roles {type TimeSources}
 
 // Traits

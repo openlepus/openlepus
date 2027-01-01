@@ -141,6 +141,7 @@ async fn Wired::activate(
     })
   }
   self.time_sources = []
+  self.time_pending = false
   if s.wan_mode == Dhcp {
     self.set_resolver(None, reload=false)
   } else if mode is (Trial | Restore | Retain) {

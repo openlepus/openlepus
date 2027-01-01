@@ -21,6 +21,7 @@ priv struct NativeSlot {
   mut pending : Int64?
   mut generation : Int64
   mut lease : @profile.ResolverSnapshot
+  mut sources : @profile.TimeSources?
   mut sequence : Int64
   mut acknowledged : Int64
 }
@@ -39,7 +40,11 @@ fn NativeSession::disconnect(self : NativeSession, now : Int64) -> Unit {
         slot.lease.pair.primary is Some(_) {
         slot.inspect(now, install=withdrawn(slot.lease.generation + 1UL))
       }
+      if slot.sources is Some(set) && !set.addresses.is_empty() {
+        slot.publish_time([], now)
+      }
     } else {
+      slot.sources = None
       slot.worker.retire(now)
     }
   }
@@ -47,12 +52,10 @@ fn NativeSession::disconnect(self : NativeSession, now : Int64) -> Unit {
 
 ///|
 fn NativeSession::draining(self : NativeSession) -> Bool {
-  self.slots.any(slot => slot.worker.draining()) ||
-  (
-    !self.dns.recovered &&
-    self.dns.worker.running() &&
-    self.dns.child is Some(_)
-  )
+  self.slots.any(slot => {
+    slot.worker.draining() ||
+    (slot.worker.running() && !slot.recovered && slot.child is Some(_))
+  })
 }
 
 ///|
@@ -97,6 +100,7 @@ fn NativeSlot::spawn(self : NativeSlot, program : @init.Launch) -> Int32 {
     self.acknowledged = 0L
     self.lease = withdrawn(1UL)
     self.sequence = 1L
+    self.sources = self.sources.map(set => { ..set, revision: 0UL, })
   } else {
     channel.close()
   }
@@ -154,6 +158,24 @@ fn NativeSlot::inspect(
 }
 
 ///|
+// DNS and clock updates require the last acknowledged selection on
+// this controller connection and the same live worker.
+fn NativeSlot::accepts_update(
+  self : NativeSlot,
+  g : Int64,
+  token : Int64,
+  pid : Int32,
+) -> Bool {
+  self.recovered &&
+  self.worker.running() &&
+  self.worker.pid() == pid &&
+  token > 0L &&
+  self.acknowledged == token &&
+  token == self.generation &&
+  g > token
+}
+
+///|
 fn NativeSlot::install(
   self : NativeSlot,
   g : Int64,
@@ -163,12 +185,7 @@ fn NativeSlot::install(
   now : Int64,
 ) -> Unit {
   guard self.binding is Some(Serve(_, { resolver: FromLease, .. })) &&
-    self.recovered &&
-    self.worker.running() &&
-    self.worker.pid() == pid &&
-    self.acknowledged == token &&
-    token == self.generation &&
-    g > token &&
+    self.accepts_update(g, token, pid) &&
     next.generation == self.lease.generation + 1UL else {
     return
   }
@@ -176,6 +193,28 @@ fn NativeSlot::install(
   self.acknowledged = 0L
   self.pending = Some(g)
   self.inspect(now, install=next)
+}
+
+///|
+/// A new instance has no installed revision. Reapply the selected sources
+/// only after its initial readiness packet. Never transfer them to another owner.
+fn NativeSlot::publish_time(
+  self : NativeSlot,
+  addresses : Array[String],
+  now : Int64,
+) -> Unit {
+  let next : @profile.TimeSources = {
+    revision: self.sources.map(set => set.revision).unwrap_or(0UL) + 1UL,
+    addresses,
+  }
+  self.sources = Some(next)
+  self.recovered = false
+  self.acknowledged = 0L
+  self.recovery_due = now + 1500L
+  guard self.child is Some(peer) && next.publish(peer.fd()) else {
+    self.worker.failed_start()
+    return
+  }
 }
 
 ///|
@@ -190,8 +229,12 @@ fn NativeSession::drain(self : NativeSession, now : Int64) -> Bool {
           Clock => self.clock
         }
         match action {
-          Start(address) =>
+          Start(address) => {
+            if role == Clock && g > slot.generation && g != 1L {
+              slot.sources = None
+            }
             slot.select(g, Some(Endpoint(1L, role, Start(address))), now)
+          }
           Stop => slot.select(g, None, now)
           Inspect =>
             if slot.generation > 0L &&
@@ -205,6 +248,12 @@ fn NativeSession::drain(self : NativeSession, now : Int64) -> Bool {
               slot.worker.pid() == pid &&
               slot.recovered {
               slot.select(g, slot.binding, now)
+            }
+          SetTime(token, pid, addresses) =>
+            if role == Clock && slot.accepts_update(g, token, pid) {
+              slot.generation = g
+              slot.pending = Some(g)
+              slot.publish_time(addresses, now)
             }
           Ready(_) => {
             self.disconnect(now)
@@ -271,13 +320,26 @@ fn NativeSlot::poll(self : NativeSlot, now : Int64, ready : Bool) -> Int32 {
     self.spawn(program)
   })
   // A withdrawal still needs its readback after the controller has gone.
-  if (ready || self.binding is Some(Serve(_, { resolver: FromLease, .. }))) &&
+  if (
+      ready ||
+      self.sources is Some(_) ||
+      self.binding is Some(Serve(_, { resolver: FromLease, .. }))
+    ) &&
     self.worker.running() &&
     self.child is Some(channel) &&
     !self.recovered &&
     self.binding is Some(_) {
-    let reply = @profile.NativeMessage::receive(channel.fd())
+    let reply = match self.sources {
+      Some(set) if set.revision > 0UL =>
+        set.readback(channel.fd(), self.worker.pid())
+      _ => @profile.NativeMessage::receive(channel.fd())
+    }
     if now < self.recovery_due && self.verified(self.worker.pid(), reply) {
+      if self.sources is Some({ revision: 0UL, addresses, }) &&
+        !addresses.is_empty() {
+        self.publish_time(addresses, now)
+        return 0
+      }
       self.recovered = true
     } else if now < self.recovery_due && reply is Idle {
       let wait = (self.recovery_due - now).to_int().min(20)
@@ -353,6 +415,7 @@ fn NativeSlot::with_launch(program : @init.Launch) -> NativeSlot {
     pending: None,
     generation: 0L,
     lease: withdrawn(1UL),
+    sources: None,
     sequence: 0L,
     acknowledged: 0L,
   }
