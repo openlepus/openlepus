@@ -44,6 +44,10 @@ pub(all) enum ProbeResult {
 }
 
 ///|
+/// Time allowed for an echo reply after starting a probe.
+pub const REPLY_TIMEOUT_MS : Int32 = 2000
+
+///|
 /// One bounded IPv4 echo probe. Numeric addresses only; DNS is separate.
 /// Operational errors raise, while a working socket with no reply returns
 /// NoReply. The caller owns presentation and authorization.
@@ -122,12 +126,13 @@ async fn probe_using(
   let mut packets = 0
   for ;; {
     let now = @linux.BootTime.milliseconds()
-    if now - start >= 2000L {
+    if now - start >= REPLY_TIMEOUT_MS.to_int64() {
       return NoReply
     }
     let count = receive(fd, buffer, buffer.length(), truncated, address)
     if count == -11 {
-      let remaining = 2000L - (@linux.BootTime.milliseconds() - start)
+      let remaining = REPLY_TIMEOUT_MS.to_int64() -
+        (@linux.BootTime.milliseconds() - start)
       if remaining > 0L {
         // Keep the final check as close to the deadline as interactive ping,
         // so a late valid reply is not lost in the wider monitoring interval.

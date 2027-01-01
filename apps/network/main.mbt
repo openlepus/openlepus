@@ -56,11 +56,13 @@ async fn monitor(gateway : () -> String?) -> Unit {
 }
 
 ///|
+const GATEWAY_TIMEOUT_MS : Int32 = 2500
+
+///|
 async fn probe_gateway(gateway : () -> String?) -> Unit {
   guard gateway() is Some(target) else { return }
-  // The ICMP adapter allows two seconds for the reply; leave time for it to
-  // return NoReply rather than cancelling at the same deadline.
-  let result = @async.with_timeout(2500, () => ping(target)) catch {
+  // Allow the ICMP adapter to report silence before cancelling the probe.
+  let result = @async.with_timeout(GATEWAY_TIMEOUT_MS, () => ping(target)) catch {
     err if @async.is_being_cancelled() => raise err
     _ => Unverified
   }
