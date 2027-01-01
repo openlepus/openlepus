@@ -72,6 +72,8 @@ pub async fn Console::command(
       }
       pids.join(" ")
     }
+    "wan-drop-default" | "wan-resolver-generation" =>
+      self.until("^owner: resolver generation=")
     "wan-status" => {
       let rows = []
       for ;; {
