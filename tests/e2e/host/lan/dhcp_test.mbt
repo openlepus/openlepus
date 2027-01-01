@@ -26,7 +26,8 @@ async test "a short lease can renew while new clients wait for checks" {
     @lab.isolated(timeout=60000, (group, dir) => {
       @network.wired_router(group, dir, first=true, seeded=false, link => {
         let ip = link.bind(1, "", seconds=8)
-        @async.sleep(4000)
+        // The worker test drives the lease to T1. Exercise unicast delivery
+        // under load here while the short lease is still fresh.
         let pending : Map[Bytes, @network.Exchange] = Map([])
         for n in 2..<47 {
           let req = link.send_dhcp(n, 1)
