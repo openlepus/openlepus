@@ -76,7 +76,7 @@ pub async fn router_guest(
   let selected = if services is Some(name) { name } else { profile() }
   let image = wired_image(dir, admin~, services=selected, extra?)
   let option = match selected {
-    "combined" => ""
+    "combined" if admin => ""
     "native" if !admin => ""
     _ => " OPENLEPUS_SERVICES=" + selected
   }

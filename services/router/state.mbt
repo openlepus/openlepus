@@ -125,10 +125,14 @@ fn wired_services(
   board~ : Bool = false,
 ) -> String? raise {
   if reference && !board {
-    guard requested is Some(_) || (!dhcp && !dns) else {
-      fail("ambiguous LAN service ownership")
+    // A comparison executable is never an implicit replacement for
+    // a missing native worker. Check the entire selected pair.
+    return match (requested, dhcp, dns) {
+      (Some("combined" | "split"), false, false)
+      | (Some("dhcp"), true, false)
+      | (Some("dns"), false, true) => requested
+      _ => fail("ambiguous LAN service ownership")
     }
-    return requested
   }
   guard !reference && dhcp && dns && requested is None else {
     fail("expected both built-in LAN services and no profile override")

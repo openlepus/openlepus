@@ -11,6 +11,13 @@ test "a standalone wired image requires both workers with no service override" {
       (None, true, false, false),
       (None, false, true, false),
       (None, true, true, true),
+      (None, false, false, true),
+      (Some("unknown"), false, false, true),
+      (Some("native"), true, true, true),
+      (Some("combined"), true, false, true),
+      (Some("split"), false, true, true),
+      (Some("dns"), true, false, true),
+      (Some("dhcp"), false, false, true),
       (Some("native"), true, true, false),
       (Some("split"), true, true, false),
     ] {
@@ -20,12 +27,23 @@ test "a standalone wired image requires both workers with no service override" {
       _ => fail("accepted a missing or conflicting provider")
     }
   }
-  assert_eq(wired_services(None, dhcp=false, dns=false, reference=true), None)
+  for
+    (name, dhcp, dns) in [
+      ("combined", false, false),
+      ("split", false, false),
+      ("dhcp", true, false),
+      ("dns", false, true),
+    ] {
+    assert_eq(
+      wired_services(Some(name), dhcp~, dns~, reference=true),
+      Some(name),
+    )
+  }
   assert_eq(
     wired_services(None, dhcp=true, dns=true, reference=false, board=true),
     Some("native"),
   )
-  for requested in [None, Some("native")] {
+  for requested in [None, Some("native"), Some("combined")] {
     try
       wired_services(
         requested,
@@ -40,10 +58,6 @@ test "a standalone wired image requires both workers with no service override" {
       _ => fail("reference image admitted on board ports")
     }
   }
-  assert_eq(
-    wired_services(Some("dns"), dhcp=false, dns=true, reference=true),
-    Some("dns"),
-  )
 }
 
 ///|
