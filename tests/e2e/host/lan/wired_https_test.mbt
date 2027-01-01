@@ -7,7 +7,6 @@ async fn wired_https(
 ) -> Unit {
   let cold = profile != "native"
   @lab.isolated(timeout=if cold { 30000 } else { 60000 }, (group, dir) => {
-    let port = @lab.free_port()
     let debug = @env.get_env_var("OPENLEPUS_TEST_LOG")
     let enabled = cold && debug != Some("off")
     let args = @lab.router_guest(
@@ -24,21 +23,13 @@ async fn wired_https(
       "11:01",
       "server=on,addr.type=unix,addr.path=" + dir + "/wan",
     )
-    args.append([
-      "-netdev",
-      "user,id=lan,restrict=on,net=10.42.0.0/24,hostfwd=tcp:127.0.0.1:" +
-      port +
-      "-10.42.0.1:443",
-      "-device",
-      "virtio-net-device,netdev=lan,mac=52:54:00:00:12:01",
-    ])
     @lab.state_disk(args, dir, ro=profile == "split")
     let mode = if enabled {
       @env.get_env_var("OPENLEPUS_HTTPS_CAPTURE").unwrap_or("")
     } else {
       ""
     }
-    let capture = @shared.capture(dir, @string.parse_int(port), mode)
+    let capture = @shared.capture(dir, mode)
     let filter = @shared.capture_filter(capture)
     guard filter != "invalid" else { fail("invalid HTTPS capture mode") }
     if filter != "" {
@@ -47,6 +38,12 @@ async fn wired_https(
     let trace = @shared.new_https(enabled)
     let roles = @shared.new_roles(false)
     let lines = []
+    let start = @async.now()
+    let (router, port) = https_lan(group, args, on_line=line => {
+      @shared.role_line(roles, line)
+      @shared.serial(trace, line, (@async.now() - start).to_int())
+    })
+    defer @async.protect_from_cancel(() => router.machine.stop())
     if mode == "both" {
       group.spawn_bg(no_wait=true, () => {
         loopback_trace(group, port, lines) catch {
@@ -54,12 +51,6 @@ async fn wired_https(
         }
       })
     }
-    let start = @async.now()
-    let router = @lab.console(group, args, on_line=line => {
-      @shared.role_line(roles, line)
-      @shared.serial(trace, line, (@async.now() - start).to_int())
-    })
-    defer @async.protect_from_cancel(() => router.machine.stop())
     let mut passed = false
     defer @async.protect_from_cancel(() => {
       let report = !passed || debug == Some("debug")
