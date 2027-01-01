@@ -16,9 +16,7 @@ async fn direct(profile : String) -> Unit {
     ] {
     ignore(entry(name, [arg], 2, profile~))
   }
-  if profile == "providers_development" {
-    ignore(entry("/sbin/lepus", ["shell"], 64, profile~))
-  }
+  ignore(entry("/sbin/lepus", ["shell"], 64, profile~))
 }
 
 ///|

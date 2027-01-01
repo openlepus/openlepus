@@ -2,13 +2,13 @@
 /// Only shell-enabled images link this entry. Each image supplies both its
 /// direct catalog and the subset available inside its interactive shell.
 pub async fn run(
-  select~ : (Array[String], (String) -> String?) -> (String, Array[String])?,
   dispatch~ : async (String, Array[String], (String, Array[String]) -> Bool) -> Int32?,
   names~ : () -> Array[String],
   commands~ : async (String, Array[String], (String, Array[String]) -> Bool) -> Int32?,
 ) -> Unit {
   let raw = @env.args()
-  if select(raw, @env.get_env_var) is Some((selector, arguments)) {
+  if @provider_runtime.direct_selector(raw, @env.get_env_var)
+    is Some((selector, arguments)) {
     if selector is ("lsh" | "-lsh") &&
       !@shell.configure_catalog(names, (name, args) => {
         commands(name, args, (_, _) => false)
