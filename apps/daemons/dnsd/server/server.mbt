@@ -85,8 +85,9 @@ async fn Server::answer(
   tcp~ : Bool,
 ) -> @dns.PendingReply? {
   let request = @dns.parse(packet)
-  let leases = if request is Ask(q) && q.is_lan() {
-    self.names.map(names => names.snapshot(self.clock))
+  let leases = if request is Ask(q) && q.is_lan() && self.names is Some(names) {
+    names.await_refresh()
+    Some(names.snapshot(self.clock))
   } else {
     None
   }
@@ -101,6 +102,25 @@ async fn Server::answer(
     Drop => None
     Ready(reply) => Some(reply)
     Forward(q) => self.forward(q, tcp).map(reply => @dns.Fixed(reply))
+  }
+}
+
+///|
+/// A change may overtake an answer in the UDP writer queue. Yield the
+/// socket during one refresh and revalidate under the lock before sending.
+async fn Server::acquire_writer(
+  self : Server,
+  write : @async.Mutex,
+  pending : @dns.PendingReply,
+) -> Unit {
+  write.acquire()
+  if pending is Leased(_, _, version, ..) &&
+    self.names is Some(names) &&
+    names.refreshing &&
+    version != names.version {
+    write.release()
+    names.await_refresh()
+    write.acquire()
   }
 }
 
@@ -122,7 +142,7 @@ async fn Server::datagrams(self : Server, socket : @socket.UdpServer) -> Unit {
           return
         }
         @async.with_timeout(WRITE_MS, () => {
-          write.acquire()
+          self.acquire_writer(write, pending)
           defer write.release()
           if self.for_write(pending, generation) is Some(reply) {
             socket.send(reply, peer)
