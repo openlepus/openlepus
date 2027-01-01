@@ -153,7 +153,14 @@ async fn WanClient::activate(
   self : WanClient,
   settings : @model.Settings,
   mode : Activation,
+  previous~ : @model.Settings? = None,
 ) -> Unit {
+  if previous is Some(current) &&
+    current != settings &&
+    { ..current, first: settings.first, last: settings.last, } == settings &&
+    self.ports.replace_pool(settings, mode) {
+    return
+  }
   self.stop()
   self.ports.activate(settings, mode)
   self.carrier.next_read = 0UL
