@@ -146,6 +146,8 @@ fn wireless_trace(frames : Array[@js.Any]) -> String {
   let mut trial = false
   let mut ended = false
   let mut revision = "unknown"
+  let mut station = "unknown"
+  let mut target = "unknown"
   for frame in frames {
     let net = frame_network(frame)
     if @js.is_undefined(net) || @js.is_null(net) {
@@ -164,6 +166,15 @@ fn wireless_trace(frames : Array[@js.Any]) -> String {
     if @js.is_undefined(radio) || @js.is_null(radio) {
       continue
     }
+    if !@js.is_undefined(radio["ssid"]) && !@js.is_null(radio["ssid"]) {
+      target = (radio["ssid"].to_string() == LAB_SSID).to_string()
+    }
+    let stations = radio["stations"]
+    if !@js.is_undefined(stations) && !@js.is_null(stations) {
+      station = reading(stations["length"])
+        .map(n => (n > 0UL).to_string())
+        .unwrap_or("unknown")
+    }
     guard reading(radio["deadline"]) is Some(deadline) else { continue }
     if deadline > 0UL {
       trial = true
@@ -171,7 +182,19 @@ fn wireless_trace(frames : Array[@js.Any]) -> String {
       ended = true
     }
   }
-  "revision=\{revision} apply=\{apply} trial=\{trial} ended=\{ended}"
+  "revision=\{revision} apply=\{apply} trial=\{trial} ended=\{ended} target=\{target} station=\{station}"
+}
+
+///|
+fn Lab::report_wireless(self : Lab, page : @pw.Page) -> Unit {
+  for (view, reader) in self.readers {
+    let role = if physical_equal(view, page) { "observed" } else { "peer" }
+    if reader.current is Some(feed) {
+      println("\{role} closed=\{feed.closed} " + wireless_trace(feed.frames))
+    } else {
+      println("\{role} no stream")
+    }
+  }
 }
 
 ///|
@@ -346,16 +369,7 @@ async fn services(lab : Lab) -> Unit {
     {
       errdefer @async.protect_from_cancel(() => {
         println("wireless confirmation failed enabled=\{enabled}")
-        for (view, reader) in lab.readers {
-          let role = if physical_equal(view, page) { "editor" } else { "peer" }
-          if reader.current is Some(feed) {
-            println(
-              "\{role} closed=\{feed.closed} " + wireless_trace(feed.frames),
-            )
-          } else {
-            println("\{role} no stream")
-          }
-        }
+        lab.report_wireless(page)
         async fn visible(selector : String) -> String {
           page.locator(selector).is_visible().to_string() catch {
             _ => "unknown"

@@ -247,7 +247,7 @@ async fn resilience(lab : Lab, router : String, page : @pw.Page) -> Unit {
   lab.wireless(page, en)
   page.set_viewport_size(width=1280, height=800)
   lab.settings(page, router, client, en)
-  page.locator("#wifi-name", has_text="客厅-Lab").wait_for()
+  lab.wait_for_radio_name(page, "wired settings")
   page.locator("#wifi-clients", has_text="已关联").wait_for()
   let out = @env.get_env_var("OPENLEPUS_BUILD_DIR").unwrap()
   ignore(page.screenshot(path=out + "/router.png", full_page=true))
@@ -258,7 +258,7 @@ async fn resilience(lab : Lab, router : String, page : @pw.Page) -> Unit {
   let other = lab.second(page)
   assert_eq(page.locator("#wan-link").text_content(), Some("网关无响应"))
   for view in [other, page] {
-    assert_eq(view.locator("#wifi-name").text_content(), Some("客厅-Lab"))
+    assert_eq(view.locator("#wifi-name").text_content(), Some(LAB_SSID))
   }
   assert_eq(other.locator("#wan-link").text_content(), Some("No gateway reply"))
   assert_true(other.locator("#apply").is_enabled())
@@ -307,7 +307,7 @@ async fn resilience(lab : Lab, router : String, page : @pw.Page) -> Unit {
   page.locator("#wifi-clients", has_text="已关联").wait_for()
   let restored = lab.reload(other)
   assert_eq(json(restored["controller"]), "Current")
-  assert_eq(json(restored["wireless"]["ssid"]), "客厅-Lab")
+  assert_eq(json(restored["wireless"]["ssid"]), Json::string(LAB_SSID))
   assert_eq(json(restored["wireless"]["enabled"]), true)
   assert_eq(json(restored["wireless"]["deadline"]), 0)
   assert_true(@js.is_undefined(restored["wireless"]["trial_id"]))
