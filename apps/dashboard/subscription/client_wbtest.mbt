@@ -488,3 +488,27 @@ test "a reentrant selection ignores trailing frames from the old stream" {
   assert_true(client.phase is Retrying)
   assert_eq(client.sample, None)
 }
+
+///|
+test "changes during retry select only live topics and cancellation clears history" {
+  let events = []
+  let client = connected(events)
+  client.watch_history(true)
+  client.ended(client.session, false)
+  let retry = client.timer
+  events.clear()
+  client.subscribe([Network])
+  client.unsubscribe([Memory, Uptime])
+  assert_true(events.is_empty())
+  client.timeout(retry)
+  guard events is [SetTimer(_, 5000), Observe(id, body)] else {
+    fail("expected one replacement subscription")
+  }
+  assert_eq(@model.Selection::decode(body).topics, [Hostname, Network])
+  events.clear()
+  client.unsubscribe([Hostname, Network])
+  client.timeout(client.timer)
+  client.message(id, @model.Frame::Snapshot(1UL, initial).encode())
+  assert_true(events is [SetTimer(_, 0), Close, History(None)])
+  assert_true(client.phase is Idle)
+}
