@@ -20,10 +20,11 @@ test "age every TTL from the receipt time and restore the current spelling and I
     insert_response(f, q, answer, 123L),
     forward_answer(q, id=q.id, answers=1, extra=1, body~),
   )
-  for elapsed in [0, 1, 4, 9] {
+  for
+    (ms, elapsed) in [(999L, 0), (1000L, 1), (1999L, 1), (4999L, 4), (9999L, 9)] {
     let aged = ip_rr(seconds=10 - elapsed) +
       rr(65000, b"extra", seconds=30 - elapsed)
-    let now = 123L + elapsed.to_int64() * 1000L + 999L
+    let now = 123L + ms
     assert_eq(
       replied(f.begin(variant, false, 0x1234, now)),
       forward_answer(variant, id=4, answers=1, extra=1, body=aged),

@@ -335,6 +335,17 @@ async test "Linux DNS forwarding between isolated loopback peers" {
   dns_fixture(30000, d => {
     let upstream = d.first
     let private_type = 65280
+    // Scheduling can cross a whole second even on an immediate cache hit.
+    // Check the full wire answer here and exact TTL boundaries in the model.
+    async fn cached_a(name : String, octet : Int32, max_ttl : Int32) -> Unit {
+      let hit = d.query(name)
+      d.send(hit)
+      let packet = @async.with_timeout(3000, () => d.udp.recv())
+      let ttl = @lab.u16(packet, hit.length() + 8)
+      assert_true(ttl > 0 && ttl <= max_ttl)
+      assert_eq(packet, @network.dns_answer(hit, record=ipv4(octet, ttl~)))
+      assert_true(d.first.pending.is_empty() && d.second.pending.is_empty())
+    }
     async fn ready() {
       d.expect(
         d.query("ready.openlepus.test", kind=16),
@@ -492,6 +503,8 @@ async test "Linux DNS forwarding between isolated loopback peers" {
     upstream.take(txt).answer(record=@network.dns_record(16, b"\x02ok"))
     d.expect(txt, record=@network.dns_record(16, b"\x02ok"))
     @async.sleep(2100)
+    // The negative-cache expiry interval also ages the earlier A record.
+    cached_a("v4.example", 10, 59)
     let v6 = @network.dns_record(
       28,
       @lab.join_bytes([b"\x20\x01\x0d\xb8", Bytes::make(11, 0), b"\x01"]),
@@ -548,13 +561,7 @@ async test "Linux DNS forwarding between isolated loopback peers" {
       d.second.take(query).answer(record=ipv4(31))
       d.expect(query, record=ipv4(31))
     }
-    @async.sleep(1100)
-    let hit = d.query(pending)
-    d.send(hit)
-    let aged = d.udp.recv()
-    let ttl = @lab.u16(aged, hit.length() + 8)
-    assert_true(ttl > 0 && ttl < 60)
-    assert_eq(aged, @network.dns_answer(hit, record=ipv4(31, ttl~)))
+    cached_a(pending, 31, 60)
     d.replace(upstream)
     let restored = d.query(pending)
     d.send(restored)
