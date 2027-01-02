@@ -192,7 +192,7 @@ async fn router(
         // must observe the path again before the final deadline check.
         ready=candidate => {
           !pilot ||
-          (ports.retains(candidate) catch {
+          (client.trial_ready(candidate) catch {
             err if @async.is_being_cancelled() => raise err
             _ => false
           })

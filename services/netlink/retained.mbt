@@ -42,12 +42,14 @@ pub async fn static_ports_match(
 ///|
 /// A fresh DHCP client must discard the old uplink. Check that its state
 /// can be cleaned independently without claiming any previous WAN grant.
+/// When confirming an unbound trial, cleanup must already be complete.
 pub async fn lan_matches(
   wan : String,
   lan : String,
   lan_address : @model.IPv4Interface,
+  require_empty_wan~ : Bool = false,
 ) -> Bool {
-  ports_match(wan, lan, lan_address)
+  ports_match(wan, lan, lan_address, require_empty_wan~)
 }
 
 ///|
@@ -58,6 +60,7 @@ async fn ports_match(
   lan : String,
   lan_address : @model.IPv4Interface,
   fixed? : (@model.IPv4Interface, Bytes),
+  require_empty_wan~ : Bool = false,
 ) -> Bool {
   let links = dump(@route.Links, 60U)
   let w = find_interface(links, wan)
@@ -68,8 +71,8 @@ async fn ports_match(
   let default_ok = if fixed is Some((_, gateway)) {
     gateway_matches(routes, w, gateway)
   } else {
-    ignore(owned_defaults(routes, w))
-    true
+    let defaults = owned_defaults(routes, w)
+    !require_empty_wan || defaults.is_empty()
   }
   let lan_defaults = route_cleanup(routes, l)
   let wan_addresses = address_cleanup(addresses, w)
@@ -87,7 +90,9 @@ async fn ports_match(
     connected_prefix(routes, l, lan_address) else {
     return false
   }
-  guard fixed is Some((uplink, _)) else { return true }
+  guard fixed is Some((uplink, _)) else {
+    return !require_empty_wan || wan_addresses.is_empty()
+  }
   wan_addresses ==
   [@core_netlink.DeleteAddress(w, uplink.bytes(), uplink.prefix)] &&
   connected_prefix(routes, w, uplink)

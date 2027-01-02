@@ -161,8 +161,13 @@ async fn main {
     fail("test default route removal failed")
   }
   @netlink.set_gateway("eth0", "192.0.2.1")
-  async fn retained_lan(prefix : Int32) -> Bool {
-    @netlink.lan_matches("eth0", "eth1", { address: "198.51.100.2", prefix, })
+  async fn retained_lan(prefix : Int32, empty : Bool) -> Bool {
+    @netlink.lan_matches(
+      "eth0",
+      "eth1",
+      { address: "198.51.100.2", prefix, },
+      require_empty_wan=empty,
+    )
   }
   async fn retained(gateway : String) -> Bool {
     @netlink.static_ports_match(
@@ -183,11 +188,13 @@ async fn main {
   )
   assert_true(retained("192.0.2.1"))
   assert_false(retained("192.0.2.254"))
-  assert_true(retained_lan(24))
-  assert_false(retained_lan(25))
+  assert_true(retained_lan(24, false))
+  assert_false(retained_lan(25, false))
+  assert_false(retained_lan(24, true))
   @netlink.clear_wan("eth0")
   assert_false(retained("192.0.2.1"))
-  assert_true(retained_lan(24))
+  assert_true(retained_lan(24, false))
+  assert_true(retained_lan(24, true))
   @netlink.clear_wan("eth0") // cleanup is safe to repeat after interruption
   let retained_routes = @netlink.dump(@route.Routes, 16U)
   guard retained_routes.any(event => {
@@ -201,7 +208,7 @@ async fn main {
     fail("WAN cleanup removed an unrelated route")
   }
   @netlink.clear_ipv4("eth1")
-  assert_false(retained_lan(24))
+  assert_false(retained_lan(24, false))
   @netlink.clear_ipv4("eth1")
   guard @netlink.mutate(@model_netlink.LinkDown(index), 14U) is Applied else {
     fail("link down rejected")
