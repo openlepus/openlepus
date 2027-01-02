@@ -190,7 +190,14 @@ async fn wan(lab : Lab) -> Unit {
   assert_eq(json(bound["wan"]["address"]), Json::string(a))
   ignore(number(bound["uplink"]["expires_at"]))
   let services = workers("dns-status")
-  assert_true(services[0] != "0")
+  let dhcp_before = workers("dhcp-status")
+  assert_true(@string.parse_int(services[0]) > 1)
+  assert_true(@string.parse_int(dhcp_before[0]) > 1)
+  // An upstream change must leave the existing LAN workers in place.
+  async fn same_workers() -> Unit {
+    assert_eq(workers("dns-status"), services)
+    assert_eq(workers("dhcp-status"), dhcp_before)
+  }
   linux_wan(ip=a, resolver=r)
   live(first)
   ignore(check_dns(stream, page, en, true))
@@ -210,7 +217,6 @@ async fn wan(lab : Lab) -> Unit {
   let initial = number(restored.data["network.status"]["uplink"]["expires_at"])
   // Lose only the route. Keep the DHCP lease and the resolver channel
   // alive until a real renewal of the same address repairs forwarding.
-  let dhcp_before = workers("dhcp-status")
   let generation = if profile() == "native" {
     let before = control("router\ncommand\nwan-drop-default")
     linux_wan(ip=a, resolver=r, default_route=false)
@@ -235,8 +241,7 @@ async fn wan(lab : Lab) -> Unit {
   )
   linux_wan(ip=a, resolver=r)
   live(first)
-  assert_eq(workers("dns-status"), services)
-  assert_eq(workers("dhcp-status"), dhcp_before)
+  same_workers()
   if generation is Some(before) {
     assert_eq(control("router\ncommand\nwan-resolver-generation"), before)
   }
@@ -256,16 +261,15 @@ async fn wan(lab : Lab) -> Unit {
   ignore(renew(check=dual()))
   let recovery = lab.subscription(en)
   assert_eq(json(recovery.data["network.status"]["settings"]), json(leased))
-  assert_eq(workers("dns-status"), services)
+  same_workers()
   upstream("next", "ready 198.51.100.1")
   active(b, 30000, false)
   live(second)
   ignore(check_dns(recovery, page, en, true, previous=before))
   linux_wan(ip=b, gateway="198.51.100.1", resolver="203.0.113.54")
-  assert_eq(workers("dns-status"), services)
+  same_workers()
   if dual() {
     // No WAN change can rescue a replacement that missed the current pair.
-    let dhcp = workers("dhcp-status")
     command("stop-lan-dns")
     live(second)
     let repaired = workers("dns-status")
@@ -273,7 +277,7 @@ async fn wan(lab : Lab) -> Unit {
       @string.parse_int(repaired[0]) > 1 && repaired[0] != services[0],
     )
     assert_eq(repaired[1], services[1])
-    assert_eq(workers("dhcp-status"), dhcp)
+    assert_eq(workers("dhcp-status"), dhcp_before)
     linux_wan(ip=b, gateway="198.51.100.1", resolver="203.0.113.54")
     ignore(check_dns(lab.subscription(en), page, en, true))
   }
