@@ -912,14 +912,18 @@ async test "supervised wired trials preserve the original confirmation window" {
       id.to_owned() +
       "\"}"
     }
-    async fn apply(last : String) -> String {
-      let prior = census(vm, supervised=true)
+    async fn begin(last : String, mode : String) -> String {
       let settings =
-        $|{"wan_mode":"Static","wan":"192.0.2.2","wan_prefix":24,"gateway":"192.0.2.1","resolver":"192.0.2.1","lan":"10.42.0.1","lan_prefix":24,"first":"10.42.0.100","last":"\{last}","allow_http":true}
+        $|{"wan_mode":"\{mode}","wan":"192.0.2.2","wan_prefix":24,"gateway":"192.0.2.1","resolver":"192.0.2.1","lan":"10.42.0.1","lan_prefix":24,"first":"10.42.0.100","last":"\{last}","allow_http":true}
       post("config", settings, "202")
       ignore(vm.until("^settings pending$", timeout=16000))
       let token = ticket(last)
       assert_false(token.is_empty())
+      token
+    }
+    async fn apply(last : String) -> String {
+      let prior = census(vm, supervised=true)
+      let token = begin(last, "Static")
       let before = census(vm, supervised=true)
       prior.compare(before, replaced="dhcp")
       before.interrupt(vm, "network")
@@ -958,6 +962,13 @@ async test "supervised wired trials preserve the original confirmation window" {
     vm.send("wired-path")
     assert_eq(vm.until("^MC1 path ", timeout=3000), sockets)
     confirmed.compare(census(vm, supervised=true), replaced="network")
+    assert_eq(ticket("10.42.0.160"), "")
+
+    // No upstream server is present. Verify that changing the mode alone
+    // can commit while discovery is waiting for the first lease.
+    let dynamic = begin("10.42.0.160", "Dhcp")
+    post("confirm", dynamic, "202")
+    assert_eq(vm.until("^settings ", timeout=6000), "settings committed")
     assert_eq(ticket("10.42.0.160"), "")
   })
 }

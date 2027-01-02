@@ -25,7 +25,7 @@ pub async fn ensure_local_mac(String, Bytes) -> Unit
 
 pub async fn ipv4_table_present(String) -> Bool
 
-pub async fn lan_matches(String, String, @model.IPv4Interface) -> Bool
+pub async fn lan_matches(String, String, @model.IPv4Interface, require_empty_wan? : Bool) -> Bool
 
 pub async fn move_station_radio() -> Unit
 

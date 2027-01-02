@@ -170,6 +170,39 @@ async fn WanClient::activate(
 }
 
 ///|
+/// Confirm the mode, never persist a grant. A disconnected uplink is valid
+/// only if the previous address and default route have actually gone.
+async fn WanClient::trial_ready(self : WanClient, s : @model.Settings) -> Bool {
+  let ports = self.ports
+  guard s.wan_mode == Dhcp else { return ports.retains(s) }
+  guard !self.dirty && s.problem(wireless=ports.wireless_subnet()) is None else {
+    return false
+  }
+  let link = self.plan.link
+  let installed = match (link.state, link.address, link.gateway) {
+    (Bound, Some(address), Some(gateway)) =>
+      @netlink.static_ports_match(
+        ports.wan,
+        address,
+        ports.lan,
+        s.port(Lan),
+        gateway,
+      )
+    (Waiting, None, None) | (Expired, None, None) =>
+      @netlink.lan_matches(
+        ports.wan,
+        ports.lan,
+        s.port(Lan),
+        require_empty_wan=true,
+      )
+    _ => false
+  }
+  installed &&
+  ports.forwarding_status(s) == Ready &&
+  !self.plan.expired(wan_now())
+}
+
+///|
 async fn Wired::clear_wan(self : Wired) -> Unit {
   @netlink.clear_wan(self.wan)
 }
