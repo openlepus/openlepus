@@ -282,3 +282,28 @@ test "the longest cacheable TTL has one second left just before expiry" {
   )
   assert_true(f.begin(q, false, 1, end) is Send(_))
 }
+
+///|
+test "capacity pressure reclaims a newly expired answer before the older live one" {
+  let f = forwarder(capacity=2)
+  let a = forward_query()
+  let b = forward_query(name=b"\x01b\x07example\x00")
+  let c = forward_query(name=b"\x01c\x07example\x00")
+  ignore(insert_response(f, a, forward_answer(a, answers=1, body=ip_rr()), 0L))
+  ignore(
+    insert_response(
+      f,
+      b,
+      forward_answer(b, answers=1, body=ip_rr(seconds=1)),
+      10L,
+    ),
+  )
+  ignore(
+    insert_response(f, c, forward_answer(c, answers=1, body=ip_rr()), 1010L),
+  )
+  assert_eq(
+    replied(f.begin(a, false, 1, 1010L)),
+    forward_answer(a, id=a.id, answers=1, body=ip_rr(seconds=9)),
+  )
+  assert_true(f.begin(b, false, 1, 1010L) is Send(_))
+}

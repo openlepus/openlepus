@@ -307,3 +307,29 @@ test "lease observation keeps a refresh opportunity before the name grant expire
     assert_eq(ms / 1000L, 11L + tick.to_int64())
   }
 }
+
+///|
+async test "the DNS lease watcher withdraws stale names without a live owner" {
+  let root = @fs.tmpdir(prefix="dns-owner")
+  defer @fs.remove(root, recursive=true)
+  let state = State(root, profile=Some("dhcp"))
+  replace(state.path(Leases), PEER + " *\n")
+  let cached = state.current_leases(10UL)
+  assert_eq(cached.rows.length(), 1)
+  @async.with_timeout(3000, () => {
+    @async.with_task_group(group => {
+      let events : @async.Queue[WiredLeaseEvent] = @async.Queue(kind=Unbounded)
+      group.spawn_bg(no_wait=true, () => {
+        state.watch_wired_leases(event => ignore(try! events.try_put(event)))
+      })
+      for ;; {
+        match events.get() {
+          Refreshing => continue
+          Current(_) => fail("a cached lease has no live owner")
+          Unavailable => break
+        }
+      }
+      assert_true(state.leases.current is None)
+    })
+  })
+}
