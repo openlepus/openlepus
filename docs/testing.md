@@ -36,13 +36,15 @@ The [six synthetic layouts](https://github.com/openlepus/openlepus/tree/817f1eac
 
 ### Unattended wired sampling
 
-Build the native wired guest and observer from one clean revision. With packet capture off and a fresh build directory, set `OPENLEPUS_SOAK_REVISION` to the full commit SHA used for the build and `OPENLEPUS_SOAK_MINUTES` to 1–4320. The runner records the supplied revision. It cannot establish the provenance of reused binaries.
+Build the native wired guest and observer from one clean revision in a fresh build directory. The timed guest uses the [single layout](../tests/e2e/host/lan/providers_test.mbt), where Network owns the LAN workers. The separate `single-lan` takeover tests exercise direct PID 1 supervision.
+
+Disable packet capture and set `OPENLEPUS_SOAK_REVISION` to the full commit SHA used for the build and `OPENLEPUS_SOAK_MINUTES` to 1–4320. The runner records the supplied revision. It cannot establish the provenance of reused binaries.
 
 ```sh
 moon run tools/e2e.mbtx -- endurance
 ```
 
-For a rehearsal, use the same inputs with `moon run tools/e2e.mbtx -- wired-rehearsal`. This runs the browser reconnect checks, native guest recovery and WAN changes, and the two-language reservation rollback before starting the timed workload on a fresh guest. Filters are rejected. The earlier guests do not count toward the timed interval.
+For a rehearsal, use the same inputs with `moon run tools/e2e.mbtx -- wired-rehearsal`. The [rehearsal](../tests/e2e/tool-tests/e2e/main.mbt) checks subscription and response handling in JS, recovery and WAN changes in native guests, and reservation rollback through the browser. Only the final fresh guest counts toward the timed interval. Filters are rejected.
 
 The [sampler](../tests/e2e/host/lan/endurance_test.mbt) creates a private `endurance.log` in the build directory and refuses to append to an existing run. Every 15 seconds it samples the guest and renews two leases, checking both DNS answers. Each row includes guest uptime, Linux process count, used memory, observer cost and per-role identity, CPU ticks, PSS and open descriptors. Client timings cover the sampled requests only.
 
