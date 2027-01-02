@@ -575,3 +575,43 @@ async test "leased DNS accepts only verified installations and reconciles an amb
     assert_eq(@roles.NativeMessage::receive(peer.fd()), Idle)
   })
 }
+
+///|
+async test "a DHCP disable must observe the current generation with no remaining worker" {
+  let services = Listeners::new(Lan, option=Some("native"))
+  guard @roles.Inbox::channel() is Some(channel) else { fail("socketpair") }
+  defer channel.close()
+  let fd = channel.sender()
+  services.dns_generation = 5L
+  fn queue(reply : @roles.NativeMessage) -> Unit raise {
+    assert_true(reply.send(channel.fd()))
+  }
+  @async.with_timeout(2000, () => {
+    queue(Observed(1L, 72))
+    let busy = try {
+      services.select_dhcp(fd, None)
+      false
+    } catch {
+      _ => true
+    }
+    assert_true(busy)
+    assert_eq(@roles.NativeMessage::receive(channel.fd()), Disable(1L))
+    queue(Observed(3L, 0))
+    let future = try {
+      services.select_dhcp(fd, None)
+      false
+    } catch {
+      _ => true
+    }
+    assert_true(future)
+    assert_eq(@roles.NativeMessage::receive(channel.fd()), Disable(2L))
+    queue(Endpoint(1L, Https, Ready(0)))
+    queue(DisableDns(5L))
+    queue(Observed(2L, 72))
+    queue(Observed(3L, 0))
+    services.select_dhcp(fd, None)
+    assert_eq(@roles.NativeMessage::receive(channel.fd()), Disable(3L))
+    assert_eq(@roles.NativeMessage::receive(fd), Idle)
+    assert_eq(services.dns_generation, 5L)
+  })
+}
