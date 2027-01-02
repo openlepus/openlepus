@@ -172,3 +172,31 @@ async test "a time-only renewal leaves the installed DNS pair and WAN path alone
     assert_false(client.dirty)
   }
 }
+
+///|
+async test "a dirty or incomplete WAN grant cannot confirm a wired trial" {
+  let settings = { ..@model.Settings::initial(), wan_mode: Dhcp, }
+  let plan = WanPlan::from_grant(settings, test_grant(), 1UL, None).unwrap()
+  let client : WanClient = {
+    carrier: WanCarrier::new(),
+    ports: wired_ports(Some("eth1"), Some("eth0"), profile=Some("native")),
+    session: None,
+    plan,
+    discovery: Discovery::ready(),
+    dirty: true,
+  }
+  assert_false(client.trial_ready(settings))
+  client.dirty = false
+  assert_false(client.trial_ready({ ..settings, lan: "invalid", }))
+  for
+    link in [
+      { ..plan.link, address: None, },
+      { ..plan.link, gateway: None, },
+      { ..plan.link, state: Waiting, },
+      { ..plan.link, state: Expired, },
+    ] {
+    client.plan = { ..plan, link, }
+    assert_false(client.trial_ready(settings))
+    assert_eq(client.plan.link, link)
+  }
+}
