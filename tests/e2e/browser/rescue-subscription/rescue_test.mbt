@@ -219,6 +219,8 @@ async test "JS browser bindings deliver form events and release pending callback
   @runner.browser(
     (fixture, browser) => {
       let page = browser.new_page()
+      freeze(page)
+      @runner.install_probe(page, "rescue-subscription")
       let errors = []
       let listener = page.on_page_error(error => errors.push(error))
       defer listener.dispose()
@@ -234,12 +236,12 @@ async test "JS browser bindings deliver form events and release pending callback
       page.locator("#submit").click()
       assert_eq(result.text_content(), Some("submitted OpenLepus 测试"))
       page.locator("#arm").click()
+      page.wait_for_probe("responseHeld", polling=Float(10.0), timeout=5000)
       page.locator("#release").click()
       page.locator("#name").fill("retired")
       page.locator("#checkbox").uncheck()
-      // This also exercises a queued timer and a Fetch completion after clear.
+      assert_eq(page.call_probe("deliverResponse"), true)
       page.clock().run_for(1000L)
-      @async.sleep(600)
       assert_eq(result.text_content(), Some("released"))
       assert_eq(fixture.count("posts"), 0)
       assert_eq(errors, [])
@@ -283,13 +285,37 @@ async test "JS upload reports real byte progress and sends the selected file" {
       assert_eq(page.locator("#busy").text_content(), Some("false"))
       // A replacement binding must submit once. Suspension cancels an active
       // upload and drops both progress and completion callbacks.
+      let session = page.context().new_cdp_session(Page(page))
+      ignore(session.send("Network.enable"))
+      let mut upload = None
+      let mut aborted = false
+      let listener = session.on_event(event => {
+        guard event.params() is Some(params) else { return }
+        let id = params.get("requestId").text()
+        match event.http_method() {
+          "Network.requestWillBeSent" if params
+            .get("request")
+            .get("url")
+            .text()
+            .has_suffix("/upload") => upload = Some(id)
+          "Network.loadingFailed" if upload == Some(id) =>
+            aborted = (params.get("canceled").json() catch { _ => false }) ==
+              true
+          _ => ()
+        }
+      })
+      defer listener.dispose()
       page.locator("#install").click()
       page.wait_for_probe("uploadInFlight", polling=Float(10.0), timeout=10000)
       page.locator("#release").click()
       let cancelled = page.locator("#update-result").text_content()
       assert_eq(page.locator("#busy").text_content(), Some("false"))
       assert_true(page.locator("#upload-progress").is_hidden())
-      @async.sleep(600)
+      @async.with_timeout(5000, () => {
+        while !aborted {
+          @async.sleep(10)
+        }
+      })
       assert_eq(page.locator("#update-result").text_content(), cancelled)
       assert_eq(fixture.count("posts"), 2)
     },

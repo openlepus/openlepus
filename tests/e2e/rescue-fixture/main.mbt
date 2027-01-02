@@ -122,7 +122,6 @@ async fn Fixture::serve(self : Fixture, tcp : @socket.Tcp) -> Unit {
     return
   }
   if self.stall is Upload && request.path == "/pending" {
-    @async.sleep(400)
     tcp.write(
       "HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\nlate",
     )

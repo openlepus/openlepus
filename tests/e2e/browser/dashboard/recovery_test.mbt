@@ -28,6 +28,15 @@ fn uptime(sample : Json) -> UInt64 raise {
 }
 
 ///|
+async fn wait_newer_reading(page : @pw.Page, baseline : UInt64) -> Unit {
+  @async.with_timeout(8500, () => {
+    while uptime(page.read_global("dashboardReadings")) <= baseline {
+      @async.sleep(50)
+    }
+  })
+}
+
+///|
 /// Keep machine-specific values out of test failure output.
 async fn check_sample(page : @pw.Page, sample : Json) -> Unit {
   let first = page.read_global("dashboardReadings")
@@ -64,11 +73,7 @@ async fn check_sample(page : @pw.Page, sample : Json) -> Unit {
     0.005001,
   )
   let count = selections(page)
-  @async.with_timeout(8500, () => {
-    while uptime(page.read_global("dashboardReadings")) <= uptime(first) {
-      @async.sleep(50)
-    }
-  })
+  wait_newer_reading(page, uptime(first))
   assert_eq(selections(page), count)
 }
 
@@ -216,11 +221,10 @@ async fn recovery(manager : @runner.Fixture, browser : @pw.Browser) -> Unit {
   manager.stop()
   wait_state(page, "stale", timeout=2500)
   assert_true(page.read_global("dashboardReadings") == before)
-  @async.sleep(1100)
   manager.restart()
   wait_state(page, "fresh")
   assert_true(selections(page) > prior)
-  assert_true(uptime(page.read_global("dashboardReadings")) > uptime(before))
+  wait_newer_reading(page, uptime(before))
   assert_eq(navigations, 1)
   ignore(page.reload())
   wait_state(page, "fresh")
