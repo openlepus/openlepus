@@ -3,9 +3,8 @@ async fn install_release(page : @pw.Page, release : String) -> Unit {
   let ext = if option("DIRECT_EFI") != "" { ".olup" } else { ".olst" }
   page.locator("#bundle:enabled").set_input_files(file(release + ext))
   let start = page.navigation_timing().now
-  let response = @async.with_timeout(120000, () => {
-    post(page, page.locator("#install:enabled"), "/api/v1/update")
-  })
+  let response = update_response(page, page.locator("#install:enabled"))
+  assert_eq(response.status(), 202)
   assert_eq(response.headers()["x-openlepus-code"], "restarting")
   assert_true(response.finished() is None)
   let args = [Json::string(response.url()), Json::number(start)]
