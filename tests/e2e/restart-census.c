@@ -67,6 +67,13 @@ static int suspend_manager(void) {
   return ok;
 }
 
+static void report_workers(const char *prefix, long dns, long dhcp) {
+  char line[100]; int n = copy(line, prefix);
+  n += digits(line+n, dns); n += copy(line+n, " dhcp=");
+  n += digits(line+n, dhcp); line[n++] = '\n';
+  sc(64, 2, (long)line, n, 0, 0, 0);
+}
+
 static void invoke_cli(int mode) {
   const char *args[] = {"/sbin/service", "restart", mode == 6 ? "network" : mode == 4 ? "httpd" : mode == 5 ? "ntpd" : mode == 3 ? "manager" : "lan-dnsd", 0};
   const char *env[] = {0};
@@ -82,10 +89,20 @@ static void invoke_cli(int mode) {
   if (child > 0 && sc(260, child, (long)&status, 0, 0, 0, 0) == child &&
       status == (mode == 1 || mode == 2 ? 256 : 0)) {
     const char root[] = "RESTART-CLI PASS\n";
-    const char denied[] = "RESTART-UNPRIV DENIED\n";
+    if (mode == 1) {
+      // Read both workers after wait4, even when the change stream is idle.
+      long dns = live("/run/dns.pid"), dhcp = live("/run/dhcp.pid");
+      if (dns > 0 && dhcp > 0) {
+        report_workers("RESTART-UNPRIV DENIED dns=", dns, dhcp);
+        return;
+      }
+      const char missing[] = "RESTART-CLI MISSING\n";
+      sc(64, 2, (long)missing, sizeof(missing)-1, 0, 0, 0);
+      return;
+    }
     const char busy[] = "RESTART-CLI BUSY\n";
-    const char *result = mode == 1 ? denied : mode == 2 ? busy : root;
-    int length = mode == 1 ? sizeof(denied)-1 : mode == 2 ? sizeof(busy)-1 : sizeof(root)-1;
+    const char *result = mode == 2 ? busy : root;
+    int length = mode == 2 ? sizeof(busy)-1 : sizeof(root)-1;
     sc(64, 2, (long)result, length, 0, 0, 0);
   } else {
     const char result[] = "RESTART-CLI FAIL\n";
@@ -138,10 +155,7 @@ static void observe(void) {
     }
     long dns = live("/run/dns.pid"), dhcp = live("/run/dhcp.pid");
     if (dns > 0 && dhcp > 0 && (dns != previous_dns || dhcp != previous_dhcp)) {
-      char line[100]; int n = copy(line, "RESTART-CENSUS dns=");
-      n += digits(line+n, dns); n += copy(line+n, " dhcp=");
-      n += digits(line+n, dhcp); line[n++] = '\n';
-      sc(64, 2, (long)line, n, 0, 0, 0);
+      report_workers("RESTART-CENSUS dns=", dns, dhcp);
       previous_dns = dns; previous_dhcp = dhcp;
     }
     long https = live("/run/https.pid"), ntp = live("/run/ntp.pid");
