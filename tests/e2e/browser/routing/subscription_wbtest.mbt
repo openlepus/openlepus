@@ -228,28 +228,28 @@ test "wireless failure diagnostics distinguish an ended trial from a missing tri
   ]
   assert_eq(
     wireless_trace(frames),
-    "revision=4 apply=true trial=false ended=false",
+    "revision=4 apply=true trial=false ended=false target=unknown station=unknown",
   )
   frames.push(
     @js.json_parse(
       (
-        #|{"revision":"5","data":{"network.status":{"wireless":{"deadline":44,"trial_id":"private","ssid":"private"}}}}
+        #|{"revision":"5","data":{"network.status":{"wireless":{"deadline":44,"trial_id":"private","ssid":"private","stations":[]}}}}
       ),
     ),
   )
   assert_eq(
     wireless_trace(frames),
-    "revision=5 apply=true trial=true ended=false",
+    "revision=5 apply=true trial=true ended=false target=false station=false",
   )
   frames.push(
     @js.json_parse(
       (
-        #|{"revision":"6","data":{"network.status":{"wireless":{"deadline":0}}}}
+        #|{"revision":"6","data":{"network.status":{"wireless":{"deadline":0,"ssid":"客厅-Lab","stations":["private"]}}}}
       ),
     ),
   )
   assert_eq(
     wireless_trace(frames),
-    "revision=6 apply=true trial=true ended=true",
+    "revision=6 apply=true trial=true ended=true target=true station=true",
   )
 }

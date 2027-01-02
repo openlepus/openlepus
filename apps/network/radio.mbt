@@ -157,8 +157,12 @@ async fn connect_station(
     println("station mismatch rejected")
     station_client.stop()
   }
-  join_ap(name, password)
+  {
+    errdefer println("station launcher or control endpoint failed")
+    join_ap(name, password)
+  }
   @async.with_timeout(15000, () => {
+    errdefer println("station association not verified")
     while !radio_query(StationStatus)
           .split("\n")
           .any(line => line == "wpa_state=COMPLETED") ||

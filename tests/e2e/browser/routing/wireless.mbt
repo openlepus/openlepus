@@ -1,4 +1,7 @@
 ///|
+const LAB_SSID = "客厅-Lab"
+
+///|
 /// Capture before clicking. A fast response may precede click completion.
 async fn post(
   page : @pw.Page,
@@ -127,16 +130,35 @@ async fn Lab::wireless(self : Lab, page : @pw.Page, en : @pw.Page) -> Unit {
     Some("Wireless settings saved."),
   )
   enabled.check()
-  page.locator("#wifi-ssid").fill("客厅-Lab")
+  page.locator("#wifi-ssid").fill(LAB_SSID)
   password.fill(secret())
   ignore(self.sustained(en, apply~))
-  page.locator("#wifi-name", has_text="客厅-Lab").wait_for()
+  self.wait_for_radio_name(page, "apply")
   page.locator("#wifi-clients", has_text="已关联").wait_for()
   assert_eq(password.input_value(), "")
   let saved_zh = post(page, confirm_button, "/wireless/confirm")
   assert_eq(saved_zh.headers().get("x-openlepus-code"), Some("saving"))
   assert_eq(saved_zh.text(), "正在保存")
-  en.locator("#wifi-name", has_text="客厅-Lab").wait_for()
+  self.wait_for_radio_name(en, "confirm")
   page.locator("#wifi-result", has_text="无线设置已保存").wait_for()
   assert_eq(result.text_content(), Some("无线设置已保存"))
+}
+
+///|
+async fn Lab::wait_for_radio_name(
+  self : Lab,
+  page : @pw.Page,
+  phase : String,
+) -> Unit {
+  errdefer @async.protect_from_cancel(() => {
+    let fresh = page
+      .locator("#status[data-state=fresh]")
+      .is_visible()
+      .to_string() catch {
+        _ => "unknown"
+      }
+    println("wireless name missing after \{phase} fresh=\{fresh}")
+    self.report_wireless(page)
+  })
+  page.locator("#wifi-name", has_text=LAB_SSID).wait_for()
 }
