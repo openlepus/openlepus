@@ -76,12 +76,16 @@ async fn unavailable(condition : String) -> Unit {
       @network.wired_router(group, dir, ro~, link => {
         let address = b"\x0a\x2a\x00\x09"
         link.resolve(1, address)
-        for i in 0..<(if ro { 2 } else { 1 }) {
-          if i == 1 {
-            @async.sleep(3000)
-          }
+        // Each request checks for unexpected replies. Keep probing DNS too,
+        // through the two-second lease and its guard second.
+        let start = @async.now()
+        for ;; {
+          let sent = @async.now()
           ignore(link.request(1, "", 1, None, silent=true))
           ready_dns(link, 1, address)
+          if !ro || sent - start >= 3000L {
+            break
+          }
         }
       })
     })

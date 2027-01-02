@@ -218,6 +218,26 @@ async test "read-only media preserve conflict evidence without writing a marker 
   assert_eq(observe_expiry(lan, observer, root, 1301UL), None)
   assert_eq(@fs.read_text(root + "/leases"), "#pool 0 0 0 0 4 4\n")
   assert_eq(@fs.read_text(root + "/dhcp.storage"), "readonly\n")
+  observer.stop()
+  // A new boot cannot write its identity back. Every worker must still
+  // account for time elapsed since that boot when reading the old archive.
+  let rebooted = {
+    ..read_only,
+    boot: boot_id("11223344-5566-4788-99aa-bbccddeeff01"),
+  }
+  for now in [30UL, 31UL] {
+    guard rebooted.recover(sample.pool, now) is ReadOnly(worker) else {
+      fail("read-only recovery allowed allocation or lost the archive")
+    }
+    defer worker.stop()
+    let state = worker.snapshot().unwrap()
+    if now == 30UL {
+      assert_eq(state.leases, [{ ..sample.leases[0], expires_at: 30UL, }])
+    } else {
+      assert_true(state.leases.is_empty())
+    }
+    assert_eq(state.conflicts[0].expires_at, 50UL)
+  }
   assert_true(@fs.read_binary(path) == before)
 }
 
