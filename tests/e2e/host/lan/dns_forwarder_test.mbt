@@ -492,6 +492,13 @@ async test "Linux DNS forwarding between isolated loopback peers" {
     upstream.take(txt).answer(record=@network.dns_record(16, b"\x02ok"))
     d.expect(txt, record=@network.dns_record(16, b"\x02ok"))
     @async.sleep(2100)
+    // The negative-cache expiry interval also ages the earlier A record.
+    let hit = d.query("v4.example")
+    d.send(hit)
+    let aged = d.udp.recv()
+    let ttl = @lab.u16(aged, hit.length() + 8)
+    assert_true(ttl > 0 && ttl < 60)
+    assert_eq(aged, @network.dns_answer(hit, record=ipv4(10, ttl~)))
     let v6 = @network.dns_record(
       28,
       @lab.join_bytes([b"\x20\x01\x0d\xb8", Bytes::make(11, 0), b"\x01"]),
@@ -548,13 +555,7 @@ async test "Linux DNS forwarding between isolated loopback peers" {
       d.second.take(query).answer(record=ipv4(31))
       d.expect(query, record=ipv4(31))
     }
-    @async.sleep(1100)
-    let hit = d.query(pending)
-    d.send(hit)
-    let aged = d.udp.recv()
-    let ttl = @lab.u16(aged, hit.length() + 8)
-    assert_true(ttl > 0 && ttl < 60)
-    assert_eq(aged, @network.dns_answer(hit, record=ipv4(31, ttl~)))
+    d.expect(d.query(pending), record=ipv4(31), cached=true)
     d.replace(upstream)
     let restored = d.query(pending)
     d.send(restored)
