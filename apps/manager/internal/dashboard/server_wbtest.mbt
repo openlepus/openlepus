@@ -128,6 +128,25 @@ async test "local HTTP serves the client and never substitutes a sample after a 
         assert_eq(res.code, 405)
         assert_eq(res.headers.get("Allow"), Some("GET"))
       }
+      // Reject invalid subscription requests before opening a reader.
+      let events = url + @model.EVENTS_PATH
+      let (get, _) = @http.get(events)
+      assert_eq(get.code, 405)
+      for origin in ["", "https://localhost", url + ".invalid"] {
+        let (denied, _) = @http.post_text(events, "{}", headers={
+          "Origin": origin,
+        })
+        assert_eq(denied.code, 403)
+      }
+      let (wrong_type, _) = @http.post_text(events, "{}", headers={
+        "Origin": url,
+      })
+      assert_eq(wrong_type.code, 400)
+      let (malformed, _) = @http.post_text(events, "{", headers={
+        "Origin": url,
+        "Content-Type": "application/json",
+      })
+      assert_eq(malformed.code, 400)
       let (listeners, _) = @http.get(url + @model.LISTENERS_PATH)
       assert_eq(listeners.code, 404)
       for table in @model.NetworkTable::all() {
