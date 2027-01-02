@@ -16,6 +16,8 @@ pub fn complete(Checkpoint, Completion) -> Checkpoint
 
 pub fn dispatch(Bool, Bool, Bool) -> Dispatch
 
+pub fn finite_grant(UInt64, UInt64, UInt64, UInt64, UInt64) -> Bool
+
 pub fn lease_expired(UInt64?, UInt64) -> Bool
 
 pub fn occupied(UInt64, UInt64, Bool) -> Bool

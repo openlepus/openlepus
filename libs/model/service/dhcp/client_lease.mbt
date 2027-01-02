@@ -40,8 +40,8 @@ pub fn client_deadlines(
   request_sent_at : UInt64,
   now : UInt64,
 ) -> ClientDeadlines? {
-  guard now >= request_sent_at && lease_seconds != 0U else { return None }
   if lease_seconds == 0xffffffffU {
+    guard now >= request_sent_at else { return None }
     // DHCP reserves all-one time values for infinity, including T1/T2.
     guard t1_seconds != Some(0xffffffffU) ||
       t2_seconds is None ||
@@ -96,17 +96,12 @@ pub fn client_deadlines(
     Some(value) => value.to_uint64() * 1000UL
     None => lease * 7UL / 8UL
   }
-  guard t1 > 0UL &&
-    t1 < t2 &&
-    t2 < lease &&
-    request_sent_at <= 0xffffffffffffffffUL - lease else {
+  guard @rules.finite_grant(request_sent_at, now, t1, t2, lease) else {
     return None
   }
-  let expires_at = request_sent_at + lease
-  guard now < expires_at else { return None }
   Some({
     renew_at: Some(request_sent_at + t1),
     rebind_at: Some(request_sent_at + t2),
-    expires_at: Some(expires_at),
+    expires_at: Some(request_sent_at + lease),
   })
 }
