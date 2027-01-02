@@ -127,6 +127,8 @@ async fn Network::start(self : Network, role : String) -> @lab.Console {
           line.has_prefix("init: ready pid=") ||
           line.has_prefix("routing ready ") ||
           line == "AP enabled" ||
+          line == "station launcher or control endpoint failed" ||
+          line == "station association not verified" ||
           line == "station associated" ||
           line == "station DHCP ready" ||
           line == "OpenLepus Router  manager ready"
