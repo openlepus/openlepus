@@ -3184,8 +3184,9 @@ async test "explicit network probes preserve drafts and distinguish outcomes wit
 
       let before = count
       d.interrupt()
+      page.locator("#status[data-state=stale]").wait_for()
       d.reconnect()
-      page.wait_for_timeout(300)
+      page.locator("#status[data-state=fresh]").wait_for()
       same(count, before, msg="feed reconnection never replays probes")
       outcome = items([
         @js.any("DnsAnswer"),
@@ -3205,6 +3206,7 @@ async test "explicit network probes preserve drafts and distinguish outcomes wit
       same(request._get_by_index(0), "Resolve")
       same(request._get_by_index(1)["name"], "next.example")
       same(request._get_by_index(1)["ipv6"], false)
+      same(count, before + 1, msg="only the explicit DNS action sends a probe")
       for
         (result, expected) in [
           (
