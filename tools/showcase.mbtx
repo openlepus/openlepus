@@ -620,6 +620,65 @@ async fn factory_check(build : String) -> Unit {
 }
 
 ///|
+priv enum BootMilestone {
+  KernelCommandLine
+  RoutingReady
+}
+
+///|
+/// A serial read can end after the partition but before the trial argument.
+fn factory_boot(
+  serial : String,
+  part : String,
+  trial : Bool,
+  milestone : BootMilestone,
+) -> Bool raise {
+  guard serial.split_once("Kernel command line:") is Some((_, tail)) &&
+    tail.split_once("\n") is Some((line, rest)) else {
+    return false
+  }
+  let args = line.trim().split(" ").to_array()
+  guard args.contains(("root=/dev/mmcblk0p" + part)[:]) else {
+    fail("unexpected factory root partition")
+  }
+  guard args.any(arg => arg.has_prefix("OPENLEPUS_COMPACT_TRIAL=")) == trial else {
+    fail("unexpected factory trial state")
+  }
+  if milestone is RoutingReady && !rest.contains("routing ready") {
+    return false
+  }
+  true
+}
+
+///|
+test "the factory trial waits for the entire kernel command line" {
+  let prefix = "[ 0.0] Kernel command line: root=/dev/mmcblk0p11 rootwait "
+  let trial = prefix + "OPENLEPUS_COMPACT_TRIAL=B"
+  for partial in [prefix, "Kernel command line:", trial, trial + "\r"] {
+    assert_false(factory_boot(partial, "11", true, KernelCommandLine))
+  }
+  assert_true(factory_boot(trial + "\r\n", "11", true, KernelCommandLine))
+  assert_false(factory_boot(trial + "\n", "11", true, RoutingReady))
+  assert_true(factory_boot(trial + "\nrouting ready", "11", true, RoutingReady))
+  let confirmed = prefix + "\nOPENLEPUS_COMPACT_TRIAL=unrelated\nrouting ready"
+  assert_true(factory_boot(confirmed, "11", false, RoutingReady))
+  for
+    (log, part, expected) in [
+      (confirmed, "11", true),
+      (confirmed, "9", false),
+      (trial + "\n", "11", false),
+    ] {
+    let rejected = try {
+      ignore(factory_boot(log, part, expected, KernelCommandLine))
+      false
+    } catch {
+      _ => true
+    }
+    assert_true(rejected)
+  }
+}
+
+///|
 /// Exercise the actual environment and PID 1 on a disposable factory
 /// disk. Construct the two independent writer records from the package,
 /// then cut power between U-Boot consumption and Linux confirmation.
@@ -655,7 +714,11 @@ async fn factory_trials(build : String, disk : String, log : String) -> Unit {
     file.at(base).write(stable + next)
     file.sync()
   }
-  async fn start(marker : String, part : String, trial : Bool) -> Unit {
+  async fn start(
+    part : String,
+    trial : Bool,
+    milestone : BootMilestone,
+  ) -> Unit {
     @fs.write_text(log, "")
     @async.with_timeout(90000, () => {
       @async.with_task_group(group => {
@@ -677,9 +740,7 @@ async fn factory_trials(build : String, disk : String, log : String) -> Unit {
             serial.contains("Kernel panic") {
             fail("unexpected factory fallback")
           }
-          if serial.contains(marker) {
-            assert_true(serial.contains("root=/dev/mmcblk0p" + part + " "))
-            assert_eq(serial.contains("OPENLEPUS_COMPACT_TRIAL="), trial)
+          if factory_boot(serial, part, trial, milestone) {
             break
           }
         }
@@ -691,10 +752,10 @@ async fn factory_trials(build : String, disk : String, log : String) -> Unit {
     defer file.close()
     file.at(base).read_exactly(2048)
   }
-  start("Kernel command line:", "11", true)
+  start("11", true, KernelCommandLine)
   let attempted = stable + b + selection(b"OLR3TRIE", b)
   assert_eq(records(), attempted)
-  start("routing ready", "9", false)
+  start("9", false, RoutingReady)
   assert_eq(records(), attempted)
   {
     let file = @fs.open(disk, mode=ReadWrite, create_mode=OpenExisting)
@@ -702,10 +763,10 @@ async fn factory_trials(build : String, disk : String, log : String) -> Unit {
     file.at(base + 1024L).write(next)
     file.sync()
   }
-  start("routing ready", "11", true)
+  start("11", true, RoutingReady)
   let confirmed = stable + b + selection(b"OLR3GOOD", b)
   assert_eq(records(), confirmed)
-  start("routing ready", "11", false)
+  start("11", false, RoutingReady)
   assert_eq(records(), confirmed)
   println(
     "Factory B trial consumed once, A fallback and confirmed B cold boot verified",
