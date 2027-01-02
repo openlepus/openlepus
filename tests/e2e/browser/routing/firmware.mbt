@@ -139,6 +139,26 @@ async fn abort_once(page : @pw.Page, path : String) -> Unit {
 }
 
 ///|
+/// Signed images can take longer than ordinary configuration writes.
+async fn update_response(page : @pw.Page, button : @pw.Locator) -> @pw.Response {
+  let mut reply = None
+  let sub = page.on_response(r => {
+    if r.url().has_suffix("/api/v1/update") &&
+      r.request().http_method() == "POST" {
+      reply = Some(r)
+    }
+  })
+  defer sub.dispose()
+  @async.with_timeout(120000, () => {
+    button.click()
+    while reply is None {
+      @async.sleep(30)
+    }
+  })
+  reply.unwrap()
+}
+
+///|
 async fn upload(
   page : @pw.Page,
   path : String,
@@ -150,21 +170,7 @@ async fn upload(
     page.locator("#image-info", has_text="virt-a64 · test-2").wait_for()
   }
   ignore(page.call_probe("watchUpload"))
-  let mut reply = None
-  let sub = page.on_response(r => {
-    if r.url().has_suffix("/api/v1/update") &&
-      r.request().http_method() == "POST" {
-      reply = Some(r)
-    }
-  })
-  defer sub.dispose()
-  page.locator("#install").click()
-  @async.with_timeout(120000, () => {
-    while reply is None {
-      @async.sleep(30)
-    }
-  })
-  let response = reply.unwrap()
+  let response = update_response(page, page.locator("#install"))
   if response.status() == 422 {
     let message = if english {
       "Package verification failed. Check the model and file."
