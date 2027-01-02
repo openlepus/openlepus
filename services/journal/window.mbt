@@ -71,6 +71,61 @@ async fn publish(root : String, window : @model.JournalWindow) -> @fs.File {
 }
 
 ///|
+/// The generation survives a lost directory or failed publication. The lock
+/// belongs only to the current file and must be released on either failure.
+priv struct Publication {
+  root : String
+  boot : String
+  mut generation : String?
+  mut current : @fs.File?
+}
+
+///|
+fn Publication::close(self : Publication) -> Unit {
+  if self.current is Some(file) {
+    file.close()
+    self.current = None
+  }
+}
+
+///|
+async fn Publication::refresh(
+  self : Publication,
+  writer : Writer,
+  changed~ : Bool,
+) -> Bool {
+  let root = self.root
+  let target = path(root, writer.writer)
+  if self.current is None || !@fs.exists(target) {
+    @fs.mkdir(root, permission=0o700, allow_existing=true)
+    check_directory(root)
+    @fs.chmod(root, 0o700)
+  } else if !changed {
+    check_directory(root)
+    if @fs.kind(target, follow_symlink=false) == Regular {
+      return false
+    }
+  }
+  if self.generation is None {
+    self.generation = Some(uuid())
+  }
+  let uptime = @metrics.uptime_seconds()
+  // Include everything received during setup, retaining at most one
+  // replacement hint for events that arrive after the snapshot.
+  ignore(writer.pending.try_get())
+  let window = writer.snapshot(
+    self.boot,
+    self.generation.unwrap(),
+    uptime,
+    seconds(),
+  )
+  let replacement = publish(root, window)
+  self.close()
+  self.current = Some(replacement)
+  true
+}
+
+///|
 async fn Writer::serve_at(
   self : Writer,
   root : String,
@@ -81,46 +136,28 @@ async fn Writer::serve_at(
     self.failures = self.failures.min(2147483646) + 1
     return
   }
-  let mut generation = None
-  let mut current : @fs.File? = None
+  let publication : Publication = {
+    root,
+    boot,
+    generation: None,
+    current: None,
+  }
   let mut retry_ms = 500
-  defer (if current is Some(file) { file.close() })
+  defer publication.close()
   for ;; {
     // Only metadata is read on idle checks. A lost directory or window
     // can be restored from this process's ring without another event.
-    let changed = current is None ||
+    let changed = publication.current is None ||
       @async.with_timeout_opt(check_ms, () => self.pending.get()) is Some(_)
-    let file = @async.with_timeout(1000, () => {
-      let target = path(root, self.writer)
-      if current is None || !@fs.exists(target) {
-        @fs.mkdir(root, permission=0o700, allow_existing=true)
-        check_directory(root)
-        @fs.chmod(root, 0o700)
-      } else if !changed {
-        check_directory(root)
-        if @fs.kind(target, follow_symlink=false) == Regular {
-          return None
-        }
-      }
-      if generation is None {
-        generation = Some(uuid())
-      }
-      let uptime = @metrics.uptime_seconds()
-      // Include everything received during setup, retaining at most one
-      // replacement hint for events that arrive after the snapshot.
-      ignore(self.pending.try_get())
-      let window = self.snapshot(boot, generation.unwrap(), uptime, seconds())
-      Some(publish(root, window))
+    let replaced = @async.with_timeout(1000, () => {
+      publication.refresh(self, changed~)
     }) catch {
       err if @async.is_being_cancelled() => raise err
       _ => {
         self.failures = self.failures.min(2147483646) + 1
         // A failed replacement leaves the last complete window available,
         // but it must no longer look current to a new reader.
-        if current is Some(previous) {
-          previous.close()
-          current = None
-        }
+        publication.close()
         // A busy producer cannot bypass the backoff. The ring continues to
         // collect facts, and the next attempt rechecks the directory.
         @async.sleep(retry_ms)
@@ -128,11 +165,7 @@ async fn Writer::serve_at(
         continue
       }
     }
-    guard file is Some(replacement) else { continue }
-    if current is Some(previous) {
-      previous.close()
-    }
-    current = Some(replacement)
+    guard replaced else { continue }
     retry_ms = 500
     @async.sleep(100)
   }
