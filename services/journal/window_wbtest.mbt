@@ -116,6 +116,30 @@ async fn latest(
 }
 
 ///|
+async test "idle validation keeps the locked inode until the window is lost" {
+  let root = @fs.tmpdir(prefix="journal-idle")
+  defer @fs.remove(root, recursive=true)
+  let writer = Writer(Network)
+  let publication : Publication = {
+    root,
+    boot: ID,
+    generation: None,
+    current: None,
+  }
+  defer publication.close()
+  assert_true(publication.refresh(writer, changed=true))
+  let target = path(root, Network)
+  let original = @fs.open(target, mode=ReadOnly)
+  defer original.close()
+  assert_false(publication.refresh(writer, changed=false))
+  assert_false(original.try_lock(Shared))
+  @fs.remove(target)
+  assert_true(publication.refresh(writer, changed=false))
+  assert_true(original.try_lock(Shared))
+  assert_true(read_at(root, Network, Some(ID)) is Some({ stale: false, .. }))
+}
+
+///|
 async test "idle writers restore the same sessions and sequences after losing the directory" {
   let root = @fs.tmpdir(prefix="journal-reset")
   defer @fs.remove(root, recursive=true)
@@ -129,11 +153,6 @@ async test "idle writers restore the same sessions and sequences after losing th
       })
       let initial = latest(root, Network)
       assert_true(initial.entries is [{ count: 2, .. }])
-      let original = @fs.open(path(root, Network), mode=ReadOnly)
-      defer original.close()
-      // Idle validation must not replace the inode to signal liveness.
-      @async.sleep(350)
-      assert_false(original.try_lock(Shared))
       @fs.remove(root, recursive=true)
       let manager = Writer(Manager)
       group.spawn_bg(no_wait=true, () => {
