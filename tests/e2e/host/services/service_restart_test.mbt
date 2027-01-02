@@ -83,7 +83,7 @@ fn Census::observe(self : Census, line : String) -> Unit {
     }
     ["RESTART-CENSUS", dns, dhcp] => self.workers.push((val(dns), val(dhcp)))
     ["RESTART-AUX", https, ntp] => self.aux.push((val(https), val(ntp)))
-    ["RESTART-CLI", _] | ["RESTART-UNPRIV", "DENIED"] => self.cli.push(line)
+    ["RESTART-CLI", _] | ["RESTART-UNPRIV", ..] => self.cli.push(line)
     ["Restart", "lan-dnsd:", "busy"] => self.cli.push("RESTART-CLI DETAIL BUSY")
     ["RESTART-LOCK", _] => self.locks.push(line)
     _ => ()
@@ -293,11 +293,9 @@ async fn Census::check(
     }
     "denied" => {
       let n = self.workers.length()
-      cli("u", ["RESTART-UNPRIV DENIED"])
-      @async.sleep(500)
-      for row in self.workers[n:] {
-        assert_eq(row, self.workers[n - 1])
-      }
+      let (dns, dhcp) = self.workers[n - 1]
+      cli("u", ["RESTART-UNPRIV DENIED dns=\{dns} dhcp=\{dhcp}"])
+      assert_eq(self.workers.length(), n)
       assert_eq(self.starts.length(), 1)
     }
     "manager" => {
