@@ -91,7 +91,12 @@ async fn workspace() -> String {
 
 ///|
 async fn executable(path : String, command : String) -> Unit {
-  @fs.write_text(path, "#!/bin/sh\n" + command + "\n", permission=0o700)
+  // A concurrent fork can retain a writable descriptor until exec. Only
+  // the installer opens the new executable for writing, and we join it.
+  let source = path + ".source"
+  @fs.write_text(source, "#!/bin/sh\n" + command + "\n", permission=0o600)
+  defer @fs.remove(source)
+  ignore(run("install", ["-m", "700", "--", source, path]).ok())
 }
 
 ///|

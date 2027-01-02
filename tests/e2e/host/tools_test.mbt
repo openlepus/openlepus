@@ -311,9 +311,13 @@ async test "only the ARM64 production service overrides release optimization" {
   @fs.write_text(response, "-c\n")
   assert_true(lines(compile(["@" + response]).ok()).contains("@" + response))
   assert_eq(@fs.read_text(response), "-c\n")
+  // Model a child still holding the previous executable open for writing.
+  let previous = @fs.open(d + "/clang", mode=WriteOnly)
+  defer previous.close()
   for (cmd, code) in [("exit 42", 42), ("kill -TERM $$", 143)] {
     executable(d + "/clang", cmd)
-    assert_eq(compile(["-c", "runtime.c"]).code, code)
+    let result = compile(["-c", "runtime.c"])
+    assert_eq(result.code, code, msg=result.err)
   }
 }
 
